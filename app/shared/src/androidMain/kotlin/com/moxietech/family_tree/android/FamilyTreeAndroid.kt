@@ -20,6 +20,7 @@ import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.config_error
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -100,7 +101,17 @@ class FamilyTreeAndroid(context: Context, val settings: AndroidAppConfig, privat
     fun detach(activity: Activity) = bridge.detach(activity)
 
     fun onPhotoPicked(uri: Uri?) {
-        scope.launch { bridge.deliverPick(uri, appContext.contentResolver) }
+        // readPicked turns provider failures into an unreadable file; this catch is the last
+        // resort, so nothing from the picker can take the app down (cancellation passes).
+        scope.launch {
+            try {
+                bridge.deliverPick(uri, appContext.contentResolver)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Dropped: the photo control stays as it was and the user can pick again.
+            }
+        }
     }
 
     private fun deliver(data: Uri?): Boolean {

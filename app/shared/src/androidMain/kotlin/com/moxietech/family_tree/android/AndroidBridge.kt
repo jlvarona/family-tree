@@ -119,27 +119,59 @@ class AndroidBridge internal constructor(
     }
 
     /**
-     * The photo picker's answer: [uri] is null when the user cancelled. Like the browser, the
-     * bytes are read only when the reported size is within the cap and the type is accepted;
-     * reading stops (and gives null) if the content turns out larger than reported.
+     * The photo picker's answer: [uri] is null when the user cancelled. Read on IO through
+     * [readPicked], so a provider that fails reports an unreadable file instead of throwing.
      */
     suspend fun deliverPick(uri: Uri?, resolver: ContentResolver) {
         val request = pendingPick ?: return
         pendingPick = null
         if (uri == null) return
-        val picked = withContext(Dispatchers.IO) {
-            val type = resolver.getType(uri).orEmpty()
-            val size = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
-            } ?: -1L
-            val readable = size in 0..request.maxBytes && type in request.accept
-            val bytes = if (readable) resolver.openInputStream(uri)?.use { it.readAtMost(request.maxBytes) } else null
-            PickedFile(type, size, bytes)
-        }
+        val picked = withContext(Dispatchers.IO) { readPicked(ResolverSource(resolver, uri), request.accept, request.maxBytes) }
         request.onPicked(picked)
     }
 
     private class PickRequest(val accept: List<String>, val maxBytes: Long, val onPicked: (PickedFile) -> Unit)
+
+    /** A picked URI through its content provider. */
+    private class ResolverSource(private val resolver: ContentResolver, private val uri: Uri) : PickedSource {
+        override fun contentType(): String = resolver.getType(uri).orEmpty()
+
+        override fun size(): Long = resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
+        } ?: -1L
+
+        override fun open(): InputStream =
+            resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("The picked photo can't be opened")
+    }
+}
+
+/** FT-020: what [readPicked] needs from a picked file; each call may throw (the provider failed). */
+internal interface PickedSource {
+    fun contentType(): String
+
+    /** The reported size in bytes, or -1 when the provider doesn't say. */
+    fun size(): Long
+
+    fun open(): InputStream
+}
+
+/**
+ * FT-020: a picked file as the controller expects it. Like the browser, the bytes are read
+ * only when the reported size is within [maxBytes] and the type is one of [accept], and
+ * reading gives null if the content turns out larger than reported. A provider that fails
+ * (an unreadable URI, a cloud file that can't be downloaded) gives a file marked
+ * [PickedFile.readFailed] instead of an exception; cancellation still propagates.
+ */
+internal fun readPicked(source: PickedSource, accept: List<String>, maxBytes: Long): PickedFile = try {
+    val type = source.contentType()
+    val size = source.size()
+    val readable = size in 0..maxBytes && type in accept
+    val bytes = if (readable) source.open().use { it.readAtMost(maxBytes) } else null
+    PickedFile(type, size, bytes)
+} catch (e: kotlinx.coroutines.CancellationException) {
+    throw e
+} catch (e: Exception) {
+    PickedFile(contentType = "", size = -1, bytes = null, readFailed = true)
 }
 
 /** The stream's bytes, or null when it holds more than [max]. */

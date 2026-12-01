@@ -551,6 +551,29 @@ class SessionManagerTest {
     }
 
     @Test
+    fun anotherResumeWhileTheCodeIsBeingExchangedDoesNotCancelTheSignIn() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/t1"
+        session.signIn("/trees/t1")
+        val request = pending()
+        endpoint.gate = CompletableDeferred()
+        endpoint.responses += HttpStatusCode.OK to tokens("access-1", idTokenFor(request))
+        bridge.url = "http://localhost:3000/#state=${request.state}&code=code-1"
+        val callback = async { session.start() }
+        endpoint.entered.await()
+
+        // No longer waiting for the browser: an app resumed again here (screen off and on,
+        // a recreated activity) must not abandon the exchange of the one-time code.
+        assertEquals(AuthState.Starting, session.state.value)
+        session.abandonRedirect()
+        endpoint.gate!!.complete(Unit)
+        callback.await()
+
+        assertEquals(AuthState.SignedIn("user-1"), session.state.value)
+        assertEquals(TokenResult.Token("access-1", 1), session.accessToken())
+        assertNull(bridge.storage[SessionManager.PENDING_KEY])
+    }
+
+    @Test
     fun signOutForgetsTheSessionThenEndsItAtKeycloak() = runTest {
         signInFrom()
         session.signOut()

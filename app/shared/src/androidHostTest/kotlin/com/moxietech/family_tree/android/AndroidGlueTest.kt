@@ -21,6 +21,67 @@ class AndroidGlueTest {
         assertFalse(isRedirect("https://example.com/#code=c", redirect))
     }
 
+    private class Source(
+        private val type: String = "image/jpeg",
+        private val size: Long = 4,
+        private val bytes: ByteArray = byteArrayOf(1, 2, 3, 4),
+        private val failOnSize: Boolean = false,
+        private val failOnOpen: Boolean = false,
+        private val failAfterBytes: Int? = null,
+    ) : PickedSource {
+        var opened = false
+
+        override fun contentType() = type
+
+        override fun size(): Long = if (failOnSize) throw SecurityException("no access") else size
+
+        override fun open(): java.io.InputStream {
+            if (failOnOpen) throw java.io.FileNotFoundException("gone")
+            opened = true
+            val limit = failAfterBytes ?: return ByteArrayInputStream(bytes)
+            return object : java.io.InputStream() {
+                private var read = 0
+
+                override fun read(): Int {
+                    if (read >= limit) throw java.io.IOException("download failed")
+                    return bytes[read++].toInt() and 0xFF
+                }
+            }
+        }
+    }
+
+    private val jpegOnly = listOf("image/jpeg")
+
+    @Test
+    fun aReadablePickedImageKeepsItsTypeSizeAndBytes() {
+        val picked = readPicked(Source(), jpegOnly, maxBytes = 10)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), picked.bytes)
+        assertFalse(picked.readFailed)
+    }
+
+    @Test
+    fun aProviderThatFailsGivesAnUnreadableFileInsteadOfThrowing() {
+        for ((name, source) in listOf(
+            "open" to Source(failOnOpen = true),
+            "read" to Source(failAfterBytes = 2),
+            "size" to Source(failOnSize = true),
+        )) {
+            val picked = readPicked(source, jpegOnly, maxBytes = 10)
+            assertTrue(picked.readFailed, name)
+            assertNull(picked.bytes, name)
+        }
+    }
+
+    @Test
+    fun anOversizedOrUnsupportedPickIsNeverOpened() {
+        val large = Source(size = 11)
+        assertNull(readPicked(large, jpegOnly, maxBytes = 10).bytes)
+        assertFalse(large.opened)
+        val png = Source(type = "image/png")
+        assertNull(readPicked(png, jpegOnly, maxBytes = 10).bytes)
+        assertFalse(png.opened)
+    }
+
     @Test
     fun aPickedImageIsReadOnlyUpToTheCap() {
         val bytes = ByteArray(10) { it.toByte() }

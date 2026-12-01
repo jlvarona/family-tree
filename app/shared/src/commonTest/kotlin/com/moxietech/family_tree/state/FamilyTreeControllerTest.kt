@@ -1751,6 +1751,19 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun aFileThePlatformCouldNotReadIsReportedAndNothingIsSent() = runTest {
+        val controller = openPersonPage()
+        bridge.pickedFile = PickedFile(contentType = "", size = -1, bytes = null, readFailed = true)
+        controller.choosePhoto()
+        runCurrent()
+
+        // FT-020: not reported as unsupported or too large.
+        assertEquals(PhotoError.UNREADABLE, controller.page.photo?.error)
+        assertTrue(api.calls.none { it.startsWith("presign") })
+        assertTrue(transfer.uploads.isEmpty())
+    }
+
+    @Test
     fun aFailedFinalizeIsRetriedWithoutUploadingAgain() = runTest {
         val controller = openPersonPage()
         api.finalizeFailures += ApiFailure.UNAVAILABLE

@@ -47,12 +47,27 @@ pass and the debug app builds, but it has not been run on a device yet (see Veri
   `FamilyTreeControllerTest` (Back order), `LayoutTest` (compact widths, pinch bounds),
   Android host `AndroidGlueTest` (only the registered redirect is a callback; picked bytes
   capped).
-- **Verification.** `:app:shared:jvmTest` (222 tests), `:app:shared:wasmJsTest` (222 in
-  the browser) and `:app:shared:testAndroidHostTest` (224) pass; `:app:androidApp:assembleDebug`
-  builds with no warnings in the new code. **Not run on a device:** this machine's only
-  emulator images are API 23 (below the app's minimum, 24), with an API 27 image but no
-  emulator set up for it, and a full sign-in needs the new client in the Keycloak shared
-  with another project. The README's "Running the Android app" manual check is pending.
+- **Review fixes (PR #31).** Two P2 findings from the user's review (the first reproduced
+  with a gated regression test); both now have permanent tests:
+  - A second resume (screen off and on, a recreated activity) while a delivered callback's
+    code was being exchanged called `abandonRedirect` and threw away a successful sign-in.
+    `SessionManager.completeCallback` now leaves `Redirecting` for `Starting` as soon as it
+    takes the pending request, and only waiting for the browser can be abandoned
+    (`SessionManagerTest`: another resume during the exchange still signs in).
+  - A picked photo whose provider failed (an unreadable URI, a cloud file that can't be
+    downloaded) threw out of the picker's coroutine and could crash the app. The read is
+    now `readPicked` over a small `PickedSource`, which turns any provider or read failure
+    into `PickedFile.readFailed` (cancellation still propagates), with a last-resort catch
+    around it; the controller reports `PhotoError.UNREADABLE` ("This photo couldn't be
+    read…", English and Spanish) and sends nothing (`AndroidGlueTest`: failures opening,
+    reading and sizing; `FamilyTreeControllerTest`: an unreadable pick).
+- **Verification.** `:app:shared:jvmTest` (224 tests), `:app:shared:wasmJsTest` (224 in
+  the browser) and `:app:shared:testAndroidHostTest` (229) pass after the review fixes;
+  `:app:androidApp:assembleDebug` builds with no warnings in the new code. **Not run on a
+  device:** this machine's only emulator images are API 23 (below the app's minimum, 24),
+  with an API 27 image but no emulator set up for it, and a full sign-in needs the new
+  client in the Keycloak shared with another project. The README's "Running the Android
+  app" manual check is pending.
 - **Follow-up.** FT-021 (iOS) can reuse the phone layouts, `AppHistory` and the session
   store; FT-022 (offline cache) and FT-023 (camera) build on this app.
 

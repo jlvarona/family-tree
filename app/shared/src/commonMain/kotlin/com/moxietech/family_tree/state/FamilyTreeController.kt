@@ -769,6 +769,8 @@ class FamilyTreeController(
         val bytes = file.bytes
         // The reported size decides first: an oversized file was never read (bytes null).
         val error = when {
+            // FT-020: a file the platform couldn't read says so, not "too large" or "unsupported".
+            file.readFailed -> PhotoError.UNREADABLE
             format == null -> PhotoError.UNSUPPORTED_TYPE
             file.size <= 0 || bytes?.isEmpty() == true -> PhotoError.INVALID_IMAGE
             !MediaRules.isSizeAllowed(file.size) || bytes == null || !MediaRules.isSizeAllowed(bytes.size.toLong()) -> PhotoError.TOO_LARGE

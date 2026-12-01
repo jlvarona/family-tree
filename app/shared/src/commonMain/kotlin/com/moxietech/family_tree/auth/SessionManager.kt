@@ -172,6 +172,9 @@ class SessionManager(
      * FT-020: the user came back to the app without finishing sign-in (they closed the
      * browser tab). The pending request is dropped and the sign-in screen shows again; a
      * callback can't arrive for it any more, as the browser only returns through one.
+     * Only waiting for the browser ([AuthState.Redirecting]) is abandoned: once a callback
+     * is being processed the state is [AuthState.Starting], so a later resume can't cancel
+     * a code exchange already under way.
      */
     fun abandonRedirect() {
         if (_state.value != AuthState.Redirecting) return
@@ -307,6 +310,9 @@ class SessionManager(
             // Whatever happens next, the code and state leave the address bar first.
             bridge.replaceUrl(url.base + "#/")
         }
+        // FT-020 review: no longer waiting for the browser but finishing its answer, so
+        // abandonRedirect (an app resumed again meanwhile) can't cancel the exchange.
+        _state.value = AuthState.Starting
         val params = callback.parameters
         val states = params.getAll("state").orEmpty()
         val error = params.getAll("error").orEmpty()

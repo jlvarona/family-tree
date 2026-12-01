@@ -88,6 +88,7 @@ import family_tree.app.shared.generated.resources.photo_error_invalid
 import family_tree.app.shared.generated.resources.photo_error_size
 import family_tree.app.shared.generated.resources.photo_error_type
 import family_tree.app.shared.generated.resources.photo_error_upload
+import family_tree.app.shared.generated.resources.photo_error_unreadable
 import family_tree.app.shared.generated.resources.photo_hint
 import family_tree.app.shared.generated.resources.photo_load_failed
 import family_tree.app.shared.generated.resources.photo_remove
@@ -427,6 +428,7 @@ private fun PhotoActions(controls: PhotoControls) {
 private fun photoErrorMessage(error: PhotoError): StringResource = when (error) {
     PhotoError.UNSUPPORTED_TYPE -> Res.string.photo_error_type
     PhotoError.TOO_LARGE -> Res.string.photo_error_size
+    PhotoError.UNREADABLE -> Res.string.photo_error_unreadable
     PhotoError.INVALID_IMAGE -> Res.string.photo_error_invalid
     PhotoError.CHANGED -> Res.string.photo_error_changed
     PhotoError.UPLOAD_FAILED -> Res.string.photo_error_upload

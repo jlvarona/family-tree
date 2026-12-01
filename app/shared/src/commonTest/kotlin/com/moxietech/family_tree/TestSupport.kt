@@ -93,7 +93,7 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
     override fun pickFile(accept: List<String>, maxBytes: Long, onPicked: (PickedFile) -> Unit) {
         pickRequests += accept to maxBytes
         val file = pickedFile ?: return
-        val readable = file.size <= maxBytes && file.contentType in accept
+        val readable = file.readFailed || (file.size <= maxBytes && file.contentType in accept)
         onPicked(if (readable) file else PickedFile(file.contentType, file.size, null))
     }
 }
