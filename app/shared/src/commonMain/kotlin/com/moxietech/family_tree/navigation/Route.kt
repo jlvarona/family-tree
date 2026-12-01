@@ -8,11 +8,17 @@ import io.ktor.http.parseQueryString
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-/** Which part of a tree the canvas shows. "Side" views come with FT-015. */
+/**
+ * Which part of a tree the canvas shows. [SIDE] (FT-015) is the side anchored at the
+ * root person: their ancestors, all of those ancestors' descendants and direct
+ * partners. The root is always the person the user chose; the client never picks a
+ * parent for them.
+ */
 enum class TreeViewKind(val token: String) {
     FULL("full"),
     ANCESTORS("ancestors"),
     DESCENDANTS("descendants"),
+    SIDE("side"),
     ;
 
     companion object {
@@ -25,7 +31,8 @@ enum class TreeViewKind(val token: String) {
  * the back button lands on the same tree, view, root person or person page:
  *
  * - `#/` — the tree list
- * - `#/trees/{treeId}?view=ancestors&root={personId}` — a tree view
+ * - `#/trees/{treeId}?view=ancestors&root={personId}` — a tree view (`view` is
+ *   `ancestors`, `descendants` or `side`; absent or unknown is the whole tree)
  * - `#/trees/{treeId}/people/{personId}` — a person's page (FT-006)
  * - `#/trees/{treeId}/join` — accepting an invitation to the tree (FT-011). The link
  *   the invitee opens also carries `?token=…`; [InvitationLink] takes the token out

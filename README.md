@@ -552,6 +552,13 @@ language settings and reload.
    child below.
 3. Select the child, choose *Center tree here*, then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.
+   Side views (FT-015): choose *Side*, then pick a parent in *Side of*. The canvas shows
+   that parent, their ancestors, all of those ancestors' descendants and direct partners;
+   the other parent appears only as a partner, without their own parents. Reload, use
+   the browser's back button between two anchors, and pick another person to recentre.
+   Then select a child and use *Side of {parent}* under *Family sides* for each parent:
+   each opens that parent's side with the child still selected (adoptive, step and
+   foster parents are labelled and listed after birth parents).
 4. Select a person and *Open page*; reload the page, then *Back to tree*.
 5. Photos (FT-008, needs [Photo storage](#photo-storage)): on a person page choose
    *Add photo*, pick a JPEG or PNG, and check it appears (also after reload), then

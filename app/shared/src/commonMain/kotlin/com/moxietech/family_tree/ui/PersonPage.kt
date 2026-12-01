@@ -793,7 +793,7 @@ private fun statusLabel(status: PersonStatus): StringResource = when (status) {
 }
 
 /** Birth links aren't labelled; the others say how the child belongs to the union. */
-private fun relationLabel(relation: String): StringResource? = when (relation) {
+internal fun relationLabel(relation: String): StringResource? = when (relation) {
     ChildRelation.ADOPTED.name -> Res.string.relation_adopted
     ChildRelation.STEP.name -> Res.string.relation_step
     ChildRelation.FOSTER.name -> Res.string.relation_foster

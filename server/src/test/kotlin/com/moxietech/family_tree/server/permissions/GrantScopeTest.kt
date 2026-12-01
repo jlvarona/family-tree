@@ -298,6 +298,75 @@ class GrantScopeTest {
         assertEquals(setOf("spouseMum", "spouse", "kid", "grandkid", "spouseKid"), f.scope(f.grant("spouseMum", "SIDE", depth = 3)))
     }
 
+    // --- FT-015 side view (`GET …/people/{id}/side`), same resolution without a grant ----
+
+    /** The side view as the owner reads it, by label; query values as sent (null = absent). */
+    private suspend fun Family.sideView(anchor: String, depth: String? = null, partners: String? = null): Set<String> =
+        PersonService.sideOf(tree, PersonId(id(anchor)), owner, depth?.let(::listOf), partners?.let(::listOf))
+            .map { label(it.id) }.toSet()
+
+    private fun Family.reference(branch: Branch): Set<String> {
+        val people = PersonRepository.listByTree(treeUuid).map { it.id }
+        val unions = UnionRepository.listByTree(treeUuid)
+        val children = UnionRepository.childrenByUnion(treeUuid).values.flatten()
+        return BranchResolution.resolve(branch, people, unions, children).map { label(it.value) }.toSet()
+    }
+
+    @Test
+    fun `a side view keeps the explicit anchor's ancestry and descendants, and never the other parent's ancestry`() = runBlocking {
+        val f = newFamily("FT-015 side view")
+        f.addSideRelatives()
+        val before = fingerprint(f)
+        // Mum's side: her ancestors and every descendant of them. Dad is the other parent;
+        // nothing of his is walked, so dadParent never appears.
+        val mumSide = setOf("mum", "gp1", "gp2", "gg1", "gg2", "aunt", "cousin", "me", "kid", "grandkid")
+        assertEquals(mumSide, f.sideView("mum"))
+        assertEquals(mumSide, f.sideView("mum", partners = "false"))
+        // Partners come last and only directly: dad, gp2's other partner and me's spouse,
+        // never dadParent, the spouse's mother, other partner or other child.
+        assertEquals(mumSide + setOf("dad", "gpX", "spouse"), f.sideView("mum", partners = "true"))
+        // Depth caps only the ascent: gg1 and gg2 are beyond one generation up; everything
+        // below gp1 and gp2 stays, however deep.
+        assertEquals(setOf("mum", "gp1", "gp2", "aunt", "cousin", "me", "kid", "grandkid"), f.sideView("mum", depth = "1"))
+        // Dad's side is the mirror: mum is only his partner.
+        assertEquals(setOf("dad", "dadParent", "me", "kid", "grandkid"), f.sideView("dad"))
+        assertEquals(setOf("dad", "dadParent", "me", "kid", "grandkid", "mum", "spouse"), f.sideView("dad", partners = "true"))
+        // An anchor without recorded parents is its own line downwards.
+        assertEquals(setOf("stranger"), f.sideView("stranger"))
+        // The same rules as :core for every definition.
+        for (anchor in listOf("me", "mum", "dad", "gp2", "spouse", "aunt", "stranger")) {
+            for (depth in listOf(1, 2, null)) {
+                for (partners in listOf(false, true)) {
+                    val branch = Branch(PersonId(f.id(anchor)), BranchDirection.SIDE, depth, partners)
+                    assertEquals(f.reference(branch), f.sideView(anchor, depth?.toString(), partners.toString()), "$anchor depth=$depth partners=$partners")
+                }
+            }
+        }
+        // A side view is a read: no cache rows, audit entries or other tree rows change.
+        assertEquals(before, fingerprint(f))
+    }
+
+    @Test
+    fun `a side view stays inside its tree and rejects malformed query values`() = runBlocking<Unit> {
+        val f = newFamily("FT-015 side tenant A")
+        val b = newFamily("FT-015 side tenant B")
+        // Another tree's person is the generic 404, never its side.
+        assertFailsWith<NotFoundException> { PersonService.sideOf(f.tree, PersonId(b.id("mum")), owner, null, null) }
+        assertFailsWith<ValidationException> { PersonService.sideOf(f.tree, PersonId("not-a-uuid"), owner, null, null) }
+        for (depth in listOf("0", "-1", "01", "+2", "1.5", "x", "", "2147483648")) {
+            assertFailsWith<ValidationException>("depth=$depth") { f.sideView("me", depth = depth) }
+        }
+        assertFailsWith<ValidationException> { PersonService.sideOf(f.tree, PersonId(f.id("me")), owner, listOf("1", "2"), null) }
+        for (partners in listOf("", "TRUE", "yes", "1")) {
+            assertFailsWith<ValidationException>("partners=$partners") { f.sideView("me", partners = partners) }
+        }
+        assertFailsWith<ValidationException> { PersonService.sideOf(f.tree, PersonId(f.id("me")), owner, null, listOf("true", "false")) }
+        // The largest depth is accepted and resolves like unlimited.
+        assertEquals(f.sideView("me"), f.sideView("me", depth = Int.MAX_VALUE.toString()))
+        // An account outside the tree learns nothing about the anchor.
+        assertFailsWith<ForbiddenException> { PersonService.sideOf(f.tree, PersonId(f.id("me")), other, null, null) }
+    }
+
     @Test
     fun `a huge finite depth on an ancestry cycle resolves promptly to the unlimited result`() = runBlocking {
         val f = newTree("FT-010 two-person cycle")

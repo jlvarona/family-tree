@@ -48,11 +48,14 @@ import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.tree.GraphSlice
 import com.moxietech.family_tree.tree.TreeLayoutEngine
 import com.moxietech.family_tree.tree.TreeSlicer
+import com.moxietech.family_tree.tree.ParentSide
 import com.moxietech.family_tree.tree.familyOf
+import com.moxietech.family_tree.tree.parentSidesOf
 import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.add_person
 import family_tree.app.shared.generated.resources.branch_empty_ancestors
 import family_tree.app.shared.generated.resources.branch_empty_descendants
+import family_tree.app.shared.generated.resources.branch_empty_side
 import family_tree.app.shared.generated.resources.center_here
 import family_tree.app.shared.generated.resources.centered_on
 import family_tree.app.shared.generated.resources.children
@@ -72,17 +75,22 @@ import family_tree.app.shared.generated.resources.proposals_open
 import family_tree.app.shared.generated.resources.notice_child_linked
 import family_tree.app.shared.generated.resources.notice_duplicates
 import family_tree.app.shared.generated.resources.open_page
+import family_tree.app.shared.generated.resources.parent_sides
 import family_tree.app.shared.generated.resources.parents
 import family_tree.app.shared.generated.resources.partners
 import family_tree.app.shared.generated.resources.private_detail
 import family_tree.app.shared.generated.resources.private_person
 import family_tree.app.shared.generated.resources.select_person_hint
+import family_tree.app.shared.generated.resources.side_hint
+import family_tree.app.shared.generated.resources.side_of
+import family_tree.app.shared.generated.resources.side_of_person
 import family_tree.app.shared.generated.resources.skipped_links
 import family_tree.app.shared.generated.resources.tree_empty
 import family_tree.app.shared.generated.resources.tree_empty_owner
 import family_tree.app.shared.generated.resources.view_ancestors
 import family_tree.app.shared.generated.resources.view_descendants
 import family_tree.app.shared.generated.resources.view_full
+import family_tree.app.shared.generated.resources.view_side
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -170,6 +178,7 @@ private fun TreeContent(
                     onSelect = controller::selectPerson,
                     onOpen = { controller.navigate(Route.Person(screen.treeId, it)) },
                     onCenter = controller::centerOn,
+                    onSide = controller::showSideOf,
                     onMerge = if (viewer.canWrite && graph.people.size >= 2) ({ controller.startMerge(it) }) else null,
                     modifier = Modifier.width(340.dp).fillMaxHeight(),
                 )
@@ -201,7 +210,12 @@ private fun Toolbar(
             )
         }
         Spacer(Modifier.width(12.dp))
-        Text(stringResource(Res.string.centered_on), color = Palette.muted, fontSize = 13.sp)
+        // FT-015: in the side view the chosen person is the side's anchor.
+        Text(
+            stringResource(if (screen.view == TreeViewKind.SIDE) Res.string.side_of else Res.string.centered_on),
+            color = Palette.muted,
+            fontSize = 13.sp,
+        )
         Picker(
             selected = screen.rootPersonId?.let { id -> graph.people.firstOrNull { it.id == id } },
             options = graph.people,
@@ -269,10 +283,10 @@ private fun CanvasArea(
                     return
                 }
                 is Loadable.Ready -> remember(graph, screen.view, root, branch.value) {
-                    if (screen.view == TreeViewKind.ANCESTORS) {
-                        TreeSlicer.ancestors(graph, root, branch.value)
-                    } else {
-                        TreeSlicer.descendants(graph, root, branch.value)
+                    when (screen.view) {
+                        TreeViewKind.ANCESTORS -> TreeSlicer.ancestors(graph, root, branch.value)
+                        TreeViewKind.SIDE -> TreeSlicer.side(graph, root, branch.value)
+                        else -> TreeSlicer.descendants(graph, root, branch.value)
                     }
                 }
             }
@@ -288,10 +302,22 @@ private fun CanvasArea(
                 modifier = Modifier.padding(bottom = 8.dp),
             )
         }
+        if (screen.view == TreeViewKind.SIDE) {
+            Text(
+                stringResource(Res.string.side_hint),
+                color = Palette.muted,
+                fontSize = 13.sp,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+        }
         if (screen.view != TreeViewKind.FULL && slice.personIds.size <= 1) {
             Text(
                 stringResource(
-                    if (screen.view == TreeViewKind.ANCESTORS) Res.string.branch_empty_ancestors else Res.string.branch_empty_descendants,
+                    when (screen.view) {
+                        TreeViewKind.ANCESTORS -> Res.string.branch_empty_ancestors
+                        TreeViewKind.SIDE -> Res.string.branch_empty_side
+                        else -> Res.string.branch_empty_descendants
+                    },
                 ),
                 color = Palette.muted,
                 fontSize = 13.sp,
@@ -359,6 +385,7 @@ private fun SelectedPersonPanel(
     onSelect: (String) -> Unit,
     onOpen: (String) -> Unit,
     onCenter: (String) -> Unit,
+    onSide: (String) -> Unit,
     onMerge: ((String) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -369,7 +396,7 @@ private fun SelectedPersonPanel(
         if (person == null) {
             Text(stringResource(Res.string.select_person_hint), color = Palette.muted)
         } else {
-            PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter)
+            PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter, onSide)
             if (onMerge != null) {
                 OutlinedButton(onClick = { onMerge(person.id) }) { Text(stringResource(Res.string.merge_with)) }
             }
@@ -387,6 +414,7 @@ private fun PersonSummary(
     onSelect: (String) -> Unit,
     onOpen: (String) -> Unit,
     onCenter: (String) -> Unit,
+    onSide: (String) -> Unit,
 ) {
     val visible = viewer.canSeeDetails(person)
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -410,6 +438,9 @@ private fun PersonSummary(
         }
         val family = remember(graph, person.id) { familyOf(graph, person.id) }
         FamilySection(Res.string.parents, family.parents.map { it to null }, peopleById, label, onSelect)
+        // FT-015: one "Side of …" per recorded parent; the user picks, nothing infers mother or father.
+        val sides = remember(graph, person.id) { parentSidesOf(graph, person.id) }
+        if (sides.isNotEmpty()) SideShortcuts(sides, peopleById, label, onSide)
         // The union type stays visible next to a private partner; only dates are redacted.
         FamilySection(
             Res.string.partners,
@@ -419,6 +450,30 @@ private fun PersonSummary(
             onSelect,
         )
         FamilySection(Res.string.children, family.children.map { it to null }, peopleById, label, onSelect)
+    }
+}
+
+/**
+ * FT-015: a button per parent opening the side anchored at that parent. Non-birth links
+ * say how the person belongs to the parent's union (adopted, step, foster).
+ */
+@Composable
+private fun SideShortcuts(
+    sides: List<ParentSide>,
+    peopleById: Map<String, PersonDto>,
+    label: (PersonDto) -> String,
+    onSide: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(Res.string.parent_sides).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Palette.muted)
+        sides.forEach { side ->
+            val parent = peopleById[side.parentId] ?: return@forEach
+            val text = stringResource(Res.string.side_of_person, label(parent))
+            val relation = relationLabel(side.relation)?.let { stringResource(it) }
+            OutlinedButton(onClick = { onSide(parent.id) }) {
+                Text(if (relation == null) text else "$text · $relation", fontSize = 13.sp)
+            }
+        }
     }
 }
 
@@ -452,4 +507,5 @@ private fun viewLabel(kind: TreeViewKind): StringResource = when (kind) {
     TreeViewKind.FULL -> Res.string.view_full
     TreeViewKind.ANCESTORS -> Res.string.view_ancestors
     TreeViewKind.DESCENDANTS -> Res.string.view_descendants
+    TreeViewKind.SIDE -> Res.string.view_side
 }
