@@ -48,8 +48,11 @@ object EventRepository {
         date: GedcomDate?,
         placeId: Uuid?,
         notes: String?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
     ): Event = transaction {
-        val id = Uuid.random()
         EventTable.insert {
             it[EventTable.id] = id
             it[EventTable.treeId] = treeId
@@ -61,7 +64,7 @@ object EventRepository {
             it[EventTable.dateLatest] = date?.latest?.toJavaLocalDate()
             it[EventTable.placeId] = placeId
             it[EventTable.notes] = notes
-            it[EventTable.version] = 1
+            it[EventTable.version] = version
         }
         findById(treeId, id) ?: error("Event $id was just inserted but cannot be read back")
     }

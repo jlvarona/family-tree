@@ -85,6 +85,8 @@ object UnionService {
         treeUuid: Uuid,
         request: CreateUnionRequest,
         valid: ValidUnion = validUnion(request.partner1Id, request.partner2Id, request.type, request.startDate, request.endDate),
+        /** FT-016: restoring a deleted union keeps its ID and continues its version. */
+        restore: Restore? = null,
     ): WriteOutcome<UnionDto> {
         TreeScopedLookups.requirePerson(treeUuid, valid.partner1)
         valid.partner2?.let { TreeScopedLookups.requirePerson(treeUuid, it) }
@@ -97,6 +99,8 @@ object UnionService {
                 type = valid.type,
                 startDate = valid.startDate,
                 endDate = valid.endDate,
+                id = restore?.id ?: Uuid.random(),
+                version = restore?.version ?: 1,
             )
             // New partners change branches that include partners (FT-010).
             GraphGeneration.advance(treeUuid)

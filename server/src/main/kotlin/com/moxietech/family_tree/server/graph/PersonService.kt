@@ -326,6 +326,48 @@ object PersonService {
     }
 
     /**
+     * FT-016: restores a deleted person from its audit snapshot [before], with its original
+     * ID, inside a write transaction [scope] began (a revert). Like [createPerson] any member
+     * who can contribute may add a person, and the person starts with no relationship: a
+     * person is deleted only when nothing referred to it. The profile photo isn't restored
+     * (photos aren't revertible); the image stays stored as unattached media. The restored
+     * person counts as created by the reverting caller. Its version continues after the
+     * deleted one ([Restore]), so an update a client prepared before the deletion stays a
+     * stale 409.
+     */
+    internal fun restorePersonIn(scope: WriteScope, treeUuid: Uuid, before: PersonDto): PersonDto {
+        Validation.validatePersonName(before.givenNames).requireValid()
+        val sex = runCatching { Sex.valueOf(before.sex) }.getOrElse {
+            throw ValidationException(listOf("Unknown sex '${before.sex}'"))
+        }
+        val restore = Restore.after(parseUuidField("personId", before.id), before.version)
+        val person = PersonRepository.insert(
+            treeId = treeUuid,
+            givenNames = before.givenNames,
+            surnamePaternal = before.surnamePaternal,
+            surnameMaternal = before.surnameMaternal,
+            sex = sex,
+            isLiving = before.isLiving,
+            bio = before.bio,
+            createdByAccountId = Uuid.parse(scope.caller.value),
+            id = restore.id,
+            version = restore.version,
+        )
+        GraphGeneration.advance(treeUuid)
+        scope.requireNoGainedReach()
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(scope.caller.value),
+            entityType = "Person",
+            entityId = person.id.value,
+            action = AuditAction.CREATE,
+            beforeJson = null,
+            afterJson = AuditJson.encodeToString(person.toDto()),
+        )
+        return scope.viewer().project(person)
+    }
+
+    /**
      * FT-013: every person of the tree through [ViewerPolicy]. The membership check, the
      * caller's grant scopes and the people come from one read-only snapshot ([ReadAccess]),
      * as do the other person reads below.

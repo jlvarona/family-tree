@@ -2,6 +2,8 @@ package com.moxietech.family_tree.client
 
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.ActivityEntryDto
+import com.moxietech.family_tree.api.ActivityPageDto
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.DecideProposalRequest
@@ -179,6 +181,18 @@ interface FamilyTreeApi {
     suspend fun rejectProposal(treeId: String, proposalId: String, version: Long): ChangeProposalDto
 
     suspend fun withdrawProposal(treeId: String, proposalId: String, version: Long): ChangeProposalDto
+
+    /**
+     * FT-016: one page of the tree's activity, newest first (`GET …/activity`), older than
+     * [before] when given; owner and whole-tree admins only (`403` otherwise).
+     */
+    suspend fun activity(treeId: String, before: String? = null, limit: Int? = null): ActivityPageDto
+
+    /**
+     * FT-016: reverts activity entry [entryId] and answers the entry that records the revert;
+     * `409` when it isn't the record's latest change or can't be reverted.
+     */
+    suspend fun revertActivity(treeId: String, entryId: String): ActivityEntryDto
 }
 
 /** The API's `targetType` for a `:core` citation target (FT-002). */
@@ -340,6 +354,16 @@ class HttpFamilyTreeApi(
         DecideProposalRequest(version),
         ChangeProposalDto.serializer(),
     )
+
+    override suspend fun activity(treeId: String, before: String?, limit: Int?): ActivityPageDto {
+        require(limit == null || limit > 0) { "limit must be null (the server's default) or positive" }
+        val query = listOfNotNull(before?.let { "before=${it.encodeURLParameter()}" }, limit?.let { "limit=$it" })
+            .joinToString("&").let { if (it.isEmpty()) "" else "?$it" }
+        return get("/trees/${seg(treeId)}/activity$query", ActivityPageDto.serializer())
+    }
+
+    override suspend fun revertActivity(treeId: String, entryId: String): ActivityEntryDto =
+        decode(send(HttpMethod.Post, "/trees/${seg(treeId)}/activity/${seg(entryId)}/revert", body = null), ActivityEntryDto.serializer())
 
     private suspend fun <T> get(path: String, result: DeserializationStrategy<T>): T =
         decode(send(HttpMethod.Get, path, body = null), result)

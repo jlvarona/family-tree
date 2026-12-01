@@ -114,7 +114,13 @@ object CitationService {
     }
 
     /** The citation create inside a write transaction [scope] began (live, proposal or approved replay). */
-    internal fun createCitationIn(scope: WriteScope, treeUuid: Uuid, request: CreateCitationRequest): WriteOutcome<CitationDto> {
+    internal fun createCitationIn(
+        scope: WriteScope,
+        treeUuid: Uuid,
+        request: CreateCitationRequest,
+        /** FT-016: restoring a deleted citation keeps its ID. */
+        restoreId: Uuid? = null,
+    ): WriteOutcome<CitationDto> {
         val valid = validCitation(request)
         val target = valid.target
         val sourceUuid = valid.source
@@ -141,6 +147,7 @@ object CitationService {
                 confidence = valid.confidence,
                 note = request.note,
                 mediaId = mediaUuid,
+                id = restoreId ?: Uuid.random(),
             )
             val dto = citation.toDto()
             AuditLogRepository.append(
@@ -184,6 +191,30 @@ object CitationService {
         policy.citationsOn(subjects) {
             CitationRepository.listByTarget(treeUuid, target).map { it.toDto() }
         }
+    }
+
+    /**
+     * FT-016: removes a citation inside a write transaction [scope] began (a revert of the
+     * citation's creation; there is no delete route). The caller needs live access to the
+     * fact it cites, as for a create; a missing or foreign citation is a 404. Audited as a
+     * deletion with the citation as it was. A scan it carried stays stored, unattached.
+     */
+    internal fun deleteCitationIn(scope: WriteScope, treeUuid: Uuid, citationUuid: Uuid) {
+        val before = CitationRepository.findById(treeUuid, citationUuid)
+            ?: throw NotFoundException("No citation with id $citationUuid")
+        scope.requireFact(subjectsOf(treeUuid, CitationRepository.targetOf(before)))
+        if (CitationRepository.delete(treeUuid, citationUuid) == 0) {
+            throw NotFoundException("No citation with id $citationUuid")
+        }
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(scope.caller.value),
+            entityType = "Citation",
+            entityId = before.id.value,
+            action = AuditAction.DELETE,
+            beforeJson = AuditJson.encodeToString(before.toDto()),
+            afterJson = null,
+        )
     }
 
     /**

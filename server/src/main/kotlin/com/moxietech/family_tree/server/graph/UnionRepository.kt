@@ -57,8 +57,11 @@ object UnionRepository {
         type: UnionType,
         startDate: GedcomDate?,
         endDate: GedcomDate?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
     ): Union = transaction {
-        val id = Uuid.random()
         UnionTable.insert {
             it[UnionTable.id] = id
             it[UnionTable.treeId] = treeId
@@ -71,7 +74,7 @@ object UnionRepository {
             it[UnionTable.endDateText] = endDate?.displayText
             it[UnionTable.endDateEarliest] = endDate?.earliest?.toJavaLocalDate()
             it[UnionTable.endDateLatest] = endDate?.latest?.toJavaLocalDate()
-            it[UnionTable.version] = 1
+            it[UnionTable.version] = version
         }
         findById(treeId, id) ?: error("Union $id was just inserted but cannot be read back")
     }

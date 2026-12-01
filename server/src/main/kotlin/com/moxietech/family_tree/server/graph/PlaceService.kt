@@ -37,26 +37,37 @@ object PlaceService {
                 val treeUuid = Uuid.parse(treeId.value)
                 // FT-012: places are shared by the whole tree; the owner or a whole-tree admin.
                 WriteAccess.beginTreeWide(treeUuid, callerAccountId)
-                val place = PlaceRepository.insert(
-                    treeId = treeUuid,
-                    name = request.name,
-                    hierarchy = request.hierarchy,
-                    latitude = request.latitude,
-                    longitude = request.longitude,
-                )
-                val dto = place.toDto()
-                AuditLogRepository.append(
-                    treeId = treeUuid,
-                    actorAccountId = Uuid.parse(callerAccountId.value),
-                    entityType = "Place",
-                    entityId = place.id.value,
-                    action = AuditAction.CREATE,
-                    beforeJson = null,
-                    afterJson = AuditJson.encodeToString(dto),
-                )
-                dto
+                createPlaceIn(treeUuid, callerAccountId, request)
             }
         }
+    }
+
+    /**
+     * The place create once the caller is authorized for tree-wide writes in this
+     * transaction (the route, or FT-016's revert restoring a deleted place, [restore]).
+     */
+    internal fun createPlaceIn(treeUuid: Uuid, caller: AccountId, request: CreatePlaceRequest, restore: Restore? = null): PlaceDto {
+        Validation.validateNotBlank("Place name", request.name).requireValid()
+        val place = PlaceRepository.insert(
+            treeId = treeUuid,
+            name = request.name,
+            hierarchy = request.hierarchy,
+            latitude = request.latitude,
+            longitude = request.longitude,
+            id = restore?.id ?: Uuid.random(),
+            version = restore?.version ?: 1,
+        )
+        val dto = place.toDto()
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Place",
+            entityId = place.id.value,
+            action = AuditAction.CREATE,
+            beforeJson = null,
+            afterJson = AuditJson.encodeToString(dto),
+        )
+        return dto
     }
 
     /**
@@ -78,30 +89,36 @@ object PlaceService {
             transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
                 val treeUuid = Uuid.parse(treeId.value)
                 WriteAccess.beginTreeWide(treeUuid, callerAccountId)
-                val before = TreeScopedLookups.requirePlace(treeUuid, placeUuid)
-                if (before.version != request.version) throw staleVersion("Place", before.id.value)
-                val after = PlaceRepository.update(
-                    treeId = treeUuid,
-                    id = placeUuid,
-                    expectedVersion = request.version,
-                    name = request.name,
-                    hierarchy = request.hierarchy,
-                    latitude = request.latitude,
-                    longitude = request.longitude,
-                ) ?: throw staleVersion("Place", before.id.value)
-                val dto = after.toDto()
-                AuditLogRepository.append(
-                    treeId = treeUuid,
-                    actorAccountId = Uuid.parse(callerAccountId.value),
-                    entityType = "Place",
-                    entityId = after.id.value,
-                    action = AuditAction.UPDATE,
-                    beforeJson = AuditJson.encodeToString(before.toDto()),
-                    afterJson = AuditJson.encodeToString(dto),
-                )
-                dto
+                updatePlaceIn(treeUuid, callerAccountId, placeUuid, request)
             }
         }
+    }
+
+    /** The place update once the caller is authorized for tree-wide writes in this transaction. */
+    internal fun updatePlaceIn(treeUuid: Uuid, caller: AccountId, placeUuid: Uuid, request: UpdatePlaceRequest): PlaceDto {
+        Validation.validateNotBlank("Place name", request.name).requireValid()
+        val before = TreeScopedLookups.requirePlace(treeUuid, placeUuid)
+        if (before.version != request.version) throw staleVersion("Place", before.id.value)
+        val after = PlaceRepository.update(
+            treeId = treeUuid,
+            id = placeUuid,
+            expectedVersion = request.version,
+            name = request.name,
+            hierarchy = request.hierarchy,
+            latitude = request.latitude,
+            longitude = request.longitude,
+        ) ?: throw staleVersion("Place", before.id.value)
+        val dto = after.toDto()
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Place",
+            entityId = after.id.value,
+            action = AuditAction.UPDATE,
+            beforeJson = AuditJson.encodeToString(before.toDto()),
+            afterJson = AuditJson.encodeToString(dto),
+        )
+        return dto
     }
 
     /** FT-001: deletes a place no event uses, owner or whole-tree admin (FT-012), at the current [version] (see [RecordDeletion]). */
@@ -112,20 +129,29 @@ object PlaceService {
         val treeUuid = Uuid.parse(treeId.value)
         RecordDeletion.guarded("Place", placeUuid.toString(), RecordDeletion.PLACE_FOREIGN_KEYS) {
             WriteAccess.beginTreeWide(treeUuid, callerAccountId)
-            val before = TreeScopedLookups.requirePlace(treeUuid, placeUuid)
-            if (before.version != expected) throw staleVersion("Place", before.id.value)
-            if (RecordDeletion.placeIsReferenced(treeUuid, placeUuid)) throw referenced("Place", before.id.value)
-            if (PlaceRepository.delete(treeUuid, placeUuid, expected) == 0) throw staleVersion("Place", before.id.value)
-            AuditLogRepository.append(
-                treeId = treeUuid,
-                actorAccountId = Uuid.parse(callerAccountId.value),
-                entityType = "Place",
-                entityId = before.id.value,
-                action = AuditAction.DELETE,
-                beforeJson = AuditJson.encodeToString(before.toDto()),
-                afterJson = null,
-            )
+            deletePlaceIn(treeUuid, callerAccountId, placeUuid, expected)
         }
+    }
+
+    /**
+     * The place delete once the caller is authorized for tree-wide writes in this
+     * transaction; the caller maps a concurrent reference's foreign-key violation
+     * ([RecordDeletion.PLACE_FOREIGN_KEYS]) to a 409.
+     */
+    internal fun deletePlaceIn(treeUuid: Uuid, caller: AccountId, placeUuid: Uuid, expected: Long) {
+        val before = TreeScopedLookups.requirePlace(treeUuid, placeUuid)
+        if (before.version != expected) throw staleVersion("Place", before.id.value)
+        if (RecordDeletion.placeIsReferenced(treeUuid, placeUuid)) throw referenced("Place", before.id.value)
+        if (PlaceRepository.delete(treeUuid, placeUuid, expected) == 0) throw staleVersion("Place", before.id.value)
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Place",
+            entityId = before.id.value,
+            action = AuditAction.DELETE,
+            beforeJson = AuditJson.encodeToString(before.toDto()),
+            afterJson = null,
+        )
     }
 
     suspend fun listPlaces(treeId: TreeId, callerAccountId: AccountId): List<PlaceDto> {

@@ -88,7 +88,13 @@ object EventService {
     }
 
     /** The event create inside a write transaction [scope] began (live, proposal or approved replay). */
-    internal fun createEventIn(scope: WriteScope, treeUuid: Uuid, request: CreateEventRequest): WriteOutcome<EventDto> {
+    internal fun createEventIn(
+        scope: WriteScope,
+        treeUuid: Uuid,
+        request: CreateEventRequest,
+        /** FT-016: restoring a deleted event keeps its ID and continues its version. */
+        restore: Restore? = null,
+    ): WriteOutcome<EventDto> {
         val new = validNewEvent(request)
         new.person?.let { TreeScopedLookups.requirePerson(treeUuid, it) }
         new.union?.let { TreeScopedLookups.requireUnion(treeUuid, it) }
@@ -103,6 +109,8 @@ object EventService {
                 date = new.date,
                 placeId = new.place,
                 notes = request.notes,
+                id = restore?.id ?: Uuid.random(),
+                version = restore?.version ?: 1,
             )
             val dto = event.toDto(place)
             AuditLogRepository.append(

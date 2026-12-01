@@ -28,7 +28,9 @@ Change proposals (FT-014) queue out-of-branch and scope-widening writes for the 
 branch owner of every affected person (only the tree owner approves an expansion of the author's access), as the
 second half of the default-off `INVITATIONS_ENABLED` sharing gate; the web tree screen has a small proposal panel. FT-015 adds side views for an explicitly
 chosen anchor (`GET …/people/{id}/side`, the web *Side* view) and "Side of [parent]" shortcuts, one per recorded
-parent, so the user picks the parent and nothing infers mother or father. Android, iOS and desktop still use the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
+parent, so the user picks the parent and nothing infers mother or father. FT-016 adds the activity feed for the tree owner and
+whole-tree admins (`GET …/activity`, the web *Activity* pane) and reverts a record's latest change through the same
+write checks (`POST …/activity/{entryId}/revert`). Android, iOS and desktop still use the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
 
 Current roadmap phase: **1. Foundations** — accounts, trees, people, unions, events, sources; full-tree and
 ancestor/descendant views on web; photo upload.

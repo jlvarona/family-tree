@@ -9,6 +9,70 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — FT-016 activity feed and revert
+
+Status: **Done** (story complete) on `claude/FT-016-activity-feed`.
+
+- **Why.** The concept promises that every change is audited "so any edit can be
+  reverted" and an activity feed; `audit_log` has carried before/after snapshots since
+  FT-098, but nothing read them.
+- **Decided by the user** (decisions table, "Activity feed and revert (FT-016)"): the feed
+  is for the tree owner and whole-tree admins only; a revert goes through the same write
+  checks as the edit it reverses; only graph records are revertible; only an entity's
+  latest change can be reverted (`409` otherwise).
+- **Server** (`collaboration`): `GET …/activity?before=&limit=` (`ActivityService.page`,
+  `TreeService.readManagedTree`, one read-only snapshot; newest first by `(at, id)`,
+  keyset cursor, `limit` 1..100, default 50; snapshots only for graph records; a revert
+  status per entry from `:core` `ActivityRules`). `POST …/activity/{entryId}/revert`
+  (`ActivityService.revert`, `Reverts`): `WriteAccess.begin` plus tree-wide authority, the
+  entry in the URL's tree, an advisory lock per entity, the status again, then the inverse
+  through the services' `…In` bodies: delete a create, write an update's before back,
+  restore a delete with its original ID. Places and sources gained `…In` bodies, citations
+  a delete body (no route), the create inserts an optional ID, and `PersonService` a
+  `restorePersonIn`; a restored record continues after its deleted version. A person update that changed the photo, a citation update (merges
+  only) and a person retired by a merge aren't revertible. Gone references, invalid
+  snapshots and concurrent references are `409`s with nothing written. The revert's own
+  entry carries `reverts_entry_id`, so it can be reverted in turn (redo).
+- **Schema.** V11: `audit_log_tree_at_idx (tree_id, at desc, id desc)` and nullable
+  `audit_log.reverts_entry_id → audit_log` (see "Database design").
+- **Web.** An *Activity* / *Actividad* toolbar button for the owner and whole-tree admins
+  (`canUseActivity`: the capability snapshot's `canWriteTreeWide`) opens `ActivityPane`:
+  localized lines per entry, actor and UTC time, changed field names, *Revert* on
+  revertible entries, *Show older changes*; a revert reloads the list and the tree, a
+  `409` the list with a message. English and Spanish strings.
+- **Tests added.** `:core` `ActivityRulesTest` (kinds, status precedence, changed fields,
+  photo changes). Server `ActivityTest` over HTTP against PostgreSQL: who reads and
+  reverts (owner, admin; contributor, viewer, non-member `403`); another tree's entry
+  `404` and cursor `400`; paging, ordering and query validation after authorization;
+  snapshots only for graph entries; update revert and redo; superseded and unsupported
+  `409`s with nothing written; create, referenced create, delete restore with the same
+  ID; a merged-away person; union, child-link, event, place, source and citation reverts;
+  a vanished place `409` then restoring place and event; two concurrent reverts apply
+  once. Shared: `HttpFamilyTreeApiTest` (routes, cursor encoding, POST without a body),
+  `FamilyTreeControllerTest` (open and page, revert reloads list and tree, a refused
+  revert, non-managers get nothing, an admin's pane replaces the proposals, a stale page
+  dropped).
+- **Review fixes (PR #29).** Two P2 findings from the user's review, which reproduced each with
+  a focused regression test; both now have permanent regression tests:
+  - Restoring a deleted record reset its version to 1, so an update a client prepared
+    before the deletion could become current again after a restore and one new edit,
+    and overwrite that edit. A restore now continues after the deleted version
+    (`graph/Restore`, the inserts take a version) for people, unions, events, places and
+    sources; child links already use a sequence and citations have no version.
+    `ActivityTest` covers the stale update (`409`, newer edit kept) and every type's
+    restored version.
+  - Loading older activity while the first page was being read again could replace the
+    refreshed list with the old one plus the older page. `ActivityState.refreshing` now
+    holds older pages back until the refresh lands (the button is disabled meanwhile),
+    and an older page is applied only to the list and cursor it was requested from.
+    `FamilyTreeControllerTest` covers both orderings.
+- **Verification.** Ran `:core:jvmTest` (113 tests), `:server:test` (262, the opt-in Keycloak
+  test skipped), `:app:shared:jvmTest` (210) and `:app:shared:wasmJsTest` (210 in the
+  browser), all passing, with Docker Desktop on Windows, after the review fixes. The
+  README manual browser check has not been run.
+- **Follow-up.** FT-018 (side-view depth) is unaffected. Person editing in the web client
+  doesn't exist yet, so most updates come from the API or other clients.
+
 ## 2026-12-01 — FT-015 side views
 
 Status: **Done** (story complete), automated checks passing, uncommitted on
@@ -2340,7 +2404,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (36)** · **In progress (0)** · **To do (20)** · **Blocked (0)**
+**Done (37)** · **In progress (0)** · **To do (19)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2380,7 +2444,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-013 | Grant-based living-person redaction | E2 | P1 | Done |
 | — | FT-014 | `ChangeProposal` workflow | E2 | P1 | Done |
 | — | FT-015 | Maternal/paternal "side" views | E2 | P1 | Done |
-| 11 | FT-016 | Activity feed UI + revert | E2 | P1 | To do |
+| — | FT-016 | Activity feed UI + revert | E2 | P1 | Done |
 | 12 | FT-062 | Decide which citation source types come first | E7 | P2 | To do |
 | 13 | FT-020 | Android Compose screens | E3 | P3 | To do |
 | 14 | FT-021 | iOS Compose screens | E3 | P3 | To do |
@@ -2608,8 +2672,11 @@ desktop/shared build repair.
   `BranchResolution` since FT-010; this story adds the views: the `…/side` route, the web
   *Side* view for an explicit anchor, and "Side of [parent]" shortcuts on the selected
   person, one per recorded parent, so the user picks the parent (2026-12-01 entry).
-- **FT-016 Activity feed UI + revert.** `To do · P1 · #11` — reads `audit_log`, which
-  already carries `before_json`/`after_json` for exactly this; nothing reads them yet.
+- **FT-016 Activity feed UI + revert.** `Done · P1` — the owner's and whole-tree admins'
+  activity feed over `audit_log` (`GET …/activity`, paged) and revert of a graph record's
+  latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
+  adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
+  entry).
 - **FT-017 Row-level security on `tree_id`.** `To do · P3 · #28` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
@@ -3198,7 +3265,11 @@ cache rows never block a delete or count as a reference.
 mutation it describes. `before_json`/`after_json` are plain `text` holding
 JSON-*encoded* snapshots, not Postgres `jsonb` — nothing queries into them yet, so
 `jsonb`'s binding overhead with the JDBC driver wasn't worth it; revisit via a new
-migration if that changes.
+migration if that changes. Since V11 (FT-016) `audit_log_tree_at_idx (tree_id, at desc,
+id desc)` serves the activity feed's order and keyset cursor, and `reverts_entry_id`
+(nullable, `→ audit_log`) names the entry a revert undid (null on every other entry,
+including all written before V11). The feed reads snapshots as text; it never queries
+into them.
 
 ### Deliberate omissions (for now)
 

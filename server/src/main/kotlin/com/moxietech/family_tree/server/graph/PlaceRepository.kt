@@ -25,9 +25,18 @@ object PlaceRepository {
         PlaceTable.selectAll().where { PlaceTable.treeId eq treeId }.map { it.toPlace() }
     }
 
-    fun insert(treeId: Uuid, name: String, hierarchy: String?, latitude: Double?, longitude: Double?): Place =
+    fun insert(
+        treeId: Uuid,
+        name: String,
+        hierarchy: String?,
+        latitude: Double?,
+        longitude: Double?,
+        /** FT-016: a restored place keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
+    ): Place =
         transaction {
-            val id = Uuid.random()
             PlaceTable.insert {
                 it[PlaceTable.id] = id
                 it[PlaceTable.treeId] = treeId
@@ -35,7 +44,7 @@ object PlaceRepository {
                 it[PlaceTable.hierarchy] = hierarchy
                 it[PlaceTable.latitude] = latitude
                 it[PlaceTable.longitude] = longitude
-                it[PlaceTable.version] = 1
+                it[PlaceTable.version] = version
             }
             findById(treeId, id) ?: error("Place $id was just inserted but cannot be read back")
         }

@@ -68,3 +68,16 @@ fun parsePartnersParam(values: List<String>?): Boolean = when (values?.singleOrN
 fun List<String>.requireValid() {
     if (isNotEmpty()) throw ValidationException(this)
 }
+
+/**
+ * FT-016 activity feed: `?limit=N` is optional (absent = [default]); when given it is given
+ * once and N is a positive decimal integer without sign or leading zeros, at most [max].
+ * Anything else is a 400 with this message.
+ */
+const val LIMIT_PARAM_MESSAGE = "limit query parameter must be a single positive integer of at most 100"
+
+fun parseLimitParam(values: List<String>?, default: Int, max: Int): Int {
+    if (values == null) return default
+    return values.singleOrNull()?.takeIf { POSITIVE_INT.matches(it) }?.toIntOrNull()?.takeIf { it <= max }
+        ?: throw ValidationException(listOf(LIMIT_PARAM_MESSAGE))
+}

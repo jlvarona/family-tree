@@ -4,6 +4,8 @@ import com.moxietech.family_tree.FakeBridge
 import com.moxietech.family_tree.FakeTransfer
 import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.ActivityEntryDto
+import com.moxietech.family_tree.api.ActivityPageDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.ApproveProposalRequest
@@ -376,6 +378,28 @@ class FamilyTreeControllerTest {
         override suspend fun withdrawProposal(treeId: String, proposalId: String, version: Long): ChangeProposalDto {
             calls += "withdraw:$proposalId:v$version"
             return decided(proposalId, "WITHDRAWN")
+        }
+
+        // --- FT-016 -----------------------------------------------------------------------
+        /** Activity pages by cursor (null = the first page). */
+        var activityPages = mapOf<String?, ActivityPageDto>()
+        val revertFailures = ArrayDeque<ApiFailure>()
+        var activityGate: CompletableDeferred<Unit>? = null
+
+        /** Gates by cursor (null = the first page), each used once. */
+        val activityGates = mutableMapOf<String?, CompletableDeferred<Unit>>()
+
+        override suspend fun activity(treeId: String, before: String?, limit: Int?): ActivityPageDto {
+            calls += "activity:$treeId:$before"
+            activityGate?.await()
+            activityGates.remove(before)?.await()
+            return activityPages[before] ?: ActivityPageDto(emptyList())
+        }
+
+        override suspend fun revertActivity(treeId: String, entryId: String): ActivityEntryDto {
+            calls += "revert:$entryId"
+            revertFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            return activityEntry("r-$entryId").copy(revertsEntryId = entryId)
         }
     }
 
@@ -867,6 +891,183 @@ class FamilyTreeControllerTest {
 
         assertEquals(TreeViewKind.FULL, controller.state.value.treeScreen?.view)
         assertNull(controller.state.value.treeScreen?.branch)
+    }
+
+    // --- FT-016 activity feed and revert ------------------------------------------------
+
+    @Test
+    fun theOwnerOpensTheActivityAndLoadsOlderPages() = runTest {
+        api.activityPages = mapOf(
+            null to ActivityPageDto(listOf(activityEntry("e3"), activityEntry("e2", "SUPERSEDED")), nextBefore = "e2"),
+            "e2" to ActivityPageDto(listOf(activityEntry("e2"), activityEntry("e1", "UNSUPPORTED"))),
+        )
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+
+        assertTrue("activity:$TREE_ID:null" in api.calls, api.calls.toString())
+        var panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(listOf("e3", "e2"), panel.entries.valueOrNull?.map { it.id })
+        assertEquals("e2", panel.nextBefore)
+
+        controller.loadMoreActivity()
+        runCurrent()
+        panel = controller.state.value.treeScreen!!.activity!!
+        // An entry already shown isn't repeated; the end of the feed has no cursor.
+        assertEquals(listOf("e3", "e2", "e1"), panel.entries.valueOrNull?.map { it.id })
+        assertNull(panel.nextBefore)
+        controller.loadMoreActivity()
+        runCurrent()
+        assertEquals(1, api.calls.count { it == "activity:$TREE_ID:e2" })
+
+        controller.closeActivity()
+        assertNull(controller.state.value.treeScreen!!.activity)
+    }
+
+    @Test
+    fun aRevertReloadsTheActivityAndTheTree() = runTest {
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("e2"), activityEntry("e1", "SUPERSEDED"))))
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+        val graphCalls = api.calls.count { it.startsWith("graph:") }
+
+        // Only entries the server marked revertible are sent.
+        controller.revertActivity("e1")
+        runCurrent()
+        assertTrue(api.calls.none { it == "revert:e1" })
+
+        controller.revertActivity("e2")
+        runCurrent()
+        assertTrue("revert:e2" in api.calls)
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertTrue(panel.reverted)
+        assertNull(panel.busyId)
+        assertEquals(2, api.calls.count { it == "activity:$TREE_ID:null" })
+        assertEquals(graphCalls + 1, api.calls.count { it.startsWith("graph:") })
+    }
+
+    @Test
+    fun aRefusedRevertReportsItAndReloadsOnlyTheList() = runTest {
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("e2"))))
+        api.revertFailures += ApiFailure.CONFLICT
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+        val graphCalls = api.calls.count { it.startsWith("graph:") }
+
+        controller.revertActivity("e2")
+        runCurrent()
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(ActivityError.CHANGED, panel.error)
+        assertFalse(panel.reverted)
+        assertEquals(2, api.calls.count { it == "activity:$TREE_ID:null" })
+        assertEquals(graphCalls, api.calls.count { it.startsWith("graph:") })
+    }
+
+    @Test
+    fun onlyTheOwnerAndWholeTreeAdminsGetTheActivity() = runTest {
+        api.capabilities = TreeCapabilitiesDto(TREE_ID, isOwner = false, canEdit = true, canWriteTreeWide = false, canReview = true, proposals = true)
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen!!.activity)
+        assertTrue(api.calls.none { it.startsWith("activity:") })
+    }
+
+    @Test
+    fun aWholeTreeAdminOpensTheActivityInPlaceOfTheProposals() = runTest {
+        api.capabilities = TreeCapabilitiesDto(TREE_ID, isOwner = false, canEdit = true, canWriteTreeWide = true, canReview = false, proposals = true)
+        val controller = openTree()
+        controller.openProposals()
+        runCurrent()
+        assertTrue(controller.state.value.treeScreen!!.proposals != null)
+        controller.openActivity()
+        runCurrent()
+        val screen = controller.state.value.treeScreen!!
+        assertNull(screen.proposals)
+        assertTrue(screen.activity != null)
+    }
+
+    @Test
+    fun anActivityResponseForAnEarlierOpeningIsDropped() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        api.activityGate = gate
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("old"))))
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+        controller.closeActivity()
+        api.activityGate = null
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("new"))))
+        controller.openActivity()
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("new"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
+    }
+
+    @Test
+    fun olderEntriesWaitForARefreshAndAppendToTheRefreshedList() = runTest {
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("e2")), nextBefore = "e2"))
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+
+        val refresh = CompletableDeferred<Unit>()
+        api.activityGates[null] = refresh
+        controller.refreshActivity()
+        runCurrent()
+        assertTrue(controller.state.value.treeScreen!!.activity!!.refreshing)
+        // While the first page is being read again, older entries aren't requested.
+        controller.loadMoreActivity()
+        runCurrent()
+        assertTrue(api.calls.none { it == "activity:$TREE_ID:e2" }, api.calls.toString())
+
+        api.activityPages = mapOf(
+            null to ActivityPageDto(listOf(activityEntry("new"), activityEntry("e2")), nextBefore = "e2"),
+            "e2" to ActivityPageDto(listOf(activityEntry("e1"))),
+        )
+        refresh.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("new", "e2"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
+
+        controller.loadMoreActivity()
+        runCurrent()
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(listOf("new", "e2", "e1"), panel.entries.valueOrNull?.map { it.id })
+        assertFalse(panel.refreshing)
+        assertNull(panel.nextBefore)
+    }
+
+    @Test
+    fun anOlderPageInFlightWhenARefreshStartsIsDropped() = runTest {
+        api.activityPages = mapOf(
+            null to ActivityPageDto(listOf(activityEntry("e2")), nextBefore = "e2"),
+            "e2" to ActivityPageDto(listOf(activityEntry("e1"))),
+        )
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+
+        val older = CompletableDeferred<Unit>()
+        api.activityGates["e2"] = older
+        controller.loadMoreActivity()
+        runCurrent()
+        api.activityPages = api.activityPages + (null to ActivityPageDto(listOf(activityEntry("new"), activityEntry("e2")), nextBefore = "e2"))
+        controller.refreshActivity()
+        runCurrent()
+        older.complete(Unit)
+        runCurrent()
+
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(listOf("new", "e2"), panel.entries.valueOrNull?.map { it.id })
+        assertEquals("e2", panel.nextBefore)
+        assertFalse(panel.loadingMore)
+        // The refreshed list pages on normally.
+        controller.loadMoreActivity()
+        runCurrent()
+        assertEquals(listOf("new", "e2", "e1"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
     }
 
     // --- FT-015 side views --------------------------------------------------------------
@@ -2168,3 +2369,16 @@ class FamilyTreeControllerTest {
 }
 
 private fun birthOf(personId: String) = eventOf("e-$personId", personId, "BIRTH", "1990", "1990-01-01")
+
+/** FT-016: an activity entry about person `kid` that the server marked [revert]. */
+private fun activityEntry(id: String, revert: String = "AVAILABLE") = ActivityEntryDto(
+    id = id,
+    treeId = TREE_ID,
+    at = "2026-12-01T10:00:00Z",
+    actorAccountId = "owner",
+    actorName = "Owner",
+    entityType = "Person",
+    entityId = "kid",
+    action = "UPDATE",
+    revert = revert,
+)

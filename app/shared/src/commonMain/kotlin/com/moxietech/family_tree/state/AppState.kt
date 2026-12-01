@@ -1,6 +1,7 @@
 package com.moxietech.family_tree.state
 
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.ActivityEntryDto
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.CitationDto
@@ -57,6 +58,8 @@ data class TreeScreen(
     val capabilities: Loadable<TreeCapabilitiesDto> = Loadable.Loading,
     /** FT-014: the change-proposal panel, while open; dropped with the screen or the session. */
     val proposals: ProposalsState? = null,
+    /** FT-016: the activity pane (owner and whole-tree admins), while open; dropped with the screen or the session. */
+    val activity: ActivityState? = null,
 )
 
 /**
@@ -75,6 +78,37 @@ data class ProposalsState(
     val outcome: ProposalOutcome? = null,
     val error: ProposalError? = null,
 )
+
+/**
+ * FT-016: the activity pane. [id] identifies this opening and [load] the latest read of the
+ * first page, so a late answer for an earlier opening or read is dropped. [entries] holds
+ * every page loaded so far, newest first; [nextBefore] is the cursor for older entries
+ * (null at the end) and [loadingMore] marks a page in flight. [refreshing] marks a read of
+ * the first page in flight: older pages wait for it, as the list and cursor on screen are
+ * about to be replaced. [busyId] is the entry being reverted; [reverted] says the last
+ * revert here succeeded; [error] is the last failure.
+ */
+data class ActivityState(
+    val id: Long,
+    val entries: Loadable<List<ActivityEntryDto>> = Loadable.Loading,
+    val nextBefore: String? = null,
+    val loadingMore: Boolean = false,
+    val refreshing: Boolean = false,
+    val load: Long = 0,
+    val busyId: String? = null,
+    val reverted: Boolean = false,
+    val error: ActivityError? = null,
+)
+
+enum class ActivityError {
+    /** A `409`: the change can't be reverted now (a later change, a missing record, references); the list was reloaded. */
+    CHANGED,
+    FORBIDDEN,
+    NOT_FOUND,
+    INVALID,
+    UNAVAILABLE,
+    SERVER,
+}
 
 enum class ProposalOutcome { APPLIED, REJECTED, WITHDRAWN }
 

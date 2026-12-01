@@ -17,6 +17,7 @@ import org.jetbrains.exposed.v1.core.Table
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
+import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.transactions.transaction
@@ -57,8 +58,9 @@ internal object CitationRepository {
         confidence: Confidence,
         note: String?,
         mediaId: Uuid? = null,
+        /** FT-016: a restored citation keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
     ): Citation = transaction {
-        val id = Uuid.random()
         CitationTable.insert {
             it[CitationTable.id] = id
             it[CitationTable.treeId] = treeId
@@ -88,6 +90,15 @@ internal object CitationRepository {
             is com.moxietech.family_tree.domain.CitationTarget.OnUnion -> target.unionId.value
         }
         return CitationTargetRef(kind, Uuid.parse(id))
+    }
+
+    /**
+     * FT-016: removes one citation in [treeId] (a revert of its creation); the number of rows
+     * deleted. Nothing refers to a citation, so nothing can block it; its scan stays stored
+     * as unattached media.
+     */
+    fun delete(treeId: Uuid, id: Uuid): Int = transaction {
+        CitationTable.deleteWhere { (CitationTable.id eq id) and (CitationTable.treeId eq treeId) }
     }
 
     /** Null when [id] doesn't exist or belongs to another tree. */

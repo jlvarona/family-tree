@@ -223,6 +223,8 @@ object AuditLogTable : Table("audit_log") {
     val action = text("action")
     val beforeJson = text("before_json").nullable()
     val afterJson = text("after_json").nullable()
+    /** FT-016 (V11): the entry a revert undid; null on every other entry. */
+    val revertsEntryId = uuid("reverts_entry_id").nullable()
     val at = timestamp("at")
     override val primaryKey = PrimaryKey(id)
 }

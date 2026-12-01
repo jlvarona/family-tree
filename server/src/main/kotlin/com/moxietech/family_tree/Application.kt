@@ -1,6 +1,7 @@
 package com.moxietech.family_tree
 
 import com.moxietech.family_tree.server.collaboration.ChangeProposalSettings
+import com.moxietech.family_tree.server.collaboration.activityRoutes
 import com.moxietech.family_tree.server.collaboration.changeProposalRoutes
 import com.moxietech.family_tree.server.config.AppDatabase
 import com.moxietech.family_tree.server.config.DatabaseConfig
@@ -96,5 +97,6 @@ fun Application.module(
         mediaRoutes(media)
         invitationRoutes(invitations, MemberService(invitationSettings))
         changeProposalRoutes(proposals)
+        activityRoutes()
     }
 }

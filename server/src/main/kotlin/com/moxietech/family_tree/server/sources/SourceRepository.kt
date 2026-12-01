@@ -38,8 +38,11 @@ object SourceRepository {
         repository: String?,
         url: String?,
         date: GedcomDate?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
     ): Source = transaction {
-        val id = Uuid.random()
         SourceTable.insert {
             it[SourceTable.id] = id
             it[SourceTable.treeId] = treeId
@@ -52,7 +55,7 @@ object SourceRepository {
             it[SourceTable.dateText] = date?.displayText
             it[SourceTable.dateEarliest] = date?.earliest?.toJavaLocalDate()
             it[SourceTable.dateLatest] = date?.latest?.toJavaLocalDate()
-            it[SourceTable.version] = 1
+            it[SourceTable.version] = version
         }
         findById(treeId, id) ?: error("Source $id was just inserted but cannot be read back")
     }
