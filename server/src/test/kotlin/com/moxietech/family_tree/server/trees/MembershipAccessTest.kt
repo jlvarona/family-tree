@@ -21,6 +21,7 @@ import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.server.config.OIDC_AUTH_NAME
 import com.moxietech.family_tree.server.config.configureErrorMapping
 import com.moxietech.family_tree.server.errors.ForbiddenException
+import com.moxietech.family_tree.server.errors.ValidationException
 import com.moxietech.family_tree.server.graph.EventService
 import com.moxietech.family_tree.server.graph.PersonService
 import com.moxietech.family_tree.server.graph.PlaceService
@@ -146,6 +147,15 @@ class MembershipAccessTest {
         "get person" to { PersonService.getPerson(tree.id, PersonId(child), caller) },
         "ancestors" to { PersonService.ancestorsOf(tree.id, PersonId(child), caller) },
         "descendants" to { PersonService.descendantsOf(tree.id, PersonId(parent1), caller) },
+        "side" to { PersonService.sideOf(tree.id, PersonId(parent1), caller, listOf("1"), listOf("true")) },
+        // FT-015: invalid query values are only looked at after the membership check.
+        "side, invalid query" to {
+            if (caller == invitee.id) {
+                PersonService.sideOf(tree.id, PersonId(parent1), caller, listOf("0"), listOf("yes"))
+            } else {
+                assertFailsWith<ValidationException> { PersonService.sideOf(tree.id, PersonId(parent1), caller, listOf("0"), null) }
+            }
+        },
         "person events" to { EventService.listEventsForPerson(tree.id, PersonId(child), caller) },
         "list unions" to { UnionService.listUnions(tree.id, caller) },
         "list places" to { PlaceService.listPlaces(tree.id, caller) },

@@ -192,6 +192,27 @@ class HttpFamilyTreeApiTest {
     }
 
     @Test
+    fun theSideOfAnExplicitAnchorSendsPartnersAndAnOptionalDepth() = runTest {
+        val person = """{"id":"p1","treeId":"t1","givenNames":"Ana","surnamePaternal":null,"surnameMaternal":null,"fullName":"Ana",""" +
+            """"sex":"FEMALE","isLiving":false,"profileMediaId":null,"bio":null,"version":1}"""
+        val api = api(Tokens(), HttpStatusCode.OK to "[$person]", HttpStatusCode.OK to "[]", HttpStatusCode.OK to "[]")
+
+        assertEquals("p1", api.side("t1", "p1", includePartners = true).single().id)
+        api.side("t1", "p1", depth = 2)
+        api.side("t1", "../me?x", includePartners = true)
+
+        assertEquals(
+            listOf(
+                "http://localhost:3000/api/v1/trees/t1/people/p1/side?partners=true",
+                "http://localhost:3000/api/v1/trees/t1/people/p1/side?partners=false&depth=2",
+                "http://localhost:3000/api/v1/trees/t1/people/..%2Fme%3Fx/side?partners=true",
+            ),
+            seen.map { it.first },
+        )
+        assertFailsWith<IllegalArgumentException> { api.side("t1", "p1", depth = 0) }
+    }
+
+    @Test
     fun personEventsAreReadFromTheTimelineRoute() = runTest {
         val api = api(
             Tokens(),

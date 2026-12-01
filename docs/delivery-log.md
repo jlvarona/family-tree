@@ -9,6 +9,77 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — FT-015 side views
+
+Status: **Done** (story complete), automated checks passing, uncommitted on
+`claude/FT-015-side-views`.
+
+- **Why.** The concept's tree views include "maternal side" and "paternal side" from
+  anyone in the tree, and FT-010 already resolves `SIDE` branches for grants. This
+  story exposes the same resolution as a read and a web view.
+- **Scope decided by the user.** The side is always anchored at a person the user picks
+  (for "Mum's side", Mum); nothing infers a role from `partner1`/`partner2` or `sex`.
+  For the maternal/paternal shortcut the user chose one "Side of [parent]" per recorded
+  parent (decisions table, "Side views (FT-015)"). The web depth control became FT-018.
+- **Server.** `GET /api/v1/trees/{treeId}/people/{personId}/side?depth=N&partners=true|false`
+  (`PersonRoutes`, `PersonService.sideOf`). Inside `ReadAccess.read` (the membership
+  check, grant scopes and data from one read-only `REPEATABLE READ` snapshot) it builds
+  `Branch(person, SIDE, depth, partners)` and resolves it with
+  `GrantScopeRepository.resolveBranch`, the FT-010 tenant-scoped CTE that matches `:core`
+  `BranchResolution`, without the scope cache, then projects every person through
+  `ViewerPolicy`. The anchor is included; ancestors up to `depth` (absent: unlimited),
+  every descendant of them, then direct partners last when `partners=true` (default
+  `false`). Query values are checked after the membership check (`parseDepthParam`,
+  `parsePartnersParam`: a single integer 1..2147483647, a single `true`/`false`;
+  otherwise `400`); an anchor outside the tree is the generic `404`. No migration.
+- **Web.** `TreeViewKind.SIDE` (`view=side` in the fragment, so reload, bookmarks and the
+  back button work like the other views), `FamilyTreeApi.side`, the controller's
+  `loadBranch` (`partners=true`, no depth cap; `BranchKey` drops a response for an earlier
+  anchor, the session scope drops one after sign-out, retry reloads only the side),
+  `TreeSlicer.side` (a union is drawn when all its partners are in the side, or when one
+  of its children and one partner are; children outside the side are unlinked, so the
+  other parent's parents and a partner's other families never appear; the bundle's
+  placeholders and redacted unions are drawn as sent), a *Side* / *Lado familiar* chip, the
+  picker labelled *Side of* / *Lado de* in that view, a one-line explanation and an empty
+  state, in English and Spanish.
+- **"Side of [parent]" shortcuts.** The selected person's panel lists *Family sides* /
+  *Lados familiares*: one *Side of {name}* / *Lado de {name}* button per recorded parent
+  (`tree/Family.kt` `parentSidesOf`): birth parents first, then adoptive, step and foster
+  parents labelled with the relation; within a relation the bundle's union and partner
+  order, only for stability; a parent linked through several unions once, under the
+  closest relation; hidden parents as their placeholders (the server redacts their side).
+  `FamilyTreeController.showSideOf` opens `view=side&root={parent}` and keeps the
+  selection, so the person started from stays highlighted.
+- **Tests added (not yet run).**
+  - `GrantScopeTest`: mum's side with and without partners never includes `dadParent`;
+    depth caps only the ascent; dad's side mirrors it; parity with `BranchResolution` for
+    seven anchors × depths 1, 2, unlimited × partners; the read changes no tenant rows;
+    another tree's anchor `404`; malformed `personId`, `depth` and `partners` values `400`;
+    a non-member `403`.
+  - `GrantPrivacyTest`: over HTTP, for every reader, mum's side, with partners and with
+    `depth=1`, each person in full or as the placeholder by that reader's grants; a reader
+    without grants gets the hidden parents as placeholders while the bundle keeps their
+    union's type and child links without dates; non-members `403` before query
+    validation, then `400`s, then the foreign-anchor `404`.
+  - `MembershipAccessTest`: the side read in the invitee (`403`) and active-member
+    matrices; invalid query values only after the membership check.
+  - Shared: `RouteTest` (side fragment round trip), `TreeSlicerTest` (other parent's
+    ancestry and a partner's other union excluded, children-only unions without partners,
+    redacted hidden parents kept as sent, a person alone; `parentSidesOf` ordering by
+    relation, one entry per parent under the closest relation, hidden parents kept and
+    unknown ones skipped), `HttpFamilyTreeApiTest` (route, encoded IDs, query values),
+    `FamilyTreeControllerTest` (load with partners and URL, bookmark reload, recentring
+    and back, *Side of* a parent keeping the selection, a stale anchor's response dropped,
+    a response after session end dropped, retry of only the side).
+- **Verification.** At the user's request the agent ran `:core:jvmTest` (109 tests),
+  `:app:shared:jvmTest` (201), `:app:shared:wasmJsTest` (201 in the browser) and
+  `:server:test` (249, one opt-in Keycloak test skipped), all passing. The first server
+  run rejected the whole `GrantScopeTest` class because the new side-view test's
+  `runBlocking` body returned a value (JUnit 4 needs `void`); fixed with
+  `runBlocking<Unit>`. The README manual browser check has not been run.
+- **Follow-up.** FT-018: a depth (generations up) control in the web view; the route
+  already supports `depth`.
+
 ## 2026-11-22 — FT-014 change proposals
 
 Status: implementation and review fixes verified locally. The independent review ran
@@ -2269,7 +2340,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (35)** · **In progress (0)** · **To do (20)** · **Blocked (0)**
+**Done (36)** · **In progress (0)** · **To do (20)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2308,7 +2379,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-012 | Grant-based authorization | E2 | P1 | Done |
 | — | FT-013 | Grant-based living-person redaction | E2 | P1 | Done |
 | — | FT-014 | `ChangeProposal` workflow | E2 | P1 | Done |
-| 10 | FT-015 | Maternal/paternal "side" views | E2 | P1 | To do |
+| — | FT-015 | Maternal/paternal "side" views | E2 | P1 | Done |
 | 11 | FT-016 | Activity feed UI + revert | E2 | P1 | To do |
 | 12 | FT-062 | Decide which citation source types come first | E7 | P2 | To do |
 | 13 | FT-020 | Android Compose screens | E3 | P3 | To do |
@@ -2328,6 +2399,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 27 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
 | 28 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
 | 29 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 30 | FT-018 | Depth control for side views | E2 | P3 | To do |
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -2531,14 +2603,20 @@ desktop/shared build repair.
   a capability snapshot, contributor graph controls and a localized proposal panel on the
   web tree screen. Core, server, shared JVM and browser checks and both localized live workflows passed.
 - **FT-015 Maternal/paternal "side" views** (`Branch.direction = SIDE`).
-  `To do · P1 · #10` — ancestors of an anchor plus all of their descendants, nothing on
+  `Done · P1` — ancestors of an anchor plus all of their descendants, nothing on
   the other side. The resolution rule (depth caps only the ascent) is in `:core`
-  `BranchResolution` since FT-010; this story adds the views.
+  `BranchResolution` since FT-010; this story adds the views: the `…/side` route, the web
+  *Side* view for an explicit anchor, and "Side of [parent]" shortcuts on the selected
+  person, one per recorded parent, so the user picks the parent (2026-12-01 entry).
 - **FT-016 Activity feed UI + revert.** `To do · P1 · #11` — reads `audit_log`, which
   already carries `before_json`/`after_json` for exactly this; nothing reads them yet.
 - **FT-017 Row-level security on `tree_id`.** `To do · P3 · #28` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
+- **FT-018 Depth control for side views.** `To do · P3 · #30` — a "generations up" control
+  in the web *Side* view (and kept in the URL), so a side can stop at, say, the
+  grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
+  ascent); the web view asks for no cap today. Split out of FT-015 by the user.
 
 ### E3 — Phase 3: Mobile
 

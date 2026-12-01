@@ -104,6 +104,15 @@ fun Route.personRoutes(proposals: ChangeProposalSettings = ChangeProposalSetting
                 val personId = PersonId(call.requirePathParam("personId"))
                 call.respond(PersonService.descendantsOf(treeId, personId, account.id))
             }
+            // FT-015: the side view anchored at this person (`?depth=N&partners=true|false`,
+            // both optional). Query values are parsed by the service after the membership check.
+            get("/{personId}/side") {
+                val account = call.currentAccount()
+                val treeId = call.requireTreeId()
+                val personId = PersonId(call.requirePathParam("personId"))
+                val query = call.request.queryParameters
+                call.respond(PersonService.sideOf(treeId, personId, account.id, query.getAll("depth"), query.getAll("partners")))
+            }
         }
     }
 }

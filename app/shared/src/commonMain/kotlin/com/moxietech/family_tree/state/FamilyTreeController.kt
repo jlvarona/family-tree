@@ -147,6 +147,16 @@ class FamilyTreeController(
         navigate(Route.Tree(screen.treeId, screen.view, personId))
     }
 
+    /**
+     * FT-015 "Side of [parent]": opens the side view anchored at [parentId], a parent the
+     * user chose from the selected person's panel. The selection stays, so the person the
+     * user started from stays highlighted in the parent's side.
+     */
+    fun showSideOf(parentId: String) {
+        val screen = _state.value.treeScreen ?: return
+        navigate(Route.Tree(screen.treeId, TreeViewKind.SIDE, parentId))
+    }
+
     /** From a person page to the tree it belongs to, in the view last used there, centred on that person. */
     fun backToTree() {
         val personScreen = _state.value.personScreen ?: return
@@ -1116,7 +1126,12 @@ class FamilyTreeController(
         loadBranch(instance, force = true)
     }
 
-    /** Fetches the root's ancestors or descendants for the current view, when it needs them. */
+    /**
+     * Fetches the root's ancestors, descendants or side (FT-015: the side anchored at the
+     * root, with direct partners) for the current view, when it needs them. A response
+     * for another view or root than the one now on screen is dropped (`branchKey`), and
+     * requests run in the session, so signing out cancels them.
+     */
     private fun loadBranch(instance: Long, force: Boolean) {
         val screen = currentScreen(instance) ?: return
         val root = screen.rootPersonId
@@ -1133,7 +1148,9 @@ class FamilyTreeController(
             val result = load {
                 val people = when (key.view) {
                     TreeViewKind.ANCESTORS -> api.ancestors(screen.treeId, root)
-                    else -> api.descendants(screen.treeId, root)
+                    TreeViewKind.DESCENDANTS -> api.descendants(screen.treeId, root)
+                    TreeViewKind.SIDE -> api.side(screen.treeId, root, includePartners = true)
+                    TreeViewKind.FULL -> error("The whole tree has no branch to load")
                 }
                 people.map { it.id }.toSet()
             }

@@ -166,6 +166,18 @@ class FamilyTreeControllerTest {
         override suspend fun descendants(treeId: String, personId: String) =
             emptyList<PersonDto>().also { calls += "descendants:$personId" }
 
+        /** FT-015: the side returned for each anchor; a gate per anchor holds its response. */
+        val sideIds = mutableMapOf<String, List<String>>()
+        val sideGates = mutableMapOf<String, CompletableDeferred<Unit>>()
+        val sideFailures = ArrayDeque<ApiFailure>()
+
+        override suspend fun side(treeId: String, personId: String, depth: Int?, includePartners: Boolean): List<PersonDto> {
+            calls += "side:$personId:depth=$depth:partners=$includePartners"
+            sideGates[personId]?.await()
+            sideFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            return sideIds[personId].orEmpty().map { personOf(it) }
+        }
+
         override suspend fun createPerson(treeId: String, request: CreatePersonRequest): CreatePersonResponse {
             calls += "createPerson:${request.givenNames}"
             personCreationGate?.let {
@@ -855,6 +867,135 @@ class FamilyTreeControllerTest {
 
         assertEquals(TreeViewKind.FULL, controller.state.value.treeScreen?.view)
         assertNull(controller.state.value.treeScreen?.branch)
+    }
+
+    // --- FT-015 side views --------------------------------------------------------------
+
+    @Test
+    fun sideViewLoadsTheChosenAnchorsSideWithPartnersAndKeepsItInTheUrl() = runTest {
+        api.sideIds["mum"] = listOf("mum", "kid", "dad")
+        val controller = openTree()
+        controller.centerOn("mum")
+        controller.showView(TreeViewKind.SIDE)
+        runCurrent()
+
+        // The anchor is exactly the person chosen; the client asks for partners and no depth cap.
+        assertTrue("side:mum:depth=null:partners=true" in api.calls, api.calls.toString())
+        assertEquals("/trees/$TREE_ID?view=side&root=mum", bridge.url.substringAfter('#'))
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(TreeViewKind.SIDE, screen.view)
+        assertEquals(setOf("mum", "kid", "dad"), screen.branch?.valueOrNull)
+        assertEquals(1, api.calls.count { it.startsWith("side:") })
+    }
+
+    @Test
+    fun sideOfAParentOpensThatParentsSideAndKeepsTheSelection() = runTest {
+        api.sideIds["dad"] = listOf("dad", "kid", "mum")
+        val controller = openTree()
+        controller.selectPerson("kid")
+
+        controller.showSideOf("dad")
+        runCurrent()
+
+        // The anchor is the parent the user picked, never one the client inferred.
+        assertTrue("side:dad:depth=null:partners=true" in api.calls, api.calls.toString())
+        assertEquals("/trees/$TREE_ID?view=side&root=dad", bridge.url.substringAfter('#'))
+        val screen = controller.state.value.treeScreen!!
+        assertEquals("kid", screen.selectedPersonId)
+        assertEquals(setOf("dad", "kid", "mum"), screen.branch?.valueOrNull)
+    }
+
+    @Test
+    fun sideViewReloadsFromABookmarkedUrl() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=side&root=dad"
+        api.sideIds["dad"] = listOf("dad", "kid", "mum")
+        val controller = controller()
+        signIn()
+
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.SIDE, "dad"), controller.state.value.route)
+        assertEquals(setOf("dad", "kid", "mum"), controller.state.value.treeScreen?.branch?.valueOrNull)
+        assertTrue("side:dad:depth=null:partners=true" in api.calls)
+    }
+
+    @Test
+    fun sideViewRecentresOnAnotherAnchorAndBackReturnsToThePreviousOne() = runTest {
+        api.sideIds["mum"] = listOf("mum", "kid")
+        api.sideIds["dad"] = listOf("dad", "kid")
+        val controller = openTree()
+        controller.centerOn("mum")
+        controller.showView(TreeViewKind.SIDE)
+        runCurrent()
+
+        controller.centerOn("dad")
+        runCurrent()
+        assertEquals("/trees/$TREE_ID?view=side&root=dad", bridge.url.substringAfter('#'))
+        assertEquals(setOf("dad", "kid"), controller.state.value.treeScreen?.branch?.valueOrNull)
+
+        bridge.changeHash("/trees/$TREE_ID?view=side&root=mum")
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.SIDE, "mum"), controller.state.value.route)
+        assertEquals(setOf("mum", "kid"), controller.state.value.treeScreen?.branch?.valueOrNull)
+
+        bridge.changeHash("/trees/$TREE_ID?root=mum")
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.branch)
+    }
+
+    @Test
+    fun aSideResponseForAnEarlierAnchorIsDiscarded() = runTest {
+        val slowMum = CompletableDeferred<Unit>()
+        api.sideGates["mum"] = slowMum
+        api.sideIds["mum"] = listOf("mum", "kid")
+        api.sideIds["dad"] = listOf("dad", "kid")
+        val controller = openTree()
+        controller.centerOn("mum")
+        controller.showView(TreeViewKind.SIDE)
+        runCurrent()
+        assertEquals(Loadable.Loading, controller.state.value.treeScreen?.branch)
+
+        controller.centerOn("dad")
+        runCurrent()
+        slowMum.complete(Unit)
+        runCurrent()
+
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(BranchKey(TreeViewKind.SIDE, "dad"), screen.branchKey)
+        assertEquals(setOf("dad", "kid"), screen.branch?.valueOrNull)
+    }
+
+    @Test
+    fun aSideResponseArrivingAfterTheSessionEndedIsDiscarded() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        api.sideGates["mum"] = gate
+        api.sideIds["mum"] = listOf("mum", "kid")
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=side&root=mum"
+        val controller = controller()
+        signIn()
+        assertEquals(Loadable.Loading, controller.state.value.treeScreen?.branch)
+
+        session.state.value = AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED)
+        runCurrent()
+        gate.complete(Unit)
+        runCurrent()
+
+        assertNull(controller.state.value.treeScreen)
+    }
+
+    @Test
+    fun aFailedSideRetriesOnlyTheSide() = runTest {
+        api.sideFailures += ApiFailure.UNAVAILABLE
+        api.sideIds["mum"] = listOf("mum", "kid")
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=side&root=mum"
+        val controller = controller()
+        signIn()
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.branch)
+        val graphCalls = api.calls.count { it.startsWith("graph:") }
+
+        controller.retry()
+        runCurrent()
+
+        assertEquals(setOf("mum", "kid"), controller.state.value.treeScreen?.branch?.valueOrNull)
+        assertEquals(graphCalls, api.calls.count { it.startsWith("graph:") })
     }
 
     private fun TestScope.openPersonPage(personId: String = "kid"): FamilyTreeController {

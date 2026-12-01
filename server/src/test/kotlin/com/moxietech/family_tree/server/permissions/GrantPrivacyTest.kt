@@ -431,6 +431,56 @@ class GrantPrivacyTest {
     }
 
     @Test
+    fun `the side view resolves the explicit anchor's side and redacts it for each reader`() = api {
+        val f = newFamily()
+        // Mum's side: gp1 and gp2 and all their descendants. Without partners, dad and
+        // uncle (who only married in) are out; with partners they come last, alone.
+        val mumSide = setOf("mum", "gp1", "gp2", "aunt", "me", "sib", "cousin")
+        for (actor in VISIBLE_LIVING.keys) {
+            val side = client.get<List<PersonDto>>("${f.path}/people/${f.id("mum")}/side", actor)
+            assertEquals(mumSide, side.map { f.label(it.id) }.toSet(), "$actor side")
+            side.forEach { assertShape(f, actor, it, "side") }
+
+            val withPartners = client.get<List<PersonDto>>("${f.path}/people/${f.id("mum")}/side?partners=true", actor)
+            assertEquals(mumSide + setOf("dad", "uncle"), withPartners.map { f.label(it.id) }.toSet(), "$actor side with partners")
+            withPartners.forEach { assertShape(f, actor, it, "side with partners") }
+
+            // One generation up from me: my parents and their descendants only.
+            val shallow = client.get<List<PersonDto>>("${f.path}/people/${f.id("me")}/side?depth=1", actor)
+            assertEquals(setOf("me", "mum", "dad", "sib"), shallow.map { f.label(it.id) }.toSet(), "$actor shallow side")
+            shallow.forEach { assertShape(f, actor, it, "shallow side") }
+        }
+        // Hidden parents keep their place: for a reader without grants mum and dad are
+        // placeholders in the side, and the bundle the view is drawn from keeps their
+        // union's type and child links, without its dates.
+        val hidden = client.get<List<PersonDto>>("${f.path}/people/${f.id("me")}/side?depth=1&partners=true", Actor.NO_GRANT)
+        assertTrue(hidden.all { it.redacted }, hidden.toString())
+        val union = client.get<TreeGraphDto>("${f.path}/graph", Actor.NO_GRANT).unions.single { it.id == f.union("P") }
+        assertEquals("MARRIED", union.type)
+        assertEquals(setOf(f.id("mum"), f.id("dad")), setOfNotNull(union.partner1Id, union.partner2Id))
+        assertEquals(setOf(f.id("me"), f.id("sib")), union.children.map { it.childId }.toSet())
+        assertNull(union.startDate)
+    }
+
+    @Test
+    fun `the side view refuses non-readers first, then bad query values, then a foreign anchor`() = api {
+        val f = newFamily()
+        val mum = "${f.path}/people/${f.id("mum")}/side"
+        for (actor in listOf(Actor.INVITEE, Actor.OUTSIDER)) {
+            for (query in listOf("", "?depth=0", "?partners=yes")) {
+                assertEquals(HttpStatusCode.Forbidden, client.send(HttpMethod.Get, "$mum$query", actor).status, "$actor $query")
+            }
+        }
+        for (query in listOf("?depth=0", "?depth=-1", "?depth=01", "?depth=abc", "?depth=1&depth=2", "?partners=yes", "?partners=true&partners=false")) {
+            val response = client.send(HttpMethod.Get, "$mum$query", Actor.VIEWER)
+            assertEquals(HttpStatusCode.BadRequest, response.status, query)
+        }
+        assertEquals(HttpStatusCode.BadRequest, client.send(HttpMethod.Get, "${f.path}/people/not-a-uuid/side", Actor.VIEWER).status)
+        val stranger = PersonService.listPeople(TreeId(f.otherTree), Actor.OWNER.id).single().id
+        assertEquals(HttpStatusCode.NotFound, client.send(HttpMethod.Get, "${f.path}/people/$stranger/side", Actor.OWNER).status)
+    }
+
+    @Test
     fun `the home branch alone reveals no one, not even the member's own person`() = api {
         val f = newFamily()
         // VIEWER is linked to `me`; their home branch is mum, dad, me and sib.

@@ -40,6 +40,31 @@ fun parseVersionParam(values: List<String>?): Long =
     values?.singleOrNull()?.takeIf { POSITIVE_INTEGER.matches(it) }?.toLongOrNull()
         ?: throw ValidationException(listOf(VERSION_PARAM_MESSAGE))
 
+/**
+ * FT-015 side view: `?depth=N` is optional (absent = unlimited); when given it is given
+ * once and N is a positive decimal integer without sign or leading zeros that fits a
+ * 32-bit signed int (1..2147483647). Anything else is a 400 with this message.
+ */
+const val DEPTH_PARAM_MESSAGE = "depth query parameter must be a single positive integer"
+
+/** FT-015 side view: `?partners=` is optional (absent = false); when given, once and exactly `true` or `false`. */
+const val PARTNERS_PARAM_MESSAGE = "partners query parameter must be a single value, true or false"
+
+private val POSITIVE_INT = Regex("[1-9][0-9]{0,9}")
+
+fun parseDepthParam(values: List<String>?): Int? {
+    if (values == null) return null
+    return values.singleOrNull()?.takeIf { POSITIVE_INT.matches(it) }?.toIntOrNull()
+        ?: throw ValidationException(listOf(DEPTH_PARAM_MESSAGE))
+}
+
+fun parsePartnersParam(values: List<String>?): Boolean = when (values?.singleOrNull()) {
+    null -> if (values == null) false else throw ValidationException(listOf(PARTNERS_PARAM_MESSAGE))
+    "true" -> true
+    "false" -> false
+    else -> throw ValidationException(listOf(PARTNERS_PARAM_MESSAGE))
+}
+
 fun List<String>.requireValid() {
     if (isNotEmpty()) throw ValidationException(this)
 }

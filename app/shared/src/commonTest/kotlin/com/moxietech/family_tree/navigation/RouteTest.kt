@@ -45,6 +45,15 @@ class RouteTest {
     }
 
     @Test
+    fun sideViewsRoundTripThroughTheFragment() {
+        val route = Route.Tree("t1", TreeViewKind.SIDE, "p1")
+        assertEquals("/trees/t1?view=side&root=p1", route.toFragment())
+        assertEquals(route, Route.parse("#" + route.toFragment()))
+        // Without a root the side view asks for one, like the other branch views.
+        assertEquals(Route.Tree("t1", TreeViewKind.SIDE, null), Route.parse("/trees/t1?view=side"))
+    }
+
+    @Test
     fun unknownOrIncompleteFragmentsOpenTheTreeList() {
         listOf("", "#", "#/", "/nope", "/trees", "/trees/", "/trees/t1/people", "/trees/t1/people/p1/extra", "/trees/t1/join/x")
             .forEach { assertEquals(Route.Trees, Route.parse(it), it) }

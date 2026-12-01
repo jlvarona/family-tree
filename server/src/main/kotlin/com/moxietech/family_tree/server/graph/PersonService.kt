@@ -7,6 +7,8 @@ import com.moxietech.family_tree.api.SetProfilePhotoRequest
 import com.moxietech.family_tree.api.UpdatePersonRequest
 import com.moxietech.family_tree.domain.AccountId
 import com.moxietech.family_tree.domain.AuditAction
+import com.moxietech.family_tree.domain.Branch
+import com.moxietech.family_tree.domain.BranchDirection
 import com.moxietech.family_tree.domain.Person
 import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.Sex
@@ -16,10 +18,13 @@ import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
 import com.moxietech.family_tree.server.config.DatabaseDispatcher
 import com.moxietech.family_tree.server.errors.ValidationException
+import com.moxietech.family_tree.server.errors.parseDepthParam
 import com.moxietech.family_tree.server.errors.parseOptionalUuidField
+import com.moxietech.family_tree.server.errors.parsePartnersParam
 import com.moxietech.family_tree.server.errors.parseUuidField
 import com.moxietech.family_tree.server.media.MediaAttachments
 import com.moxietech.family_tree.server.media.mediaInUse
+import com.moxietech.family_tree.server.permissions.GrantScopeRepository
 import com.moxietech.family_tree.server.permissions.GraphGeneration
 import com.moxietech.family_tree.server.permissions.ReadAccess
 import com.moxietech.family_tree.server.permissions.WriteAccess
@@ -351,5 +356,38 @@ object PersonService {
             val personUuid = parseUuidField("personId", personId.value)
             TreeScopedLookups.requirePerson(treeUuid, personUuid)
             PersonRepository.descendantsOf(personUuid, treeUuid).map(policy::project)
+        }
+
+    /**
+     * FT-015: the side view anchored at [personId]: the anchor and its ancestors up to
+     * `depth` generations (absent = unlimited), then every descendant of those people
+     * with no limit, then, only when `partners=true`, the direct partners of everyone
+     * found, last (`BranchDirection.SIDE`, decisions table "Side branches"). Nothing is
+     * walked upward from a partner, so the other parent's ancestry stays out.
+     *
+     * The anchor is explicit: the server never picks a parent or infers a family role
+     * from partner positions. Resolution is the grant CTE ([GrantScopeRepository.resolveBranch],
+     * which matches `:core` `BranchResolution`) on this read's own `REPEATABLE READ`
+     * snapshot, filtered by [treeId] at every step; the people go through the caller's
+     * viewer policy like every other read. Unlike the ancestor and descendant routes the
+     * result includes the anchor. The query values are checked after the membership
+     * check (`400`), then the anchor (`404` when it isn't in [treeId]).
+     */
+    suspend fun sideOf(
+        treeId: TreeId,
+        personId: PersonId,
+        callerAccountId: AccountId,
+        depthParam: List<String>?,
+        partnersParam: List<String>?,
+    ): List<PersonDto> =
+        ReadAccess.read(treeId, callerAccountId) { tree, policy ->
+            val treeUuid = Uuid.parse(tree.id.value)
+            val personUuid = parseUuidField("personId", personId.value)
+            val depth = parseDepthParam(depthParam)
+            val includePartners = parsePartnersParam(partnersParam)
+            TreeScopedLookups.requirePerson(treeUuid, personUuid)
+            val branch = Branch(PersonId(personUuid.toString()), BranchDirection.SIDE, depth, includePartners)
+            val side = GrantScopeRepository.resolveBranch(treeUuid, branch).mapTo(HashSet()) { it.toString() }
+            PersonRepository.listByTree(treeUuid).filter { it.id.value in side }.map(policy::project)
         }
 }

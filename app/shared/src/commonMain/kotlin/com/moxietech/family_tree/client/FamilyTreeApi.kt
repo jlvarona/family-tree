@@ -101,6 +101,14 @@ interface FamilyTreeApi {
     suspend fun descendants(treeId: String, personId: String): List<PersonDto>
 
     /**
+     * FT-015: the side anchored at [personId] (`GET …/people/{personId}/side`): the
+     * person, their ancestors up to [depth] generations (null = unlimited), every
+     * descendant of those, and with [includePartners] their direct partners, privacy-
+     * shaped by the server. Unlike [ancestors] and [descendants] it includes the person.
+     */
+    suspend fun side(treeId: String, personId: String, depth: Int? = null, includePartners: Boolean = false): List<PersonDto>
+
+    /**
      * The person's events (`GET …/people/{personId}/events`). The server returns
      * an empty list for a living person hidden from the caller (FT-066).
      */
@@ -228,6 +236,15 @@ class HttpFamilyTreeApi(
 
     override suspend fun descendants(treeId: String, personId: String): List<PersonDto> =
         get("/trees/${seg(treeId)}/people/${seg(personId)}/descendants", ListSerializer(PersonDto.serializer()))
+
+    override suspend fun side(treeId: String, personId: String, depth: Int?, includePartners: Boolean): List<PersonDto> {
+        require(depth == null || depth > 0) { "depth must be null (unlimited) or positive" }
+        val query = buildString {
+            append("?partners=").append(includePartners)
+            if (depth != null) append("&depth=").append(depth)
+        }
+        return get("/trees/${seg(treeId)}/people/${seg(personId)}/side$query", ListSerializer(PersonDto.serializer()))
+    }
 
     override suspend fun events(treeId: String, personId: String): List<EventDto> =
         get("/trees/${seg(treeId)}/people/${seg(personId)}/events", ListSerializer(EventDto.serializer()))
