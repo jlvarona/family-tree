@@ -104,7 +104,9 @@ interface AuthSession {
  *   exists (OIDC Core §3.1.3.7); a refreshed ID token must also keep the same
  *   subject (§12.2). Tokens live in memory only. A sessionStorage flag lets a
  *   reload ask Keycloak again with `prompt=none`; `login_required` there means
- *   the Keycloak session has ended.
+ *   the Keycloak session has ended. FT-020: an app (Android) passes a
+ *   [SessionStore] instead, which keeps the refresh token encrypted across
+ *   restarts; [start] then restores by refreshing, never with `prompt=none`.
  * - **Expiry.** The access token is refreshed before it expires (in the
  *   background, before calls, and once after an API `401`). After every token
  *   request returns, the response is used only if the same session is still
@@ -123,6 +125,12 @@ class SessionManager(
     private val scope: CoroutineScope,
     private val clock: () -> Long = monotonicMillis(),
     private val nowSeconds: () -> Long = { Clock.System.now().epochSeconds },
+    /**
+     * FT-020: an app's persisted session (Android). With one, [start] restores the saved
+     * session by refreshing it instead of a silent `prompt=none` redirect, and every
+     * installed session is saved and every ended one cleared. Null on the web.
+     */
+    private val store: SessionStore? = null,
 ) : AccessTokenSource, AuthSession {
 
     private val _state = MutableStateFlow<AuthState>(AuthState.Starting)
@@ -148,6 +156,7 @@ class SessionManager(
         try {
             when {
                 callback != null -> completeCallback(url, callback)
+                store != null -> restore(store)
                 bridge.sessionGet(ACTIVE_KEY) == ACTIVE_VALUE ->
                     authorize(returnRoute = if (url.fragmentIsRoute) url.fragment else "", silent = true)
                 else -> _state.value = AuthState.SignedOut()
@@ -158,6 +167,54 @@ class SessionManager(
     }
 
     override suspend fun signIn(returnRoute: String) = authorize(returnRoute, silent = false)
+
+    /**
+     * FT-020: the user came back to the app without finishing sign-in (they closed the
+     * browser tab). The pending request is dropped and the sign-in screen shows again; a
+     * callback can't arrive for it any more, as the browser only returns through one.
+     */
+    fun abandonRedirect() {
+        if (_state.value != AuthState.Redirecting) return
+        epoch++
+        bridge.sessionRemove(PENDING_KEY)
+        _state.value = AuthState.SignedOut()
+    }
+
+    /**
+     * FT-020: restores [store]'s saved session by refreshing it. A fresh token signs in; a
+     * refused or expired refresh token clears the store (session expired); Keycloak out of
+     * reach keeps the session signed in without an access token, so every API call reports
+     * the service unavailable until a refresh (retried in the background) succeeds.
+     */
+    private suspend fun restore(store: SessionStore) {
+        val saved = runCatching { store.load() }.getOrNull()
+        if (saved == null) {
+            _state.value = AuthState.SignedOut()
+            return
+        }
+        val now = clock()
+        val restored = Session(
+            epoch = ++epoch,
+            accessToken = "",
+            accessExpiresAt = now,
+            refreshAt = now,
+            refreshToken = saved.refreshToken,
+            refreshExpiresAt = saved.refreshExpiresAtEpochSeconds?.let { now + (it - nowSeconds()) * 1000 },
+            idToken = saved.idToken,
+            subject = saved.subject,
+            nonce = saved.nonce,
+        )
+        session = restored
+        when (refresh(seen = restored)) {
+            is TokenResult.Token -> _state.value = AuthState.SignedIn(saved.subject)
+            TokenResult.Unavailable -> if (session === restored) {
+                scheduleRefresh(restored)
+                _state.value = AuthState.SignedIn(saved.subject)
+            }
+            // The refresh ended the session (and cleared the store) already.
+            TokenResult.Expired -> Unit
+        }
+    }
 
     /**
      * Forgets the session in this tab, then ends the Keycloak session. Keycloak
@@ -364,7 +421,29 @@ class SessionManager(
             nonce = nonce,
         )
         session = next
+        persist(next, now)
         scheduleRefresh(next)
+    }
+
+    /** FT-020: saves [current] for the next start (an app with a [store]); best effort. */
+    private fun persist(current: Session, now: Long) {
+        val target = store ?: return
+        val refreshToken = current.refreshToken
+        runCatching {
+            if (refreshToken == null) {
+                target.clear()
+            } else {
+                target.save(
+                    StoredSession(
+                        refreshToken = refreshToken,
+                        idToken = current.idToken,
+                        subject = current.subject,
+                        nonce = current.nonce,
+                        refreshExpiresAtEpochSeconds = current.refreshExpiresAt?.let { nowSeconds() + (it - now) / 1000 },
+                    ),
+                )
+            }
+        }
     }
 
     /** Refreshes ahead of expiry so an idle tab notices an ended session and drops its data. */
@@ -395,6 +474,8 @@ class SessionManager(
         refreshJob?.cancel()
         refreshJob = null
         bridge.sessionRemove(ACTIVE_KEY)
+        // FT-020: an ended session never comes back after a restart.
+        runCatching { store?.clear() }
     }
 
     private suspend fun requestTokens(vararg form: Pair<String, String>): TokenCall {

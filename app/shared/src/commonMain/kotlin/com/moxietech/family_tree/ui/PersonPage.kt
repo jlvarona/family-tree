@@ -255,7 +255,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         val wide = maxWidth >= 900.dp
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(
-                modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(24.dp),
+                modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(screenPadding()),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
@@ -374,7 +374,7 @@ private fun HeaderCard(
     val actions: @Composable () -> Unit = {
         Button(onClick = onShowInTree) { Text(stringResource(Res.string.show_in_tree)) }
     }
-    val cardModifier = Modifier.fillMaxWidth().card().padding(28.dp)
+    val cardModifier = Modifier.fillMaxWidth().card().padding(if (LocalCompact.current) 16.dp else 28.dp)
     if (wide) {
         Row(cardModifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             content()

@@ -16,8 +16,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -114,6 +116,7 @@ internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppS
 }
 
 @Composable
+@OptIn(ExperimentalMaterial3Api::class)
 private fun TreeContent(
     screen: TreeScreen,
     graph: TreeGraphDto,
@@ -171,13 +174,10 @@ private fun TreeContent(
         null -> Column(Modifier.fillMaxSize()) {
             Toolbar(screen, graph, viewer, canEdit, label, onDialog = { dialog = it }, controller = controller)
             screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f).fillMaxHeight().padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
-                    CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
-                }
-                VerticalDivider(color = Palette.border)
+            val selected = screen.selectedPersonId?.let(peopleById::get)
+            val panel: @Composable (Modifier) -> Unit = { modifier ->
                 SelectedPersonPanel(
-                    person = screen.selectedPersonId?.let(peopleById::get),
+                    person = selected,
                     graph = graph,
                     peopleById = peopleById,
                     viewer = viewer,
@@ -187,8 +187,29 @@ private fun TreeContent(
                     onCenter = controller::centerOn,
                     onSide = controller::showSideOf,
                     onMerge = if (viewer.canWrite && graph.people.size >= 2) ({ controller.startMerge(it) }) else null,
-                    modifier = Modifier.width(340.dp).fillMaxHeight(),
+                    modifier = modifier,
                 )
+            }
+            val margin = screenPadding()
+            if (LocalCompact.current) {
+                // FT-020: on a phone the canvas takes the whole width and the selected person
+                // opens in a bottom sheet; dismissing it (or Back) deselects them.
+                Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) {
+                    CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
+                }
+                if (selected != null) {
+                    ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, containerColor = Palette.surface) {
+                        panel(Modifier.fillMaxWidth())
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(start = margin, end = margin, bottom = margin)) {
+                        CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
+                    }
+                    VerticalDivider(color = Palette.border)
+                    panel(Modifier.width(340.dp).fillMaxHeight())
+                }
             }
         }
     }
@@ -205,7 +226,7 @@ private fun Toolbar(
     controller: FamilyTreeController,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = screenPadding(), vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -350,7 +371,7 @@ private fun CanvasArea(
 private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, controller: FamilyTreeController) {
     val privateLabel = stringResource(Res.string.private_person)
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 12.dp)
+        modifier = Modifier.fillMaxWidth().padding(horizontal = screenPadding()).padding(bottom = 12.dp)
             .background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -400,7 +421,7 @@ private fun SelectedPersonPanel(
     modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier.background(Palette.surface).verticalScroll(rememberScrollState()).padding(24.dp),
+        modifier.background(Palette.surface).verticalScroll(rememberScrollState()).padding(screenPadding()),
         verticalArrangement = Arrangement.spacedBy(20.dp),
     ) {
         if (person == null) {
