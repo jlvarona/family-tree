@@ -1,6 +1,7 @@
 package com.moxietech.family_tree.state
 
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.activity.RevertStatus
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.proposals.ProposalOperation
@@ -396,7 +397,7 @@ class FamilyTreeController(
         val screen = _state.value.treeScreen ?: return
         if (viewerFor(screen)?.canWrite != true) return
         val merge = MergeState(id = nextInstance++).withPeople(firstId, secondId)
-        updateTreeScreen(screen.instance) { it.copy(merge = merge) }
+        updateTreeScreen(screen.instance) { it.copy(merge = merge, activity = null) }
         loadMergeRecords(screen.instance, merge.id)
     }
 
@@ -984,7 +985,7 @@ class FamilyTreeController(
         val screen = _state.value.treeScreen ?: return
         if (!canUseProposals(screen)) return
         val panel = ProposalsState(id = nextInstance++)
-        updateTreeScreen(screen.instance) { it.copy(proposals = panel, merge = null) }
+        updateTreeScreen(screen.instance) { it.copy(proposals = panel, merge = null, activity = null) }
         loadProposals(screen.instance, panel.id)
     }
 
@@ -1109,6 +1110,126 @@ class FamilyTreeController(
         ApiFailure.INVALID -> ProposalError.INVALID
         ApiFailure.UNAVAILABLE, ApiFailure.SESSION_EXPIRED -> ProposalError.UNAVAILABLE
         ApiFailure.SERVER -> ProposalError.SERVER
+    }
+
+    // --- FT-016: activity feed and revert -------------------------------------------------
+
+    /**
+     * Opens the activity pane for the tree owner or a whole-tree admin ([canUseActivity]).
+     * What it lists and which entries can be reverted is decided by the server.
+     */
+    fun openActivity() {
+        val screen = _state.value.treeScreen ?: return
+        if (!canUseActivity(screen, viewerFor(screen))) return
+        val panel = ActivityState(id = nextInstance++)
+        updateTreeScreen(screen.instance) { it.copy(activity = panel, proposals = null, merge = null) }
+        loadActivity(screen.instance, panel.id)
+    }
+
+    fun closeActivity() = updateTreeScreen(null) { if (it.activity?.busyId != null) it else it.copy(activity = null) }
+
+    /** Reads the first page again (older pages loaded before are dropped). */
+    fun refreshActivity() {
+        val screen = _state.value.treeScreen ?: return
+        val panel = screen.activity ?: return
+        if (panel.busyId != null) return
+        updateActivity(screen.instance, panel.id) { it.copy(error = null, reverted = false) }
+        loadActivity(screen.instance, panel.id)
+    }
+
+    /** Appends the next older page, when there is one and none is loading. */
+    fun loadMoreActivity() {
+        val screen = _state.value.treeScreen ?: return
+        val panel = screen.activity ?: return
+        val before = panel.nextBefore ?: return
+        val shown = panel.entries.valueOrNull ?: return
+        if (panel.loadingMore) return
+        val read = panel.load
+        updateActivity(screen.instance, panel.id) { it.copy(loadingMore = true, error = null) }
+        inSession { owner ->
+            try {
+                val page = api.activity(screen.treeId, before = before)
+                if (!isCurrent(owner)) return@inSession
+                updateActivity(screen.instance, panel.id) { current ->
+                    // A refresh meanwhile replaced the list: this page belongs to the old one.
+                    if (current.load != read) {
+                        current
+                    } else {
+                        val known = shown.mapTo(HashSet()) { it.id }
+                        val older = page.entries.filter { Route.sameId(it.treeId, screen.treeId) && it.id !in known }
+                        current.copy(entries = Loadable.Ready(shown + older), nextBefore = page.nextBefore, loadingMore = false)
+                    }
+                }
+            } catch (e: ApiException) {
+                if (!isCurrent(owner)) return@inSession
+                updateActivity(screen.instance, panel.id) { it.copy(loadingMore = false, error = activityErrorFor(e.failure)) }
+            }
+        }
+    }
+
+    /**
+     * Reverts one entry the server marked revertible. Success reloads the list and the tree;
+     * a `409` (a later change, a record gone, references) or `404` reloads the list so the
+     * caller sees the current state.
+     */
+    fun revertActivity(entryId: String) {
+        val screen = _state.value.treeScreen ?: return
+        val panel = screen.activity ?: return
+        if (panel.busyId != null) return
+        val entry = panel.entries.valueOrNull?.firstOrNull { it.id == entryId } ?: return
+        if (entry.revert != RevertStatus.AVAILABLE.name) return
+        updateActivity(screen.instance, panel.id) { it.copy(busyId = entryId, error = null, reverted = false) }
+        inSession { owner ->
+            try {
+                api.revertActivity(screen.treeId, entryId)
+                if (!isCurrent(owner)) return@inSession
+                updateActivity(screen.instance, panel.id) { it.copy(busyId = null, reverted = true) }
+                loadActivity(screen.instance, panel.id)
+                refreshTree(screen.instance)
+            } catch (e: ApiException) {
+                if (!isCurrent(owner)) return@inSession
+                updateActivity(screen.instance, panel.id) { it.copy(busyId = null, error = activityErrorFor(e.failure)) }
+                if (e.failure == ApiFailure.CONFLICT || e.failure == ApiFailure.NOT_FOUND) loadActivity(screen.instance, panel.id)
+            }
+        }
+    }
+
+    private fun loadActivity(instance: Long, panelId: Long) {
+        val screen = currentScreen(instance) ?: return
+        val read = nextInstance++
+        updateActivity(instance, panelId) {
+            it.copy(load = read, loadingMore = false, entries = if (it.entries is Loadable.Ready) it.entries else Loadable.Loading)
+        }
+        inSession { owner ->
+            val page = load { api.activity(screen.treeId) }
+            updateScreen(owner, instance) { current ->
+                val panel = current.activity
+                if (panel == null || panel.id != panelId || panel.load != read) {
+                    current
+                } else {
+                    val entries = when (page) {
+                        is Loadable.Ready -> Loadable.Ready(page.value.entries.filter { Route.sameId(it.treeId, screen.treeId) })
+                        is Loadable.Failed -> page
+                        Loadable.Loading -> Loadable.Loading
+                    }
+                    current.copy(activity = panel.copy(entries = entries, nextBefore = page.valueOrNull?.nextBefore))
+                }
+            }
+        }
+    }
+
+    private fun updateActivity(instance: Long?, panelId: Long?, change: (ActivityState) -> ActivityState) = updateTreeScreen(instance) {
+        val panel = it.activity
+        if (panel == null || (panelId != null && panel.id != panelId)) it else it.copy(activity = change(panel))
+    }
+
+    private fun activityErrorFor(failure: ApiFailure): ActivityError = when (failure) {
+        ApiFailure.CONFLICT -> ActivityError.CHANGED
+        ApiFailure.FORBIDDEN -> ActivityError.FORBIDDEN
+        ApiFailure.NOT_FOUND -> ActivityError.NOT_FOUND
+        ApiFailure.INVALID -> ActivityError.INVALID
+        ApiFailure.UNAVAILABLE, ApiFailure.SESSION_EXPIRED -> ActivityError.UNAVAILABLE
+        ApiFailure.SERVER -> ActivityError.SERVER
     }
 
     /**
@@ -1367,6 +1488,13 @@ class FamilyTreeController(
          */
         fun canUseProposals(screen: TreeScreen): Boolean =
             screen.capabilities.valueOrNull?.proposals == true
+
+        /**
+         * FT-016: whether to offer the activity pane: the server's snapshot says owner or
+         * whole-tree admin (tree-wide writes), or the owner until it arrives or if it failed.
+         */
+        fun canUseActivity(screen: TreeScreen, viewer: Viewer?): Boolean =
+            screen.capabilities.valueOrNull?.canWriteTreeWide ?: (viewer?.canWrite == true)
 
         /**
          * FT-014: whether to show the graph create and link controls: the server's snapshot

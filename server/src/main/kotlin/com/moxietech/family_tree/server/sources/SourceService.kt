@@ -5,6 +5,7 @@ import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.UpdateSourceRequest
 import com.moxietech.family_tree.domain.AccountId
 import com.moxietech.family_tree.domain.AuditAction
+import com.moxietech.family_tree.domain.GedcomDate
 import com.moxietech.family_tree.domain.SourceId
 import com.moxietech.family_tree.domain.SourceType
 import com.moxietech.family_tree.domain.TreeId
@@ -33,39 +34,54 @@ object SourceService {
 
     suspend fun createSource(treeId: TreeId, callerAccountId: AccountId, request: CreateSourceRequest): SourceDto {
         TreeService.getTreeForTreeWideWriter(treeId, callerAccountId)
-        Validation.validateNotBlank("Source title", request.title).requireValid()
-        val type = runCatching { SourceType.valueOf(request.type) }.getOrElse {
-            throw ValidationException(listOf("Unknown source type '${request.type}'"))
-        }
-        val date = request.date?.let { GedcomDateParser.parse(it) }
+        validSource(request.title, request.type, request.date)
 
         return withContext(DatabaseDispatcher) {
             transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
                 // FT-012: a source is tree-wide; the owner or a whole-tree admin, under locks.
                 WriteAccess.beginTreeWide(Uuid.parse(treeId.value), callerAccountId)
-                val source = SourceRepository.insert(
-                    treeId = Uuid.parse(treeId.value),
-                    title = request.title,
-                    type = type,
-                    author = request.author,
-                    publisher = request.publisher,
-                    repository = request.repository,
-                    url = request.url,
-                    date = date,
-                )
-                val dto = source.toDto()
-                AuditLogRepository.append(
-                    treeId = Uuid.parse(treeId.value),
-                    actorAccountId = Uuid.parse(callerAccountId.value),
-                    entityType = "Source",
-                    entityId = source.id.value,
-                    action = AuditAction.CREATE,
-                    beforeJson = null,
-                    afterJson = AuditJson.encodeToString(dto),
-                )
-                dto
+                createSourceIn(Uuid.parse(treeId.value), callerAccountId, request)
             }
         }
+    }
+
+    /** A source's checked type and parsed date (create and update share the rules). */
+    private fun validSource(title: String, rawType: String, rawDate: String?): Pair<SourceType, GedcomDate?> {
+        Validation.validateNotBlank("Source title", title).requireValid()
+        val type = runCatching { SourceType.valueOf(rawType) }.getOrElse {
+            throw ValidationException(listOf("Unknown source type '$rawType'"))
+        }
+        return type to rawDate?.let { GedcomDateParser.parse(it) }
+    }
+
+    /**
+     * The source create once the caller is authorized for tree-wide writes in this
+     * transaction (the route, or FT-016's revert restoring a deleted source with [restoreId]).
+     */
+    internal fun createSourceIn(treeUuid: Uuid, caller: AccountId, request: CreateSourceRequest, restoreId: Uuid? = null): SourceDto {
+        val (type, date) = validSource(request.title, request.type, request.date)
+        val source = SourceRepository.insert(
+            treeId = treeUuid,
+            title = request.title,
+            type = type,
+            author = request.author,
+            publisher = request.publisher,
+            repository = request.repository,
+            url = request.url,
+            date = date,
+            id = restoreId ?: Uuid.random(),
+        )
+        val dto = source.toDto()
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Source",
+            entityId = source.id.value,
+            action = AuditAction.CREATE,
+            beforeJson = null,
+            afterJson = AuditJson.encodeToString(dto),
+        )
+        return dto
     }
 
     /**
@@ -82,44 +98,46 @@ object SourceService {
     ): SourceDto {
         TreeService.getTreeForTreeWideWriter(treeId, callerAccountId)
         val sourceUuid = parseUuidField("sourceId", sourceId.value)
-        Validation.validateNotBlank("Source title", request.title).requireValid()
-        val type = runCatching { SourceType.valueOf(request.type) }.getOrElse {
-            throw ValidationException(listOf("Unknown source type '${request.type}'"))
-        }
-        val date = request.date?.let { GedcomDateParser.parse(it) }
+        validSource(request.title, request.type, request.date)
 
         return withContext(DatabaseDispatcher) {
             transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
                 val treeUuid = Uuid.parse(treeId.value)
                 WriteAccess.beginTreeWide(treeUuid, callerAccountId)
-                val before = SourceRepository.findById(treeUuid, sourceUuid)
-                    ?: throw NotFoundException("No source with id $sourceUuid")
-                if (before.version != request.version) throw staleVersion("Source", before.id.value)
-                val after = SourceRepository.update(
-                    treeId = treeUuid,
-                    id = sourceUuid,
-                    expectedVersion = request.version,
-                    title = request.title,
-                    type = type,
-                    author = request.author,
-                    publisher = request.publisher,
-                    repository = request.repository,
-                    url = request.url,
-                    date = date,
-                ) ?: throw staleVersion("Source", before.id.value)
-                val dto = after.toDto()
-                AuditLogRepository.append(
-                    treeId = treeUuid,
-                    actorAccountId = Uuid.parse(callerAccountId.value),
-                    entityType = "Source",
-                    entityId = after.id.value,
-                    action = AuditAction.UPDATE,
-                    beforeJson = AuditJson.encodeToString(before.toDto()),
-                    afterJson = AuditJson.encodeToString(dto),
-                )
-                dto
+                updateSourceIn(treeUuid, callerAccountId, sourceUuid, request)
             }
         }
+    }
+
+    /** The source update once the caller is authorized for tree-wide writes in this transaction. */
+    internal fun updateSourceIn(treeUuid: Uuid, caller: AccountId, sourceUuid: Uuid, request: UpdateSourceRequest): SourceDto {
+        val (type, date) = validSource(request.title, request.type, request.date)
+        val before = SourceRepository.findById(treeUuid, sourceUuid)
+            ?: throw NotFoundException("No source with id $sourceUuid")
+        if (before.version != request.version) throw staleVersion("Source", before.id.value)
+        val after = SourceRepository.update(
+            treeId = treeUuid,
+            id = sourceUuid,
+            expectedVersion = request.version,
+            title = request.title,
+            type = type,
+            author = request.author,
+            publisher = request.publisher,
+            repository = request.repository,
+            url = request.url,
+            date = date,
+        ) ?: throw staleVersion("Source", before.id.value)
+        val dto = after.toDto()
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Source",
+            entityId = after.id.value,
+            action = AuditAction.UPDATE,
+            beforeJson = AuditJson.encodeToString(before.toDto()),
+            afterJson = AuditJson.encodeToString(dto),
+        )
+        return dto
     }
 
     /** FT-001: deletes a source no citation uses, owner or whole-tree admin (FT-012), at the current [version] (see `RecordDeletion`). */
@@ -130,21 +148,30 @@ object SourceService {
         val treeUuid = Uuid.parse(treeId.value)
         RecordDeletion.guarded("Source", sourceUuid.toString(), RecordDeletion.SOURCE_FOREIGN_KEYS) {
             WriteAccess.beginTreeWide(treeUuid, callerAccountId)
-            val before = SourceRepository.findById(treeUuid, sourceUuid)
-                ?: throw NotFoundException("No source with id $sourceUuid")
-            if (before.version != expected) throw staleVersion("Source", before.id.value)
-            if (RecordDeletion.sourceIsReferenced(treeUuid, sourceUuid)) throw referenced("Source", before.id.value)
-            if (SourceRepository.delete(treeUuid, sourceUuid, expected) == 0) throw staleVersion("Source", before.id.value)
-            AuditLogRepository.append(
-                treeId = treeUuid,
-                actorAccountId = Uuid.parse(callerAccountId.value),
-                entityType = "Source",
-                entityId = before.id.value,
-                action = AuditAction.DELETE,
-                beforeJson = AuditJson.encodeToString(before.toDto()),
-                afterJson = null,
-            )
+            deleteSourceIn(treeUuid, callerAccountId, sourceUuid, expected)
         }
+    }
+
+    /**
+     * The source delete once the caller is authorized for tree-wide writes in this
+     * transaction; the caller maps a concurrent citation's foreign-key violation
+     * ([RecordDeletion.SOURCE_FOREIGN_KEYS]) to a 409.
+     */
+    internal fun deleteSourceIn(treeUuid: Uuid, caller: AccountId, sourceUuid: Uuid, expected: Long) {
+        val before = SourceRepository.findById(treeUuid, sourceUuid)
+            ?: throw NotFoundException("No source with id $sourceUuid")
+        if (before.version != expected) throw staleVersion("Source", before.id.value)
+        if (RecordDeletion.sourceIsReferenced(treeUuid, sourceUuid)) throw referenced("Source", before.id.value)
+        if (SourceRepository.delete(treeUuid, sourceUuid, expected) == 0) throw staleVersion("Source", before.id.value)
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(caller.value),
+            entityType = "Source",
+            entityId = before.id.value,
+            action = AuditAction.DELETE,
+            beforeJson = AuditJson.encodeToString(before.toDto()),
+            afterJson = null,
+        )
     }
 
     suspend fun listSources(treeId: TreeId, callerAccountId: AccountId): List<SourceDto> {

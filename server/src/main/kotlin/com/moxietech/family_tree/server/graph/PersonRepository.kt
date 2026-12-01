@@ -61,8 +61,9 @@ object PersonRepository {
         isLiving: Boolean,
         bio: String?,
         createdByAccountId: Uuid?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
     ): Person = transaction {
-        val id = Uuid.random()
         val now = Instant.now()
         PersonTable.insert {
             it[PersonTable.id] = id

@@ -48,8 +48,9 @@ object EventRepository {
         date: GedcomDate?,
         placeId: Uuid?,
         notes: String?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
     ): Event = transaction {
-        val id = Uuid.random()
         EventTable.insert {
             it[EventTable.id] = id
             it[EventTable.treeId] = treeId

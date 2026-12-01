@@ -23,6 +23,7 @@ import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HttpFamilyTreeApiTest {
@@ -210,6 +211,37 @@ class HttpFamilyTreeApiTest {
             seen.map { it.first },
         )
         assertFailsWith<IllegalArgumentException> { api.side("t1", "p1", depth = 0) }
+    }
+
+    @Test
+    fun activityPagesAndRevertsUseTheActivityRoutes() = runTest {
+        val entry = """{"id":"e/1","treeId":"t1","at":"2026-12-01T10:00:00Z","actorAccountId":"a","actorName":"Owner",""" +
+            """"entityType":"Person","entityId":"p1","action":"UPDATE","before":{"givenNames":"Ana"},"after":{"givenNames":"Eva"},""" +
+            """"revert":"AVAILABLE","futureField":1}"""
+        val api = api(
+            Tokens(),
+            HttpStatusCode.OK to """{"entries":[$entry],"nextBefore":"e/1"}""",
+            HttpStatusCode.OK to """{"entries":[]}""",
+            HttpStatusCode.OK to entry,
+        )
+
+        val page = api.activity("t1")
+        assertEquals("e/1", page.nextBefore)
+        assertEquals("Eva", page.entries.single().after?.get("givenNames")?.toString()?.trim('"'))
+        assertNull(api.activity("t1", before = "e/1", limit = 20).nextBefore)
+        assertEquals("e/1", api.revertActivity("t1", "e/1").id)
+
+        assertEquals(
+            listOf(
+                "http://localhost:3000/api/v1/trees/t1/activity",
+                "http://localhost:3000/api/v1/trees/t1/activity?before=e%2F1&limit=20",
+                "http://localhost:3000/api/v1/trees/t1/activity/e%2F1/revert",
+            ),
+            seen.map { it.first },
+        )
+        assertEquals(listOf(HttpMethod.Get, HttpMethod.Get, HttpMethod.Post), sent.map { it.first })
+        assertNull(sent[2].second)
+        assertFailsWith<IllegalArgumentException> { api.activity("t1", limit = 0) }
     }
 
     @Test

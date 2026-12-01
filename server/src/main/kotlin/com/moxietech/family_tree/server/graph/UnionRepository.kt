@@ -57,8 +57,9 @@ object UnionRepository {
         type: UnionType,
         startDate: GedcomDate?,
         endDate: GedcomDate?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
     ): Union = transaction {
-        val id = Uuid.random()
         UnionTable.insert {
             it[UnionTable.id] = id
             it[UnionTable.treeId] = treeId

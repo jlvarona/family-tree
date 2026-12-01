@@ -38,8 +38,9 @@ object SourceRepository {
         repository: String?,
         url: String?,
         date: GedcomDate?,
+        /** FT-016: a restored record keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
     ): Source = transaction {
-        val id = Uuid.random()
         SourceTable.insert {
             it[SourceTable.id] = id
             it[SourceTable.treeId] = treeId

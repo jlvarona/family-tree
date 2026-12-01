@@ -25,9 +25,16 @@ object PlaceRepository {
         PlaceTable.selectAll().where { PlaceTable.treeId eq treeId }.map { it.toPlace() }
     }
 
-    fun insert(treeId: Uuid, name: String, hierarchy: String?, latitude: Double?, longitude: Double?): Place =
+    fun insert(
+        treeId: Uuid,
+        name: String,
+        hierarchy: String?,
+        latitude: Double?,
+        longitude: Double?,
+        /** FT-016: a restored place keeps its original ID; otherwise a new one. */
+        id: Uuid = Uuid.random(),
+    ): Place =
         transaction {
-            val id = Uuid.random()
             PlaceTable.insert {
                 it[PlaceTable.id] = id
                 it[PlaceTable.treeId] = treeId

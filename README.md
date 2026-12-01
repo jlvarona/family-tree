@@ -559,6 +559,12 @@ language settings and reload.
    Then select a child and use *Side of {parent}* under *Family sides* for each parent:
    each opens that parent's side with the child still selected (adoptive, step and
    foster parents are labelled and listed after birth parents).
+   Activity (FT-016): as the owner add a person and link them as a child, then choose
+   *Activity*. *Revert* the child link: the child leaves the tree's union and a new entry
+   says it reverted an earlier one; *Revert* that entry to link the child again. Reverting
+   the person's creation while they're still linked is refused with a message; *Show older
+   changes* pages back to the tree's creation. A member who isn't the owner or a
+   whole-tree admin sees no *Activity* button.
 4. Select a person and *Open page*; reload the page, then *Back to tree*.
 5. Photos (FT-008, needs [Photo storage](#photo-storage)): on a person page choose
    *Add photo*, pick a JPEG or PNG, and check it appears (also after reload), then

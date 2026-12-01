@@ -52,6 +52,7 @@ import com.moxietech.family_tree.tree.ParentSide
 import com.moxietech.family_tree.tree.familyOf
 import com.moxietech.family_tree.tree.parentSidesOf
 import family_tree.app.shared.generated.resources.Res
+import family_tree.app.shared.generated.resources.activity_open
 import family_tree.app.shared.generated.resources.add_person
 import family_tree.app.shared.generated.resources.branch_empty_ancestors
 import family_tree.app.shared.generated.resources.branch_empty_descendants
@@ -136,6 +137,12 @@ private fun TreeContent(
     val proposals = screen.proposals
     if (proposals != null && FamilyTreeController.canUseProposals(screen)) {
         ProposalsPane(proposals, graph, label, controller)
+        return
+    }
+    // FT-016: the activity pane, for the owner and whole-tree admins.
+    val activity = screen.activity
+    if (activity != null && FamilyTreeController.canUseActivity(screen, viewer)) {
+        ActivityPane(activity, graph, label, controller)
         return
     }
     val canEdit = FamilyTreeController.canEditGraph(screen, viewer)
@@ -243,6 +250,9 @@ private fun Toolbar(
         }
         if (FamilyTreeController.canUseProposals(screen)) {
             OutlinedButton(onClick = controller::openProposals) { Text(stringResource(Res.string.proposals_open)) }
+        }
+        if (FamilyTreeController.canUseActivity(screen, viewer)) {
+            OutlinedButton(onClick = controller::openActivity) { Text(stringResource(Res.string.activity_open)) }
         }
     }
 }
