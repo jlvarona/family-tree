@@ -14,6 +14,11 @@ data class Source(
     val version: Long,
 )
 
+/**
+ * The kind of a source. FT-062 (user decision): the original seven plus notarial, military,
+ * immigration and cemetery records, which matter for Spanish and Latin American families;
+ * [OTHER] stays last. Stored by name (V12 `source_type_check`).
+ */
 enum class SourceType {
     VITAL_RECORD,
     CENSUS,
@@ -21,6 +26,18 @@ enum class SourceType {
     NEWSPAPER,
     FAMILY_BIBLE,
     ORAL_HISTORY,
+
+    /** Protocolos notariales: wills, dowries, sales and other deeds before a notary. */
+    NOTARIAL_RECORD,
+
+    /** Service files, conscription lists (quintas), pensions. */
+    MILITARY_RECORD,
+
+    /** Passenger lists, passports, naturalization papers. */
+    IMMIGRATION_RECORD,
+
+    /** Burial registers and headstone inscriptions. */
+    CEMETERY_RECORD,
     OTHER,
 }
 

@@ -9,6 +9,32 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — FT-062 source types
+
+Status: **Done** (story complete) on `claude/FT-062-source-types`.
+
+- **Why.** Which citation source types to support was the concept's last "Still open"
+  item about citations; the seven modeled since FT-091 were a placeholder list.
+- **Decided by the user** (decisions table, "Source types (FT-062)"): keep the seven
+  unchanged and add notarial records (protocolos notariales), military records,
+  immigration and travel records, and cemetery records.
+- **Built.** `:core` `SourceType` gains `NOTARIAL_RECORD`, `MILITARY_RECORD`,
+  `IMMIGRATION_RECORD` and `CEMETERY_RECORD` before `OTHER`. V12 replaces V1's inline
+  check (named `source_type_check` by PostgreSQL) with a named constraint listing all
+  eleven; existing rows are untouched. The web client's label mapping is now exhaustive
+  over `SourceType` (an unknown name from a newer server still reads "Other source"),
+  with English and Spanish labels for the new types. The source routes already validate
+  types with `SourceType.valueOf`, so they accept the new names with no other change.
+- **Tests added.** `SourceTypesMigrationTest`: before V12 a new type is refused; after
+  it an existing source keeps its type, every `SourceType` name is accepted and other
+  values are still refused.
+- **Verification.** Ran `:core:jvmTest` (113 tests), `:server:test` (263, the opt-in
+  Keycloak test skipped), `:app:shared:jvmTest` (210) and `:app:shared:wasmJsTest` (210 in
+  the browser), all passing, with Docker Desktop on Windows.
+- **Not in scope.** The web client still has no form to create sources or citations
+  (they come from the API); when one is built it should offer the types in `SourceType`
+  order.
+
 ## 2026-12-01 — FT-016 activity feed and revert
 
 Status: **Done** (story complete) on `claude/FT-016-activity-feed`.
@@ -2404,7 +2430,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (37)** · **In progress (0)** · **To do (19)** · **Blocked (0)**
+**Done (38)** · **In progress (0)** · **To do (18)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2445,7 +2471,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-014 | `ChangeProposal` workflow | E2 | P1 | Done |
 | — | FT-015 | Maternal/paternal "side" views | E2 | P1 | Done |
 | — | FT-016 | Activity feed UI + revert | E2 | P1 | Done |
-| 12 | FT-062 | Decide which citation source types come first | E7 | P2 | To do |
+| — | FT-062 | Decide which citation source types come first | E7 | P2 | Done |
 | 13 | FT-020 | Android Compose screens | E3 | P3 | To do |
 | 14 | FT-021 | iOS Compose screens | E3 | P3 | To do |
 | 15 | FT-022 | Offline cache (SQLDelight) | E3 | P3 | To do |
@@ -2727,10 +2753,10 @@ desktop/shared build repair.
 - **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
   `To do · P3 · #29` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
-- **FT-062 Decide which citation source types to prioritize.** `To do · P2 · #12` —
-  beyond the 7 already modeled (vital records, census, church records, newspapers,
-  family bibles, oral history, other); the one remaining "Still open" item in
-  `concept-architecture.md`. Your decision, not an engineering task.
+- **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
+  decision (decisions table, "Source types (FT-062)"): the original seven stay, and
+  notarial, military, immigration and cemetery records are added (V12, `SourceType`,
+  English and Spanish labels; 2026-12-01 FT-062 entry).
 - **FT-063 Restore PostgreSQL integration tests on Docker.** `Done · P1`.
   Testcontainers 1.21.4 ran the graph regression against a fresh PostgreSQL 16
   container on Docker Engine 29.7.2. Flyway applied the schema, the graph
@@ -3173,9 +3199,10 @@ foreign keys require the union and the child to be in that tree.
 GEDCOM-style event kinds. Same three-column date encoding as `union_record`. The
 person, union and place must all be in the event's tree (V2).
 
-**`source`** — reusable across many facts. `type` is one of 7 kinds (vital record,
-census, church record, newspaper, family bible, oral history, other — the "still open"
-list in `concept-architecture.md`).
+**`source`** — reusable across many facts. `type` is one of 11 kinds (vital record,
+census, church record, newspaper, family bible, oral history, and since V12 (FT-062)
+notarial, military, immigration and cemetery records; other), enforced by the named
+check constraint `source_type_check`.
 
 **`citation`** — ties one fact to one `source`. The polymorphic target is
 `target_type` (`PERSON`/`EVENT`/`UNION`) plus `target_id`. The schema has no

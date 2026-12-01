@@ -218,6 +218,10 @@
     <string name="source_type_newspaper">Periódico</string>
     <string name="source_type_family_bible">Biblia familiar</string>
     <string name="source_type_oral_history">Historia oral</string>
+    <string name="source_type_notarial_record">Protocolo notarial</string>
+    <string name="source_type_military_record">Registro militar</string>
+    <string name="source_type_immigration_record">Registro de inmigración o viaje</string>
+    <string name="source_type_cemetery_record">Registro de cementerio</string>
     <string name="source_type_other">Otra fuente</string>
 
     <!-- FT-011: aceptar una invitación -->

@@ -109,6 +109,10 @@ import family_tree.app.shared.generated.resources.source_count_many
 import family_tree.app.shared.generated.resources.source_count_one
 import family_tree.app.shared.generated.resources.source_none_yet
 import family_tree.app.shared.generated.resources.source_type_census
+import family_tree.app.shared.generated.resources.source_type_cemetery_record
+import family_tree.app.shared.generated.resources.source_type_immigration_record
+import family_tree.app.shared.generated.resources.source_type_military_record
+import family_tree.app.shared.generated.resources.source_type_notarial_record
 import family_tree.app.shared.generated.resources.source_type_church_record
 import family_tree.app.shared.generated.resources.source_type_family_bible
 import family_tree.app.shared.generated.resources.source_type_newspaper
@@ -800,14 +804,19 @@ internal fun relationLabel(relation: String): StringResource? = when (relation) 
     else -> null
 }
 
-private fun sourceTypeLabel(type: String): StringResource = when (type) {
-    SourceType.VITAL_RECORD.name -> Res.string.source_type_vital_record
-    SourceType.CENSUS.name -> Res.string.source_type_census
-    SourceType.CHURCH_RECORD.name -> Res.string.source_type_church_record
-    SourceType.NEWSPAPER.name -> Res.string.source_type_newspaper
-    SourceType.FAMILY_BIBLE.name -> Res.string.source_type_family_bible
-    SourceType.ORAL_HISTORY.name -> Res.string.source_type_oral_history
-    else -> Res.string.source_type_other
+/** A source type as the API sends it; an unknown name (a newer server) is "Other source". Exhaustive, so a new type needs a label. */
+private fun sourceTypeLabel(type: String): StringResource = when (SourceType.entries.firstOrNull { it.name == type } ?: SourceType.OTHER) {
+    SourceType.VITAL_RECORD -> Res.string.source_type_vital_record
+    SourceType.CENSUS -> Res.string.source_type_census
+    SourceType.CHURCH_RECORD -> Res.string.source_type_church_record
+    SourceType.NEWSPAPER -> Res.string.source_type_newspaper
+    SourceType.FAMILY_BIBLE -> Res.string.source_type_family_bible
+    SourceType.ORAL_HISTORY -> Res.string.source_type_oral_history
+    SourceType.NOTARIAL_RECORD -> Res.string.source_type_notarial_record
+    SourceType.MILITARY_RECORD -> Res.string.source_type_military_record
+    SourceType.IMMIGRATION_RECORD -> Res.string.source_type_immigration_record
+    SourceType.CEMETERY_RECORD -> Res.string.source_type_cemetery_record
+    SourceType.OTHER -> Res.string.source_type_other
 }
 
 internal fun eventLabel(type: String): StringResource = when (type) {
