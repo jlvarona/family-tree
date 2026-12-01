@@ -331,13 +331,16 @@ object PersonService {
      * who can contribute may add a person, and the person starts with no relationship: a
      * person is deleted only when nothing referred to it. The profile photo isn't restored
      * (photos aren't revertible); the image stays stored as unattached media. The restored
-     * person counts as created by the reverting caller, and the version starts again at 1.
+     * person counts as created by the reverting caller. Its version continues after the
+     * deleted one ([Restore]), so an update a client prepared before the deletion stays a
+     * stale 409.
      */
     internal fun restorePersonIn(scope: WriteScope, treeUuid: Uuid, before: PersonDto): PersonDto {
         Validation.validatePersonName(before.givenNames).requireValid()
         val sex = runCatching { Sex.valueOf(before.sex) }.getOrElse {
             throw ValidationException(listOf("Unknown sex '${before.sex}'"))
         }
+        val restore = Restore.after(parseUuidField("personId", before.id), before.version)
         val person = PersonRepository.insert(
             treeId = treeUuid,
             givenNames = before.givenNames,
@@ -347,7 +350,8 @@ object PersonService {
             isLiving = before.isLiving,
             bio = before.bio,
             createdByAccountId = Uuid.parse(scope.caller.value),
-            id = parseUuidField("personId", before.id),
+            id = restore.id,
+            version = restore.version,
         )
         GraphGeneration.advance(treeUuid)
         scope.requireNoGainedReach()

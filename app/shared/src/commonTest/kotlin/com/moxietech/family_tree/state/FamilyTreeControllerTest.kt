@@ -386,9 +386,13 @@ class FamilyTreeControllerTest {
         val revertFailures = ArrayDeque<ApiFailure>()
         var activityGate: CompletableDeferred<Unit>? = null
 
+        /** Gates by cursor (null = the first page), each used once. */
+        val activityGates = mutableMapOf<String?, CompletableDeferred<Unit>>()
+
         override suspend fun activity(treeId: String, before: String?, limit: Int?): ActivityPageDto {
             calls += "activity:$treeId:$before"
             activityGate?.await()
+            activityGates.remove(before)?.await()
             return activityPages[before] ?: ActivityPageDto(emptyList())
         }
 
@@ -1001,6 +1005,69 @@ class FamilyTreeControllerTest {
         gate.complete(Unit)
         runCurrent()
         assertEquals(listOf("new"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
+    }
+
+    @Test
+    fun olderEntriesWaitForARefreshAndAppendToTheRefreshedList() = runTest {
+        api.activityPages = mapOf(null to ActivityPageDto(listOf(activityEntry("e2")), nextBefore = "e2"))
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+
+        val refresh = CompletableDeferred<Unit>()
+        api.activityGates[null] = refresh
+        controller.refreshActivity()
+        runCurrent()
+        assertTrue(controller.state.value.treeScreen!!.activity!!.refreshing)
+        // While the first page is being read again, older entries aren't requested.
+        controller.loadMoreActivity()
+        runCurrent()
+        assertTrue(api.calls.none { it == "activity:$TREE_ID:e2" }, api.calls.toString())
+
+        api.activityPages = mapOf(
+            null to ActivityPageDto(listOf(activityEntry("new"), activityEntry("e2")), nextBefore = "e2"),
+            "e2" to ActivityPageDto(listOf(activityEntry("e1"))),
+        )
+        refresh.complete(Unit)
+        runCurrent()
+        assertEquals(listOf("new", "e2"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
+
+        controller.loadMoreActivity()
+        runCurrent()
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(listOf("new", "e2", "e1"), panel.entries.valueOrNull?.map { it.id })
+        assertFalse(panel.refreshing)
+        assertNull(panel.nextBefore)
+    }
+
+    @Test
+    fun anOlderPageInFlightWhenARefreshStartsIsDropped() = runTest {
+        api.activityPages = mapOf(
+            null to ActivityPageDto(listOf(activityEntry("e2")), nextBefore = "e2"),
+            "e2" to ActivityPageDto(listOf(activityEntry("e1"))),
+        )
+        val controller = openTree()
+        controller.openActivity()
+        runCurrent()
+
+        val older = CompletableDeferred<Unit>()
+        api.activityGates["e2"] = older
+        controller.loadMoreActivity()
+        runCurrent()
+        api.activityPages = api.activityPages + (null to ActivityPageDto(listOf(activityEntry("new"), activityEntry("e2")), nextBefore = "e2"))
+        controller.refreshActivity()
+        runCurrent()
+        older.complete(Unit)
+        runCurrent()
+
+        val panel = controller.state.value.treeScreen!!.activity!!
+        assertEquals(listOf("new", "e2"), panel.entries.valueOrNull?.map { it.id })
+        assertEquals("e2", panel.nextBefore)
+        assertFalse(panel.loadingMore)
+        // The refreshed list pages on normally.
+        controller.loadMoreActivity()
+        runCurrent()
+        assertEquals(listOf("new", "e2", "e1"), controller.state.value.treeScreen!!.activity!!.entries.valueOrNull?.map { it.id })
     }
 
     // --- FT-015 side views --------------------------------------------------------------

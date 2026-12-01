@@ -83,14 +83,17 @@ data class ProposalsState(
  * FT-016: the activity pane. [id] identifies this opening and [load] the latest read of the
  * first page, so a late answer for an earlier opening or read is dropped. [entries] holds
  * every page loaded so far, newest first; [nextBefore] is the cursor for older entries
- * (null at the end) and [loadingMore] marks a page in flight. [busyId] is the entry being
- * reverted; [reverted] says the last revert here succeeded; [error] is the last failure.
+ * (null at the end) and [loadingMore] marks a page in flight. [refreshing] marks a read of
+ * the first page in flight: older pages wait for it, as the list and cursor on screen are
+ * about to be replaced. [busyId] is the entry being reverted; [reverted] says the last
+ * revert here succeeded; [error] is the last failure.
  */
 data class ActivityState(
     val id: Long,
     val entries: Loadable<List<ActivityEntryDto>> = Loadable.Loading,
     val nextBefore: String? = null,
     val loadingMore: Boolean = false,
+    val refreshing: Boolean = false,
     val load: Long = 0,
     val busyId: String? = null,
     val reverted: Boolean = false,

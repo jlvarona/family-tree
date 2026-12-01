@@ -156,7 +156,7 @@ internal fun ActivityPane(
                             ActivityRow(entry, panel, graph, peopleById, label, controller)
                         }
                         if (panel.nextBefore != null) {
-                            OutlinedButton(onClick = controller::loadMoreActivity, enabled = !panel.loadingMore) {
+                            OutlinedButton(onClick = controller::loadMoreActivity, enabled = !panel.loadingMore && !panel.refreshing) {
                                 Text(stringResource(if (panel.loadingMore) Res.string.loading else Res.string.activity_load_more))
                             }
                         }

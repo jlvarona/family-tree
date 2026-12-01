@@ -63,6 +63,8 @@ object PersonRepository {
         createdByAccountId: Uuid?,
         /** FT-016: a restored record keeps its original ID; otherwise a new one. */
         id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
     ): Person = transaction {
         val now = Instant.now()
         PersonTable.insert {
@@ -75,7 +77,7 @@ object PersonRepository {
             it[PersonTable.isLiving] = isLiving
             it[PersonTable.bio] = bio
             it[PersonTable.createdByAccountId] = createdByAccountId
-            it[PersonTable.version] = 1
+            it[PersonTable.version] = version
             it[PersonTable.createdAt] = now
             it[PersonTable.updatedAt] = now
         }

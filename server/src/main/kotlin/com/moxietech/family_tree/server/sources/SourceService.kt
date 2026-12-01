@@ -20,6 +20,7 @@ import com.moxietech.family_tree.server.errors.parseVersionParam
 import com.moxietech.family_tree.server.errors.referenced
 import com.moxietech.family_tree.server.errors.requireValid
 import com.moxietech.family_tree.server.graph.RecordDeletion
+import com.moxietech.family_tree.server.graph.Restore
 import com.moxietech.family_tree.server.errors.staleVersion
 import com.moxietech.family_tree.server.trees.TreeService
 import com.moxietech.family_tree.validation.Validation
@@ -56,9 +57,9 @@ object SourceService {
 
     /**
      * The source create once the caller is authorized for tree-wide writes in this
-     * transaction (the route, or FT-016's revert restoring a deleted source with [restoreId]).
+     * transaction (the route, or FT-016's revert restoring a deleted source, [restore]).
      */
-    internal fun createSourceIn(treeUuid: Uuid, caller: AccountId, request: CreateSourceRequest, restoreId: Uuid? = null): SourceDto {
+    internal fun createSourceIn(treeUuid: Uuid, caller: AccountId, request: CreateSourceRequest, restore: Restore? = null): SourceDto {
         val (type, date) = validSource(request.title, request.type, request.date)
         val source = SourceRepository.insert(
             treeId = treeUuid,
@@ -69,7 +70,8 @@ object SourceService {
             repository = request.repository,
             url = request.url,
             date = date,
-            id = restoreId ?: Uuid.random(),
+            id = restore?.id ?: Uuid.random(),
+            version = restore?.version ?: 1,
         )
         val dto = source.toDto()
         AuditLogRepository.append(

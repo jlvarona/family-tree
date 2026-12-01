@@ -33,6 +33,8 @@ object PlaceRepository {
         longitude: Double?,
         /** FT-016: a restored place keeps its original ID; otherwise a new one. */
         id: Uuid = Uuid.random(),
+        /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
+        version: Long = 1,
     ): Place =
         transaction {
             PlaceTable.insert {
@@ -42,7 +44,7 @@ object PlaceRepository {
                 it[PlaceTable.hierarchy] = hierarchy
                 it[PlaceTable.latitude] = latitude
                 it[PlaceTable.longitude] = longitude
-                it[PlaceTable.version] = 1
+                it[PlaceTable.version] = version
             }
             findById(treeId, id) ?: error("Place $id was just inserted but cannot be read back")
         }

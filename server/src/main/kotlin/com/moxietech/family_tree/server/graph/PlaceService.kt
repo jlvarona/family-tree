@@ -44,9 +44,9 @@ object PlaceService {
 
     /**
      * The place create once the caller is authorized for tree-wide writes in this
-     * transaction (the route, or FT-016's revert restoring a deleted place with [restoreId]).
+     * transaction (the route, or FT-016's revert restoring a deleted place, [restore]).
      */
-    internal fun createPlaceIn(treeUuid: Uuid, caller: AccountId, request: CreatePlaceRequest, restoreId: Uuid? = null): PlaceDto {
+    internal fun createPlaceIn(treeUuid: Uuid, caller: AccountId, request: CreatePlaceRequest, restore: Restore? = null): PlaceDto {
         Validation.validateNotBlank("Place name", request.name).requireValid()
         val place = PlaceRepository.insert(
             treeId = treeUuid,
@@ -54,7 +54,8 @@ object PlaceService {
             hierarchy = request.hierarchy,
             latitude = request.latitude,
             longitude = request.longitude,
-            id = restoreId ?: Uuid.random(),
+            id = restore?.id ?: Uuid.random(),
+            version = restore?.version ?: 1,
         )
         val dto = place.toDto()
         AuditLogRepository.append(

@@ -92,8 +92,8 @@ object EventService {
         scope: WriteScope,
         treeUuid: Uuid,
         request: CreateEventRequest,
-        /** FT-016: restoring a deleted event keeps its ID. */
-        restoreId: Uuid? = null,
+        /** FT-016: restoring a deleted event keeps its ID and continues its version. */
+        restore: Restore? = null,
     ): WriteOutcome<EventDto> {
         val new = validNewEvent(request)
         new.person?.let { TreeScopedLookups.requirePerson(treeUuid, it) }
@@ -109,7 +109,8 @@ object EventService {
                 date = new.date,
                 placeId = new.place,
                 notes = request.notes,
-                id = restoreId ?: Uuid.random(),
+                id = restore?.id ?: Uuid.random(),
+                version = restore?.version ?: 1,
             )
             val dto = event.toDto(place)
             AuditLogRepository.append(

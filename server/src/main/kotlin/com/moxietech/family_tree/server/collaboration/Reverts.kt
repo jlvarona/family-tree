@@ -26,6 +26,7 @@ import com.moxietech.family_tree.server.errors.ConflictException
 import com.moxietech.family_tree.server.graph.EventService
 import com.moxietech.family_tree.server.graph.PersonService
 import com.moxietech.family_tree.server.graph.PlaceService
+import com.moxietech.family_tree.server.graph.Restore
 import com.moxietech.family_tree.server.graph.UnionService
 import com.moxietech.family_tree.server.permissions.WriteScope
 import com.moxietech.family_tree.server.permissions.applied
@@ -42,7 +43,8 @@ import kotlin.uuid.Uuid
  * lookups, versions, authorization and audit all apply):
  * - a create is deleted at the version its entry recorded;
  * - an update writes the stored "before" back at the version its "after" recorded;
- * - a delete is restored from the stored "before" with its original ID.
+ * - a delete is restored from the stored "before" with its original ID, its version
+ *   continuing after the deleted one ([Restore]); a citation has no version.
  *
  * [ActivityService.revert] has already checked the entry is revertible and its entity's
  * latest change. A record that changed anyway is the services' stale `409`.
@@ -112,7 +114,7 @@ internal object Reverts {
                     startDate = before.startDate?.displayTextOrNull(),
                     endDate = before.endDate?.displayTextOrNull(),
                 )
-                UnionService.createUnionIn(scope, treeUuid, request, restoreId = id).applied()
+                UnionService.createUnionIn(scope, treeUuid, request, restore = Restore.after(id, before.version)).applied()
             }
         }
     }
@@ -172,7 +174,7 @@ internal object Reverts {
                     placeId = before.place?.id,
                     notes = before.notes,
                 )
-                EventService.createEventIn(scope, treeUuid, request, restoreId = id).applied()
+                EventService.createEventIn(scope, treeUuid, request, restore = Restore.after(id, before.version)).applied()
             }
         }
     }
@@ -197,7 +199,7 @@ internal object Reverts {
             AuditAction.DELETE -> {
                 val before = before<PlaceDto>(entry)
                 val request = CreatePlaceRequest(before.name, before.hierarchy, before.latitude, before.longitude)
-                PlaceService.createPlaceIn(treeUuid, scope.caller, request, restoreId = id)
+                PlaceService.createPlaceIn(treeUuid, scope.caller, request, restore = Restore.after(id, before.version))
             }
         }
     }
@@ -233,7 +235,7 @@ internal object Reverts {
                     url = before.url,
                     date = before.date?.displayTextOrNull(),
                 )
-                SourceService.createSourceIn(treeUuid, scope.caller, request, restoreId = id)
+                SourceService.createSourceIn(treeUuid, scope.caller, request, restore = Restore.after(id, before.version))
             }
         }
     }

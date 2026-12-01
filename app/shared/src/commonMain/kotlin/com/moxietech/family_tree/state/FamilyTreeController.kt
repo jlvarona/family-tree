@@ -1137,13 +1137,16 @@ class FamilyTreeController(
         loadActivity(screen.instance, panel.id)
     }
 
-    /** Appends the next older page, when there is one and none is loading. */
+    /**
+     * Appends the next older page, when there is one, none is loading and the first page
+     * isn't being read again: while a refresh is in flight the list and cursor on screen are
+     * about to be replaced, so a page requested from them could drop what the refresh brings.
+     */
     fun loadMoreActivity() {
         val screen = _state.value.treeScreen ?: return
         val panel = screen.activity ?: return
         val before = panel.nextBefore ?: return
-        val shown = panel.entries.valueOrNull ?: return
-        if (panel.loadingMore) return
+        if (panel.entries !is Loadable.Ready || panel.loadingMore || panel.refreshing) return
         val read = panel.load
         updateActivity(screen.instance, panel.id) { it.copy(loadingMore = true, error = null) }
         inSession { owner ->
@@ -1151,8 +1154,10 @@ class FamilyTreeController(
                 val page = api.activity(screen.treeId, before = before)
                 if (!isCurrent(owner)) return@inSession
                 updateActivity(screen.instance, panel.id) { current ->
-                    // A refresh meanwhile replaced the list: this page belongs to the old one.
-                    if (current.load != read) {
+                    val shown = current.entries.valueOrNull
+                    // Applied only to the list it was requested from: a first-page read started
+                    // since (a refresh or a revert) replaces the list, and this page is dropped.
+                    if (current.load != read || current.refreshing || current.nextBefore != before || shown == null) {
                         current
                     } else {
                         val known = shown.mapTo(HashSet()) { it.id }
@@ -1162,7 +1167,9 @@ class FamilyTreeController(
                 }
             } catch (e: ApiException) {
                 if (!isCurrent(owner)) return@inSession
-                updateActivity(screen.instance, panel.id) { it.copy(loadingMore = false, error = activityErrorFor(e.failure)) }
+                updateActivity(screen.instance, panel.id) { current ->
+                    if (current.load != read) current else current.copy(loadingMore = false, error = activityErrorFor(e.failure))
+                }
             }
         }
     }
@@ -1197,8 +1204,14 @@ class FamilyTreeController(
     private fun loadActivity(instance: Long, panelId: Long) {
         val screen = currentScreen(instance) ?: return
         val read = nextInstance++
+        // A page of older entries in flight is dropped when it lands (its read is stale).
         updateActivity(instance, panelId) {
-            it.copy(load = read, loadingMore = false, entries = if (it.entries is Loadable.Ready) it.entries else Loadable.Loading)
+            it.copy(
+                load = read,
+                loadingMore = false,
+                refreshing = true,
+                entries = if (it.entries is Loadable.Ready) it.entries else Loadable.Loading,
+            )
         }
         inSession { owner ->
             val page = load { api.activity(screen.treeId) }
@@ -1212,7 +1225,7 @@ class FamilyTreeController(
                         is Loadable.Failed -> page
                         Loadable.Loading -> Loadable.Loading
                     }
-                    current.copy(activity = panel.copy(entries = entries, nextBefore = page.valueOrNull?.nextBefore))
+                    current.copy(activity = panel.copy(entries = entries, nextBefore = page.valueOrNull?.nextBefore, refreshing = false))
                 }
             }
         }

@@ -29,7 +29,7 @@ Status: **Done** (story complete) on `claude/FT-016-activity-feed`.
   through the services' `…In` bodies: delete a create, write an update's before back,
   restore a delete with its original ID. Places and sources gained `…In` bodies, citations
   a delete body (no route), the create inserts an optional ID, and `PersonService` a
-  `restorePersonIn`. A person update that changed the photo, a citation update (merges
+  `restorePersonIn`; a restored record continues after its deleted version. A person update that changed the photo, a citation update (merges
   only) and a person retired by a merge aren't revertible. Gone references, invalid
   snapshots and concurrent references are `409`s with nothing written. The revert's own
   entry carries `reverts_entry_id`, so it can be reverted in turn (redo).
@@ -52,10 +52,24 @@ Status: **Done** (story complete) on `claude/FT-016-activity-feed`.
   `FamilyTreeControllerTest` (open and page, revert reloads list and tree, a refused
   revert, non-managers get nothing, an admin's pane replaces the proposals, a stale page
   dropped).
-- **Verification.** Ran `:core:jvmTest` (113 tests), `:server:test` (260, the opt-in Keycloak
-  test skipped), `:app:shared:jvmTest` (208) and `:app:shared:wasmJsTest` (208 in the
-  browser), all passing, with Docker Desktop on Windows. The README manual browser check
-  has not been run.
+- **Review fixes (PR #29).** Two P2 findings from the user's review, which reproduced each with
+  a focused regression test; both now have permanent regression tests:
+  - Restoring a deleted record reset its version to 1, so an update a client prepared
+    before the deletion could become current again after a restore and one new edit,
+    and overwrite that edit. A restore now continues after the deleted version
+    (`graph/Restore`, the inserts take a version) for people, unions, events, places and
+    sources; child links already use a sequence and citations have no version.
+    `ActivityTest` covers the stale update (`409`, newer edit kept) and every type's
+    restored version.
+  - Loading older activity while the first page was being read again could replace the
+    refreshed list with the old one plus the older page. `ActivityState.refreshing` now
+    holds older pages back until the refresh lands (the button is disabled meanwhile),
+    and an older page is applied only to the list and cursor it was requested from.
+    `FamilyTreeControllerTest` covers both orderings.
+- **Verification.** Ran `:core:jvmTest` (113 tests), `:server:test` (262, the opt-in Keycloak
+  test skipped), `:app:shared:jvmTest` (210) and `:app:shared:wasmJsTest` (210 in the
+  browser), all passing, with Docker Desktop on Windows, after the review fixes. The
+  README manual browser check has not been run.
 - **Follow-up.** FT-018 (side-view depth) is unaffected. Person editing in the web client
   doesn't exist yet, so most updates come from the API or other clients.
 

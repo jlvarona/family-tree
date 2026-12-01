@@ -390,7 +390,65 @@ class ActivityTest {
         val person = PersonService.getPerson(f.treeId, created.id, Actor.OWNER.id)
         assertEquals(listOf("Temp", "FEMALE", "b"), listOf(person.givenNames, person.sex, person.bio))
         assertTrue(person.isLiving)
-        assertEquals(1, person.version)
+        // Deleted at version 1, restored after it.
+        assertEquals(2, person.version)
+    }
+
+    @Test
+    fun `an update prepared before a deletion stays stale after the restore and a newer edit`() = api {
+        val f = newFamily()
+        val owner = Actor.OWNER.id
+        rename(f, "loner", "Read at version 2")
+        val stale = person(f, "loner")
+        assertEquals(2, stale.version)
+        PersonService.deletePerson(f.treeId, PersonId(f.id("loner")), owner, listOf(stale.version.toString()))
+        client.revert(f, client.latest(f, f.id("loner"), "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals(3, person(f, "loner").version)
+        rename(f, "loner", "Edited after the restore")
+
+        val error = kotlin.runCatching {
+            PersonService.updatePerson(
+                f.treeId, PersonId(f.id("loner")), owner,
+                UpdatePersonRequest(givenNames = "Stale overwrite", sex = stale.sex, isLiving = stale.isLiving, version = stale.version),
+            )
+        }.exceptionOrNull()
+        assertTrue(error is com.moxietech.family_tree.server.errors.ConflictException, "stale update: $error")
+        assertEquals("Edited after the restore", person(f, "loner").givenNames)
+    }
+
+    @Test
+    fun `restored unions, events, places and sources continue after their deleted versions`() = api {
+        val f = newFamily()
+        val owner = Actor.OWNER.id
+        val place = PlaceService.createPlace(f.treeId, owner, CreatePlaceRequest("Toledo"))
+        val placeV2 = PlaceService.updatePlace(f.treeId, PlaceId(place.id), owner, UpdatePlaceRequest("Toledo, ES", null, null, null, place.version))
+        PlaceService.deletePlace(f.treeId, PlaceId(place.id), owner, listOf(placeV2.version.toString()))
+        client.revert(f, client.latest(f, place.id, "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals(placeV2.version + 1, PlaceService.listPlaces(f.treeId, owner).single().version)
+
+        val source = SourceService.createSource(f.treeId, owner, CreateSourceRequest("Census", "CENSUS"))
+        val sourceV2 = SourceService.updateSource(f.treeId, SourceId(source.id), owner, UpdateSourceRequest("Census 1900", "CENSUS", version = source.version))
+        SourceService.deleteSource(f.treeId, SourceId(source.id), owner, listOf(sourceV2.version.toString()))
+        client.revert(f, client.latest(f, source.id, "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals(sourceV2.version + 1, SourceService.listSources(f.treeId, owner).single().version)
+
+        val event = EventService.createEvent(f.treeId, owner, CreateEventRequest(personId = f.id("loner"), type = "DEATH", date = "2000"))
+        val eventV2 = EventService.updateEvent(
+            f.treeId, EventId(event.id), owner,
+            UpdateEventRequest(personId = f.id("loner"), type = "DEATH", date = "2001", version = event.version),
+        )
+        EventService.deleteEvent(f.treeId, EventId(event.id), owner, listOf(eventV2.version.toString()))
+        client.revert(f, client.latest(f, event.id, "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals(eventV2.version + 1, EventService.listEventsForPerson(f.treeId, PersonId(f.id("loner")), owner).single().version)
+
+        val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id("loner"), f.id("kid"), "PARTNERS"))
+        val unionV2 = UnionService.updateUnion(
+            f.treeId, UnionId(union.id), owner,
+            UpdateUnionRequest(union.partner1Id, union.partner2Id, "MARRIED", version = union.version),
+        )
+        UnionService.deleteUnion(f.treeId, UnionId(union.id), owner, listOf(unionV2.version.toString()))
+        client.revert(f, client.latest(f, union.id, "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals(unionV2.version + 1, UnionService.listUnions(f.treeId, owner).single { it.id == union.id }.version)
     }
 
     @Test
