@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.composeMultiplatform)
     alias(libs.plugins.composeCompiler)
     alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.sqldelight)
 }
 
 kotlin {
@@ -53,12 +54,14 @@ kotlin {
             // FT-020: the Android HTTP engine and Custom Tabs for the Keycloak sign-in.
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.androidx.browser)
+            implementation(libs.sqldelight.androidDriver)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
         }
         iosMain.dependencies {
             // FT-021: the iOS HTTP engine (NSURLSession).
             implementation(libs.ktor.clientDarwin)
+            implementation(libs.sqldelight.nativeDriver)
         }
         commonMain.dependencies {
             api(project(":core"))
@@ -76,6 +79,12 @@ kotlin {
             // with explicit kotlinx serializers. Engines are per platform: JS on the web
             // (webMain below), OkHttp on Android (androidMain, FT-020), Darwin on iOS (iosMain, FT-021).
             implementation(libs.ktor.clientCore)
+            // FT-022: the offline cache's generated queries; the driver is per platform
+            // (Android, iOS; the SQLite JDBC driver in JVM tests). The web keeps no cache.
+            implementation(libs.sqldelight.runtime)
+        }
+        jvmTest.dependencies {
+            implementation(libs.sqldelight.sqliteDriver)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
@@ -97,4 +106,13 @@ kotlin {
 
 dependencies {
     androidRuntimeClasspath(libs.compose.uiTooling)
+}
+
+// FT-022: the offline cache's schema (src/commonMain/sqldelight).
+sqldelight {
+    databases {
+        create("OfflineDatabase") {
+            packageName.set("com.moxietech.family_tree.cache.db")
+        }
+    }
 }

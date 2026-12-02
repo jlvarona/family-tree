@@ -342,6 +342,11 @@ data class AppState(
     val photos: Map<PhotoKey, Loadable<ByteArray>> = emptyMap(),
     /** FT-011: the join page, while the route is `#/trees/{treeId}/join`. */
     val joinScreen: JoinScreen? = null,
+    /**
+     * FT-022: when the server couldn't be reached and what is shown came from the mobile
+     * offline cache, when that saved data dates from (epoch milliseconds); null otherwise.
+     */
+    val offlineSince: Long? = null,
 )
 
 /**

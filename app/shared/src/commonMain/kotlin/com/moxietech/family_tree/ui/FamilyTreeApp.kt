@@ -48,6 +48,8 @@ import family_tree.app.shared.generated.resources.app_name
 import family_tree.app.shared.generated.resources.join_sign_in_body
 import family_tree.app.shared.generated.resources.join_title
 import family_tree.app.shared.generated.resources.my_trees
+import family_tree.app.shared.generated.resources.offline_banner
+import family_tree.app.shared.generated.resources.retry
 import family_tree.app.shared.generated.resources.session_expired
 import family_tree.app.shared.generated.resources.sign_in
 import family_tree.app.shared.generated.resources.sign_in_body
@@ -58,6 +60,7 @@ import family_tree.app.shared.generated.resources.sign_in_unavailable
 import family_tree.app.shared.generated.resources.sign_out
 import family_tree.app.shared.generated.resources.signing_in
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Instant
 
 /**
  * The web workflow (FT-005): sign-in, tree list, tree views and the person
@@ -128,6 +131,7 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
     Column(Modifier.fillMaxSize()) {
         Header(state, state.account.valueOrNull, controller)
         HorizontalDivider(color = Palette.border)
+        state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
         Box(Modifier.fillMaxSize()) {
             when (val account = state.account) {
                 Loadable.Loading -> LoadingPane()
@@ -148,6 +152,24 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
                 }
             }
         }
+    }
+}
+
+/** FT-022: the server couldn't be reached; what is shown is the offline copy saved at [savedAt]. */
+@Composable
+private fun OfflineBanner(savedAt: Long, onRefresh: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = screenPadding(), vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            stringResource(Res.string.offline_banner, shortTime(Instant.fromEpochMilliseconds(savedAt).toString())),
+            modifier = Modifier.weight(1f),
+            color = Palette.accent,
+            fontSize = 13.sp,
+        )
+        TextButton(onClick = onRefresh) { Text(stringResource(Res.string.retry)) }
     }
 }
 

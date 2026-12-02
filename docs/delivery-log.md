@@ -9,6 +9,48 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — FT-022 Offline cache (SQLDelight)
+
+Status: **Done** (story complete) on `claude/FT-022-offline-cache`.
+
+- **Why.** Phase 3: mobile users open their family tree where the network is poor (visits,
+  cemeteries, archives). What they've already seen should stay readable.
+- **Decided by the user** (decisions table, "Offline cache (FT-022)"; the recommendations):
+  - read-only (no queued edits);
+  - everything viewed, refreshed when read again (no background download);
+  - profile photos within 50 MB, least recently used out first;
+  - the platform's file encryption, no SQLCipher;
+  - no expiry while signed in, with a banner showing when the data shown was saved.
+- **Cache (`app/shared` commonMain, `cache/`).**
+  - `CachingFamilyTreeApi` wraps the API client for the reads the app shows. A successful answer is saved as the server sent it, so redaction is kept. An `UNAVAILABLE` failure returns the saved answer.
+  - `OfflineCache` holds the SQLDelight database (`Offline.sq`: `cached_response` keyed by account and request, `cached_photo` with a byte cap). It runs on an IO dispatcher behind a mutex, and its own failures never fail a request.
+  - Account rules:
+    - the controller calls `onSignedIn(subject)` before anything loads (other accounts' rows deleted);
+    - `onSignedOut()` on every `SignedOut` (all deleted);
+    - a write from an ended session is skipped.
+  - Lost access: a `403`/`404` never falls back. It deletes that answer, or the whole tree for its record, bundle or capabilities. A tree missing from the tree list is deleted too.
+  - `loadPhoto` keeps profile photos through `OfflineCache.photo`.
+- **UI.** `AppState.offlineSince` drives a banner under the header ("Offline: showing what was saved on {date} (UTC)", English and Spanish). Its *Try again* button is `FamilyTreeController.refresh`, which reads the account, the tree list and the open screen again; `retry` only refetches failures.
+- **Platforms.**
+  - Android: `AndroidSqliteDriver` (app-private, backup off).
+  - iOS: `NativeSqliteDriver` in the Caches directory (not backed up). Not compiled, like the rest of iOS (FT-021).
+  - Web and desktop: no cache.
+- **Build.** SQLDelight 2.4.1: the plugin, runtime and drivers in the version catalog. The schema is in `src/commonMain/sqldelight`, generating `OfflineDatabase` in `com.moxietech.family_tree.cache.db`.
+- **Verification.**
+  - `:app:shared:jvmTest` (245): `OfflineCacheTest` (12, against in-memory SQLite) and `OfflineControllerTest`. They cover:
+    - fallback and the banner time;
+    - no session;
+    - failures that don't fall back;
+    - `404`/`403` forgetting;
+    - unlisted trees;
+    - sign-out, another account, and a late answer after sign-out;
+    - the photo cap and eviction order;
+    - the caching API;
+    - the controller's banner, *Try again* and sign-out.
+  - `:app:shared:wasmJsTest` (232) and `:app:shared:testAndroidHostTest` (233) pass, and `:app:androidApp:assembleDebug` builds.
+  - On the emulator: signed in and opened a tree. With the API forward removed and the app restarted, the tree list and the tree came from the cache with the banner. With the forward restored, *Try again* cleared the banner.
+- **Follow-up.** Queued offline edits, if wanted, as their own story. Background download of whole trees.
+
 ## 2026-12-01 — Phone toolbar fix (FT-020 follow-up)
 
 Status: fix on `claude/compact-toolbar`; no story of its own.
@@ -2560,7 +2602,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (40)** · **In progress (0)** · **To do (16)** · **Blocked (0)**
+**Done (41)** · **In progress (0)** · **To do (15)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2604,7 +2646,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-062 | Decide which citation source types come first | E7 | P2 | Done |
 | — | FT-020 | Android Compose screens | E3 | P3 | Done |
 | — | FT-021 | iOS Compose screens | E3 | P3 | Done |
-| 15 | FT-022 | Offline cache (SQLDelight) | E3 | P3 | To do |
+| — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | 16 | FT-023 | Camera upload | E3 | P3 | To do |
 | 17 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
 | 18 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
@@ -2849,7 +2891,9 @@ desktop/shared build repair.
 - **FT-021 iOS Compose screens.** `Done · P3` — the shared client on iOS: sign-in in an
   `ASWebAuthenticationSession` sheet with the session in the Keychain, the photo picker
   (HEIC converted to JPEG); not yet built or run on a Mac (2026-12-01 FT-021 entry).
-- **FT-022 Offline cache** (SQLDelight) on mobile. `To do · P3 · #15`
+- **FT-022 Offline cache** (SQLDelight) on mobile. `Done · P3` — read-only: what was viewed
+  online stays readable offline, with a banner; profile photos within 50 MB (2026-12-02
+  FT-022 entry).
 - **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.
   `To do · P3 · #16`
 

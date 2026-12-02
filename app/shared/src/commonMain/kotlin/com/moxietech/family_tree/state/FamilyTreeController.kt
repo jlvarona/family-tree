@@ -18,6 +18,7 @@ import com.moxietech.family_tree.auth.AuthState
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.UrlParts
+import com.moxietech.family_tree.cache.OfflineCache
 import com.moxietech.family_tree.navigation.InvitationLink
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
@@ -69,6 +70,11 @@ class FamilyTreeController(
     private val transfer: MediaTransfer = NoMediaTransfer,
     /** FT-008: encoded bytes [AppState.photos] may hold; older, unused images are dropped first. */
     private val photoCacheBytes: Long = DEFAULT_PHOTO_CACHE_BYTES,
+    /**
+     * FT-022: the mobile offline cache, when the platform has one; [api] is then its
+     * `CachingFamilyTreeApi`. It follows the session's account and keeps profile photos.
+     */
+    private val offline: OfflineCache? = null,
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -82,6 +88,7 @@ class FamilyTreeController(
         // address bar (and so the history entry and any sign-in return route) at once.
         takeInvitationFromUrl()
         bridge.onHashChange(::onLocationChanged)
+        offline?.let { cache -> scope.launch { cache.offlineSince.collect { at -> _state.update { it.copy(offlineSince = at) } } } }
         scope.launch { session.state.collect { onAuth(it) } }
         scope.launch { session.start() }
     }
@@ -118,6 +125,19 @@ class FamilyTreeController(
     fun navigate(route: Route) {
         if (route != _state.value.route) bridge.setHash(route.toFragment())
         showRoute(route)
+    }
+
+    /**
+     * FT-022: the offline banner's "Try again". What is on screen came from the offline cache
+     * (so it isn't a failure [retry] would fetch again): it is all read from the server again.
+     */
+    fun refresh() {
+        val current = _state.value
+        if (current.auth !is AuthState.SignedIn) return
+        loadAccount()
+        if (current.route == Route.Trees || current.trees !is Loadable.Loading) loadTrees()
+        current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
+        current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
     }
 
     fun retry() {
@@ -754,9 +774,13 @@ class FamilyTreeController(
         putPhoto(key, Loadable.Loading)
         inSession { owner ->
             val result = load {
-                val link = api.mediaDownload(treeId, mediaId)
-                if (!Route.sameId(link.mediaId, mediaId)) throw ApiException(ApiFailure.NOT_FOUND)
-                transfer.download(link.url)
+                val fetch: suspend () -> ByteArray = {
+                    val link = api.mediaDownload(treeId, mediaId)
+                    if (!Route.sameId(link.mediaId, mediaId)) throw ApiException(ApiFailure.NOT_FOUND)
+                    transfer.download(link.url)
+                }
+                // FT-022: kept for offline use, and the kept copy while offline.
+                offline?.photo(treeId, mediaId, fetch) ?: fetch()
             }
             if (isCurrent(owner)) putPhoto(key, result)
         }
@@ -908,6 +932,8 @@ class FamilyTreeController(
             }
             resetSession()
             subject = auth.subject
+            // FT-022: before anything loads, so every answer is kept for this account only.
+            offline?.onSignedIn(auth.subject)
             val route = currentRoute()
             _state.value = AppState(auth = auth, route = route)
             loadAccount()
@@ -915,6 +941,9 @@ class FamilyTreeController(
         } else {
             subject = null
             resetSession()
+            // FT-022: signed out or ended: nothing of the session stays on the device.
+            // Starting and Redirecting are on the way to a session, not the end of one.
+            if (auth is AuthState.SignedOut) offline?.onSignedOut()
             _state.value = AppState(auth = auth, route = currentRoute())
         }
     }
