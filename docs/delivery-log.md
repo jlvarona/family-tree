@@ -41,6 +41,11 @@ API, database, or platform behavior was changed by this entry.
     Partnership / Unknown plus an end reason). FT-121 is a short walkthrough per
     milestone. When approved, Milestone A is ordered ahead of FT-030.
   - Board: Draft 13 (FT-122 added; FT-119 still a draft, outside E8).
+  - PR #37 review: *Add sibling* asks whether both parents or one are shared, so a
+    half-sibling with a different (or unspecified) second parent goes to the right
+    family (FT-110, FT-114, FT-121); FT-113's request-ID retry protection covers
+    partnership-only and child-link creation too, told apart from an intentional
+    repeated partnership by the request ID, never by the partner pair.
 
 ## 2026-12-02 — FT-023 Camera upload
 
@@ -3223,8 +3228,13 @@ When approved, Milestone A is ordered ahead of FT-030 (Stripe) on the board.
 9. Shortcuts from a selected person (tree panel/sheet and person page): **Add
    partner**, **Add parent**, **Add child**, **Add sibling**. Each opens the same
    editor with one end filled in. *Add sibling* is not a sibling relationship type:
-   it links the new or chosen person as a child of the sibling's parents' family
-   (choosing the family when there are several, e.g. half-siblings).
+   it asks which parents the two share, **both** or **one**, and links the new or
+   chosen person as a child of the right family. Both shared: one of the sibling's
+   families (a choice when there are several). One shared (a half-sibling): pick the
+   shared parent, then a different second parent or leave it unspecified; reuse that
+   pair's existing family or create one. Example: Sofia is a child of Ana + Luis; her
+   half-brother born to Ana + Pedro is linked to Ana + Pedro (or Ana alone if the
+   other parent is unknown), never to Ana + Luis.
 10. On pointer devices, dragging from a person's handle into empty canvas offers
     **New person as Ana's partner / child / parent**: a short person form (with the
     existing duplicate check), then the editor, so adding and connecting are one gesture.
@@ -3371,7 +3381,10 @@ database union is.
 - Agree field labels, explicit role confirmation, unknown values, preview states,
   Save/Cancel behavior, and a state-transition table for each platform's Back action.
 - Include the *Add partner / parent / child / sibling* shortcuts and, on pointer
-  devices, dragging into empty canvas to create a person.
+  devices, dragging into empty canvas to create a person. Walk through *Add sibling*
+  for a full sibling (both parents shared) and a half-sibling with one shared parent
+  and a different or unspecified second parent (Sofia of Ana + Luis; her half-brother
+  of Ana + Pedro is linked to Ana + Pedro, not Ana + Luis).
 - Decide the partner vocabulary and end reason (review decision 1).
 - Capture remaining model/migration decisions as explicit questions
   for the user. Record answers before dependent implementation; prototypes and
@@ -3462,9 +3475,20 @@ form's `createdUnionId` retry works around this).
   failure rolls back both: no empty union is left by a failed save.
 - Reuse the existing routes for every other edit (partnership-only create, union
   update/delete, child-link create/update/delete); no parallel write path.
-- Retries are safe: a client-generated request ID (or an equivalent natural-key
-  check) makes a repeated submission return the first result instead of creating a
-  second family or link; optimistic versions and stale-record `409`s as today.
+- Retries are safe for **every create the editor sends**: the coordinated save,
+  partnership-only creation (the existing union-create route, which today inserts a
+  fresh union ID on each call) and child-link creation. Each save carries a
+  client-generated request ID, created once per user confirmation and reused for
+  every retry of it. The server records it with the write in the same transaction; a
+  repeated delivery of the same request ID returns the first result (same records,
+  no new audit entry) instead of creating a second partnership, family or link.
+  Extending the existing routes with an optional request ID is fine; clients that
+  omit it keep today's behavior.
+- A repeated delivery is told apart from an intentional new relationship by the
+  request ID alone, never by matching the partner pair: repeated partnerships between
+  the same people (married, divorced, remarried) stay supported, and a new
+  confirmation always gets a new request ID. Reusing a request ID with a different
+  body is a `409`. Optimistic versions and stale-record `409`s as today.
 - Enforce tenancy, current permissions, living-person redaction, the `:core` graph
   validation (self-links, cycles, duplicate links; the biological-parent warning is
   returned for the editor to show), and reach/expansion rules in the authoritative
@@ -3481,7 +3505,11 @@ form's `createdUnionId` retry works around this).
 - Milestone B: carry per-parent types through the same operations once FT-112 ships.
 
 **Verification:** authenticated route/repository tests for success, rollback of the
-coordinated save, retry with the same request ID, duplicates, conflicts, cross-tree
+coordinated save, lost-response retries (the server commits, the response is dropped,
+the client retries with the same request ID: one record and one audit entry) for the
+coordinated save, partnership-only creation and child-link creation, a second
+intentional partnership between the same pair with a new request ID (two records), a
+reused request ID with a different body (`409`), duplicates, conflicts, cross-tree
 references, grants/revocation, privacy, the refused-needs-approval case with nothing
 written, and revert.
 
@@ -3523,9 +3551,21 @@ in a short, readable form rather than reconstructing the family in global picker
 - Use one shared editor/state machine for canvas gestures, Connect to…, the
   selected-person shortcuts (tree panel/sheet and person page) *Add partner*, *Add
   parent*, *Add child* and *Add sibling*, and existing-relationship editing.
-- *Add sibling* resolves to a parent/family link: list the sibling's families (a
-  single one preselected, several need a choice, none explains that a parent must be
-  added first) and link the person as a child of the chosen family.
+- *Add sibling* resolves to a parent/family link and first asks which parents are
+  shared, with no default, so the shortcut cannot assert the wrong parenthood:
+  - **Both parents:** list the sibling's families (a single one preselected,
+    several need a choice) and link the person as a child of the chosen family.
+  - **One parent (half-sibling):** choose the shared parent from the sibling's
+    parents, then the other parent with the same chooser as *Add child*: a different
+    existing person, a new person, or unspecified. Reuse that pair's (or that single
+    parent's) existing family, asking when several match, or create one through
+    FT-113's one-step save. It never links to a family the sibling belongs to with a
+    different second parent.
+  - The sibling has no recorded parents: explain that a parent must be added first,
+    offering *Add parent* for the sibling.
+  - Example (also an FT-110 scenario): Sofia is a child of Ana + Luis; her
+    half-brother born to Ana + Pedro goes to Ana + Pedro (or Ana alone when the other
+    parent is unspecified), not to Ana + Luis.
 - Preselect people, offer explicit named parent/child direction choices and a
   swap action, and show fields only for the chosen relationship category.
 - Partnership fields include type and optional approximate/exact start/end dates.
@@ -3727,7 +3767,9 @@ and leaves the documentation accurate.
 - Walk through the FT-110 scenarios approved for the milestone on web and Android
   (and iOS where a Mac is available, otherwise recorded as deferred), in English and
   Spanish: partnership-only creation, a child of two parents, one parent, several
-  families for one child, *Add sibling*, an off-canvas person, edit and unlink.
+  families for one child, *Add sibling* for a full sibling and for a half-sibling
+  with a different second parent (linked to Ana + Pedro, not Ana + Luis), an
+  off-canvas person, edit and unlink.
   Milestone B adds mixed parent types and the legacy-data cases.
 - Spot-check one out-of-branch save with sharing on (queued, not drawn as saved),
   the offline refusal, and the old *Link child* path's removal once its replacement
