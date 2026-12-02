@@ -52,6 +52,8 @@ database or platform behavior changed.
     biological-parent warning, the parentless-sibling block and the Back unwinding order.
   - The visual and interactive review is the user's walkthrough of the published page.
 
+## 2026-12-02 — E8 visual relationship editing: epic and stories drafted
+
 Status: **Draft — awaiting the user's story review.** Planning only; no application,
 API, database, or platform behavior was changed by this entry.
 
