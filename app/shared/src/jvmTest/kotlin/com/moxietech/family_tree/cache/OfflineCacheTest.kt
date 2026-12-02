@@ -1,0 +1,276 @@
+package com.moxietech.family_tree.cache
+
+import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
+import com.moxietech.family_tree.api.TreeDto
+import com.moxietech.family_tree.cache.db.OfflineDatabase
+import com.moxietech.family_tree.client.ApiException
+import com.moxietech.family_tree.client.ApiFailure
+import com.moxietech.family_tree.client.FamilyTreeApi
+import com.moxietech.family_tree.graph
+import com.moxietech.family_tree.person
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.builtins.serializer
+import java.lang.reflect.Proxy
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+
+/** FT-022: the offline cache against a real (in-memory) SQLite database. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class OfflineCacheTest {
+    private var clock = 1_000L
+
+    private fun TestScope.newCache(photoCap: Long = OfflineCache.DEFAULT_PHOTO_CAP_BYTES): OfflineCache {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        OfflineDatabase.Schema.create(driver)
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        return OfflineCache(driver, io = dispatcher, scope = CoroutineScope(dispatcher), photoCapBytes = photoCap, now = { clock })
+    }
+
+    private val offline: suspend () -> String = { throw ApiException(ApiFailure.UNAVAILABLE) }
+
+    private suspend fun OfflineCache.text(key: String, tree: String? = "t1", treeRecord: Boolean = false, call: suspend () -> String) =
+        read(key, tree, String.serializer(), treeRecord, call)
+
+    /** [block]'s value and, from its [CacheOrigin], when the saved copy it was served from was saved. */
+    private suspend fun <T> origin(block: suspend () -> T): Pair<T, Long?> {
+        val origin = CacheOrigin()
+        val value = withContext(origin) { block() }
+        return value to origin.savedAt
+    }
+
+    @Test
+    fun anAnswerIsSavedAndReturnedWhenTheServerCannotBeReached() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        assertEquals("fresh" to null, origin { cache.text("k") { "fresh" } })
+
+        clock = 5_000L
+        // The saved copy, marked with when it was saved, not when it was read.
+        assertEquals("fresh" to 1_000L, origin { cache.text("k", call = offline) })
+
+        // The server again: online, and the newer answer replaces the saved one.
+        assertEquals("newer" to null, origin { cache.text("k") { "newer" } })
+        assertEquals("newer" to 5_000L, origin { cache.text("k", call = offline) })
+    }
+
+    @Test
+    fun nothingSavedMeansTheFailureStands() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val failure = assertFailsWith<ApiException> { cache.text("never-read", call = offline) }
+        assertEquals(ApiFailure.UNAVAILABLE, failure.failure)
+    }
+
+    @Test
+    fun anAnswerArrivingAfterItsTreeWasForgottenIsNotSaved() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("person/t1/p1") { "before" }
+        // A person read for t1 is on its way when the tree's bundle is refused.
+        val release = CompletableDeferred<String>()
+        val pending = async { cache.text("person/t1/p1") { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("graph/t1", treeRecord = true) { throw ApiException(ApiFailure.FORBIDDEN) } }
+        release.complete("private, from before the revocation")
+        assertEquals("private, from before the revocation", pending.await())
+        // Not saved: offline, nothing of t1 is left.
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = offline) }
+        // A request started after the deletion is saved again.
+        cache.text("person/t1/p1") { "after" }
+        assertEquals("after", cache.text("person/t1/p1", call = offline))
+    }
+
+    @Test
+    fun anAnswerArrivingAfterItsTreeLeftTheListIsNotSaved() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        // Never saved before: the request alone ties the tree to it.
+        val release = CompletableDeferred<String>()
+        val pending = async { cache.text("graph/t9", tree = "t9") { release.await() } }
+        runCurrent()
+        cache.keepOnlyTrees(listOf("t1"))
+        release.complete("t9's bundle")
+        pending.await()
+        assertFailsWith<ApiException> { cache.text("graph/t9", tree = "t9", call = offline) }
+    }
+
+    @Test
+    fun aPhotoArrivingAfterItsTreeWasForgottenIsNotKept() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<ByteArray>()
+        val pending = async { cache.photo("t1", "m1") { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("tree/t1", treeRecord = true) { throw ApiException(ApiFailure.NOT_FOUND) } }
+        release.complete(byteArrayOf(7))
+        pending.await()
+        assertFailsWith<ApiException> { cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) } }
+    }
+
+    @Test
+    fun withoutASessionNothingIsSaved() = runTest {
+        val cache = newCache()
+        assertEquals("fresh", cache.text("k") { "fresh" })
+        cache.onSignedIn("user-1")
+        assertFailsWith<ApiException> { cache.text("k", call = offline) }
+    }
+
+    @Test
+    fun otherFailuresNeverFallBack() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("k") { "saved" }
+        for (failure in listOf(ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER, ApiFailure.INVALID)) {
+            assertEquals(failure, assertFailsWith<ApiException> { cache.text("k") { throw ApiException(failure) } }.failure)
+        }
+        // Still saved: those failures don't say the data is gone.
+        assertEquals("saved", cache.text("k", call = offline))
+    }
+
+    @Test
+    fun aMissingRecordForgetsOnlyThatAnswer() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("person/t1/p1") { "p1" }
+        cache.text("person/t1/p2") { "p2" }
+        assertFailsWith<ApiException> { cache.text("person/t1/p1") { throw ApiException(ApiFailure.NOT_FOUND) } }
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = offline) }
+        assertEquals("p2", cache.text("person/t1/p2", call = offline))
+    }
+
+    @Test
+    fun aTreeThatIsNoLongerReadableForgetsEverythingOfIt() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("graph/t1", treeRecord = true) { "bundle" }
+        cache.text("person/t1/p1") { "p1" }
+        cache.text("person/t2/p9", tree = "t2") { "other tree" }
+        cache.photo("t1", "m1") { byteArrayOf(1) }
+
+        val refused = assertFailsWith<ApiException> {
+            cache.text("graph/t1", treeRecord = true) { throw ApiException(ApiFailure.FORBIDDEN) }
+        }
+        assertEquals(ApiFailure.FORBIDDEN, refused.failure)
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = offline) }
+        assertFailsWith<ApiException> { cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) } }
+        assertEquals("other tree", cache.text("person/t2/p9", tree = "t2", call = offline))
+    }
+
+    @Test
+    fun treesNoLongerListedAreForgotten() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("graph/t1") { "one" }
+        cache.text("graph/t2", tree = "t2") { "two" }
+        cache.text("me", tree = null) { "account" }
+        cache.keepOnlyTrees(listOf("t2"))
+        assertFailsWith<ApiException> { cache.text("graph/t1", call = offline) }
+        assertEquals("two", cache.text("graph/t2", tree = "t2", call = offline))
+        assertEquals("account", cache.text("me", tree = null, call = offline))
+    }
+
+    @Test
+    fun signingOutForgetsEverything() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("k") { "saved" }
+        cache.photo("t1", "m1") { byteArrayOf(1) }
+        cache.onSignedOut()
+        cache.onSignedIn("user-1")
+        assertFailsWith<ApiException> { cache.text("k", call = offline) }
+        assertFailsWith<ApiException> { cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) } }
+    }
+
+    @Test
+    fun anotherAccountNeverSeesTheFirstOnesData() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("k") { "user 1's" }
+        cache.onSignedIn("user-2")
+        assertFailsWith<ApiException> { cache.text("k", call = offline) }
+        cache.onSignedIn("user-1")
+        // user-2 signing in deleted it for good.
+        assertFailsWith<ApiException> { cache.text("k", call = offline) }
+    }
+
+    @Test
+    fun anAnswerArrivingAfterSignOutIsNotSaved() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<String>()
+        val pending = async { cache.text("k") { release.await() } }
+        cache.onSignedOut()
+        release.complete("late")
+        assertEquals("late", pending.await())
+        cache.onSignedIn("user-1")
+        assertFailsWith<ApiException> { cache.text("k", call = offline) }
+    }
+
+    @Test
+    fun photosAreKeptWithinTheCapLeastRecentlyUsedFirstOut() = runTest {
+        val cache = newCache(photoCap = 10)
+        cache.onSignedIn("user-1")
+        val unavailable: suspend () -> ByteArray = { throw ApiException(ApiFailure.UNAVAILABLE) }
+        clock = 1; cache.photo("t1", "a") { ByteArray(4) { 1 } }
+        clock = 2; cache.photo("t1", "b") { ByteArray(4) { 2 } }
+        clock = 3; assertContentEquals(ByteArray(4) { 1 }, cache.photo("t1", "a", unavailable)) // a used again
+        clock = 4; cache.photo("t1", "c") { ByteArray(4) { 3 } } // 12 bytes: b, the oldest used, goes
+        assertFailsWith<ApiException> { cache.photo("t1", "b", unavailable) }
+        assertContentEquals(ByteArray(4) { 1 }, cache.photo("t1", "a", unavailable))
+        assertContentEquals(ByteArray(4) { 3 }, cache.photo("t1", "c", unavailable))
+        // Larger than the cap on its own: shown, never kept.
+        assertEquals(11, cache.photo("t1", "big") { ByteArray(11) }.size)
+        assertFailsWith<ApiException> { cache.photo("t1", "big", unavailable) }
+    }
+
+    /** Every call fails unless the test overrides it. */
+    private val unusedApi = Proxy.newProxyInstance(FamilyTreeApi::class.java.classLoader, arrayOf(FamilyTreeApi::class.java)) { _, method, _ ->
+        error("unexpected call: ${method.name}")
+    } as FamilyTreeApi
+
+    @Test
+    fun theCachingApiServesSavedReadsAndForgetsTreesNoLongerListed() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        var reachable = true
+        var trees = listOf(TreeDto("t1", "Ours", "owner", 1), TreeDto("t2", "Theirs", "owner", 1))
+        val bundle = graph(listOf("p1", "p2"))
+        val server = object : FamilyTreeApi by unusedApi {
+            override suspend fun trees(): List<TreeDto> = if (reachable) trees else throw ApiException(ApiFailure.UNAVAILABLE)
+
+            override suspend fun graph(treeId: String) = if (reachable) bundle else throw ApiException(ApiFailure.UNAVAILABLE)
+
+            override suspend fun person(treeId: String, personId: String) =
+                if (reachable) person(personId) else throw ApiException(ApiFailure.UNAVAILABLE)
+        }
+        val api = CachingFamilyTreeApi(server, cache)
+        api.trees()
+        api.graph("t2")
+        api.person("t2", "p1")
+
+        reachable = false
+        assertEquals(listOf("t1", "t2"), api.trees().map { it.id })
+        assertEquals(bundle, api.graph("t2"))
+        assertEquals("p1", api.person("t2", "p1").id)
+        assertFailsWith<ApiException> { api.person("t2", "p2") }
+
+        // t2 is gone from the list: its saved data goes with it.
+        reachable = true
+        trees = listOf(TreeDto("t1", "Ours", "owner", 1))
+        api.trees()
+        reachable = false
+        assertFailsWith<ApiException> { api.graph("t2") }
+        assertFailsWith<ApiException> { api.person("t2", "p1") }
+    }
+}

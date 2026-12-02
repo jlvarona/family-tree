@@ -7,9 +7,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import com.moxietech.family_tree.auth.NativeAppConfig
 import com.moxietech.family_tree.auth.SecretSessionStore
 import com.moxietech.family_tree.auth.SessionManager
+import com.moxietech.family_tree.cache.CachingFamilyTreeApi
+import com.moxietech.family_tree.cache.OfflineCache
+import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.HttpFamilyTreeApi
 import com.moxietech.family_tree.client.HttpMediaTransfer
 import com.moxietech.family_tree.state.FamilyTreeController
@@ -23,6 +27,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -46,15 +51,23 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
     private val session: SessionManager? =
         if (settings.isUsable) SessionManager(settings.config, bridge, http, scope, store = SecretSessionStore(secure)) else null
 
+    /** FT-022: what was read while online stays readable offline (app-private; backup is off). */
+    private val offline = OfflineCache(
+        driver = AndroidSqliteDriver(OfflineDatabase.Schema, appContext, OfflineCache.DATABASE_NAME),
+        io = Dispatchers.IO,
+        scope = scope,
+    )
+
     /** Null when the build's settings aren't usable; the app then shows the configuration error. */
     val controller: FamilyTreeController? = session?.let {
         FamilyTreeController(
             session = it,
-            api = HttpFamilyTreeApi(http, settings.apiBaseUrl, it),
+            api = CachingFamilyTreeApi(HttpFamilyTreeApi(http, settings.apiBaseUrl, it), offline),
             bridge = bridge,
             scope = scope,
             // FT-008: image bytes go straight to the object store, never with the session token.
             transfer = HttpMediaTransfer(HttpClient(OkHttp)),
+            offline = offline,
         )
     }
 

@@ -651,6 +651,16 @@ Manual check:
 Invitation links still open in the browser and are accepted on the web; the tree then
 appears in the app's tree list (decisions table, "Android client (FT-020)").
 
+**Offline (FT-022, Android and iOS).** Everything you've viewed while online stays readable
+without a connection: the tree list, opened trees and their views, person pages (timeline,
+sources, citations) and profile photos (up to 50 MB). The app always asks the server first.
+When the server can't be reached, it shows the saved copy with a banner, "Offline: showing
+what was saved on …", and *Try again*. Edits need the connection. The saved data belongs to
+the signed-in account: it is deleted on sign-out, when the session ends or another account
+signs in, and for a tree you can no longer open. To try it on the emulator, open a tree, then
+`adb reverse --remove tcp:8080` (the server is now unreachable) and restart the app. Restore
+the forward and press *Try again*.
+
 ## Running the iOS app
 
 The iOS app (FT-021) is the same client again, with the Android app's phone layouts. It

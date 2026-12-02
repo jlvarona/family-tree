@@ -17,6 +17,7 @@
     <!-- Loading and errors -->
     <string name="loading">Loading…</string>
     <string name="retry">Try again</string>
+    <string name="offline_banner">Offline: showing what was saved on %1$s (UTC)</string>
     <string name="error_unavailable">The server can’t be reached. Check your connection and try again.</string>
     <string name="error_server">Something went wrong on the server. Try again in a moment.</string>
     <string name="error_not_found">This page doesn’t exist or you don’t have access to it.</string>

@@ -6,9 +6,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
+import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import com.moxietech.family_tree.auth.NativeAppConfig
 import com.moxietech.family_tree.auth.SecretSessionStore
 import com.moxietech.family_tree.auth.SessionManager
+import com.moxietech.family_tree.cache.CachingFamilyTreeApi
+import com.moxietech.family_tree.cache.OfflineCache
+import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.HttpFamilyTreeApi
 import com.moxietech.family_tree.client.HttpMediaTransfer
 import com.moxietech.family_tree.state.FamilyTreeController
@@ -20,10 +24,15 @@ import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.config_error
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.darwin.Darwin
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import platform.Foundation.NSBundle
+import platform.Foundation.NSCachesDirectory
+import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSUserDefaults
+import platform.Foundation.NSUserDomainMask
 import platform.UIKit.UIViewController
 
 /**
@@ -46,15 +55,29 @@ class FamilyTreeIos internal constructor(val settings: NativeAppConfig) {
     private val session: SessionManager? =
         if (settings.isUsable) SessionManager(settings.config, bridge, http, scope, store = SecretSessionStore(keychain)) else null
 
+    /**
+     * FT-022: what was read while online stays readable offline. The database is in the app's
+     * Caches directory, which isn't backed up (the system may also empty it when space runs out).
+     */
+    private val offline = OfflineCache(
+        driver = NativeSqliteDriver(OfflineDatabase.Schema, OfflineCache.DATABASE_NAME, onConfiguration = { configuration ->
+            val caches = NSSearchPathForDirectoriesInDomains(NSCachesDirectory, NSUserDomainMask, true).firstOrNull() as? String
+            configuration.copy(extendedConfig = configuration.extendedConfig.copy(basePath = caches))
+        }),
+        io = Dispatchers.IO,
+        scope = scope,
+    )
+
     /** Null when the build's settings aren't usable; the app then shows the configuration error. */
     val controller: FamilyTreeController? = session?.let {
         FamilyTreeController(
             session = it,
-            api = HttpFamilyTreeApi(http, settings.apiBaseUrl, it),
+            api = CachingFamilyTreeApi(HttpFamilyTreeApi(http, settings.apiBaseUrl, it), offline),
             bridge = bridge,
             scope = scope,
             // FT-008: image bytes go straight to the object store, never with the session token.
             transfer = HttpMediaTransfer(HttpClient(Darwin)),
+            offline = offline,
         )
     }
 

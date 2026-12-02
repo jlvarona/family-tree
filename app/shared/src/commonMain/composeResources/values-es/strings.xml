@@ -17,6 +17,7 @@
     <!-- Carga y errores -->
     <string name="loading">Cargando…</string>
     <string name="retry">Reintentar</string>
+    <string name="offline_banner">Sin conexión: se muestra lo guardado el %1$s (UTC)</string>
     <string name="error_unavailable">No se puede conectar con el servidor. Comprueba tu conexión e inténtalo de nuevo.</string>
     <string name="error_server">Algo ha fallado en el servidor. Inténtalo de nuevo en un momento.</string>
     <string name="error_not_found">Esta página no existe o no tienes acceso a ella.</string>

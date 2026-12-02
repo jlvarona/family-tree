@@ -1,0 +1,70 @@
+-- FT-022: the mobile offline cache. Server responses exactly as the server sent them to this
+-- account (so its redaction is kept), and profile photos within a byte cap. Derived data only:
+-- everything here can be deleted at any time and is reloaded when online.
+
+CREATE TABLE cached_response (
+    account TEXT NOT NULL,
+    cache_key TEXT NOT NULL,
+    tree_id TEXT,
+    body TEXT NOT NULL,
+    saved_at INTEGER NOT NULL,
+    PRIMARY KEY (account, cache_key)
+);
+
+CREATE INDEX cached_response_tree ON cached_response(account, tree_id);
+
+CREATE TABLE cached_photo (
+    account TEXT NOT NULL,
+    tree_id TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    bytes BLOB NOT NULL,
+    size INTEGER NOT NULL,
+    used_at INTEGER NOT NULL,
+    PRIMARY KEY (account, tree_id, media_id)
+);
+
+response:
+SELECT body, saved_at FROM cached_response WHERE account = ? AND cache_key = ?;
+
+saveResponse:
+INSERT OR REPLACE INTO cached_response(account, cache_key, tree_id, body, saved_at) VALUES (?, ?, ?, ?, ?);
+
+deleteResponse:
+DELETE FROM cached_response WHERE account = ? AND cache_key = ?;
+
+deleteTreeResponses:
+DELETE FROM cached_response WHERE account = ? AND tree_id = ?;
+
+deleteResponsesOutside:
+DELETE FROM cached_response WHERE account = ? AND tree_id IS NOT NULL AND tree_id NOT IN ?;
+
+photo:
+SELECT bytes FROM cached_photo WHERE account = ? AND tree_id = ? AND media_id = ?;
+
+touchPhoto:
+UPDATE cached_photo SET used_at = ? WHERE account = ? AND tree_id = ? AND media_id = ?;
+
+savePhoto:
+INSERT OR REPLACE INTO cached_photo(account, tree_id, media_id, bytes, size, used_at) VALUES (?, ?, ?, ?, ?, ?);
+
+photosByAge:
+SELECT account, tree_id, media_id, size FROM cached_photo ORDER BY used_at ASC;
+
+deletePhoto:
+DELETE FROM cached_photo WHERE account = ? AND tree_id = ? AND media_id = ?;
+
+deleteTreePhotos:
+DELETE FROM cached_photo WHERE account = ? AND tree_id = ?;
+
+deletePhotosOutside:
+DELETE FROM cached_photo WHERE account = ? AND tree_id NOT IN ?;
+
+deleteOtherAccounts {
+    DELETE FROM cached_response WHERE account != :account;
+    DELETE FROM cached_photo WHERE account != :account;
+}
+
+deleteAll {
+    DELETE FROM cached_response;
+    DELETE FROM cached_photo;
+}
