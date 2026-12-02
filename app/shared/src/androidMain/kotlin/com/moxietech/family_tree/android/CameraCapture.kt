@@ -19,8 +19,9 @@ import java.util.UUID
  *
  * Each shot owns its own file from [newTarget] until [read] or [discard] deletes it, so a
  * second shot started while the first is still being encoded never touches the first's file,
- * nor the first's clean-up the second's. Photos are never kept: [newTarget] also removes files
- * no shot owns any more (left by a process stopped while the camera was open).
+ * nor the first's clean-up the second's. Photos are never kept: [discardUnowned] (also run by
+ * [newTarget]) removes files no shot owns any more (left by a process stopped while the camera
+ * was open).
  */
 internal class CameraCapture(
     private val dir: File,
@@ -33,7 +34,7 @@ internal class CameraCapture(
 
     /** A new file for one shot, owned until [read] or [discard]; files no shot owns are removed first. */
     fun newTarget(): File = synchronized(lock) {
-        dir.listFiles()?.filter { it.name !in owned }?.forEach { it.delete() }
+        discardUnowned()
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("The camera directory can't be created")
         val file = File(dir, "$PREFIX${UUID.randomUUID()}.jpg")
         owned += file.name
@@ -52,6 +53,16 @@ internal class CameraCapture(
         synchronized(lock) {
             file.delete()
             owned -= file.name
+        }
+    }
+
+    /**
+     * Deletes every file no shot owns (a shot of a stopped or recreated process), never one a
+     * shot in progress still owns.
+     */
+    fun discardUnowned() {
+        synchronized(lock) {
+            dir.listFiles()?.filter { it.name !in owned }?.forEach { it.delete() }
         }
     }
 

@@ -50,8 +50,9 @@ class AndroidBridge internal constructor(
     private var launchPicker: (() -> Unit)? = null
     private var launchCamera: ((Uri) -> Unit)? = null
     private var pendingPick: PickRequest? = null
-    private var pendingPhoto: PhotoRequest? = null
-    private val capture = CameraCapture(File(context.cacheDir, CameraCapture.DIRECTORY))
+    private val camera = CameraShots(CameraCapture(File(context.cacheDir, CameraCapture.DIRECTORY))) { file ->
+        FileProvider.getUriForFile(context, cameraAuthority(context), file)
+    }
 
     override val origin: String = redirectUri
 
@@ -155,36 +156,21 @@ class AndroidBridge internal constructor(
 
     override fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) {
         val launch = launchCamera ?: return
-        var target: File? = null
-        try {
-            val file = capture.newTarget().also { target = it }
-            pendingPhoto = PhotoRequest(file, maxBytes, onTaken)
-            launch(FileProvider.getUriForFile(context, cameraAuthority(context), file))
-        } catch (e: Exception) {
-            // No camera app after all, or the file can't be prepared: nothing opens.
-            pendingPhoto = null
-            target?.let(capture::discard)
-        }
+        camera.take(launch, maxBytes, onTaken)
     }
 
     /**
-     * The camera app's answer ([saved] is false when the user cancelled). The request's own file
-     * is read and downscaled on IO, then deleted; no other shot's file is touched. A result for a
-     * request this process didn't make (it was stopped while the camera was open) is dropped, and
-     * its file is removed by the next shot as no shot owns it.
+     * The camera app's answer ([saved] is false when the user cancelled), handled by
+     * [CameraShots] on IO: the waiting shot's file is read, downscaled and deleted; a result no
+     * shot is waiting for (the process was recreated while the camera was open) is only deleted.
      */
     suspend fun deliverPhoto(saved: Boolean) {
-        val request = pendingPhoto ?: return
-        pendingPhoto = null
-        if (!saved) {
-            withContext(Dispatchers.IO) { capture.discard(request.file) }
-            return
-        }
-        val photo = withContext(Dispatchers.IO) { capture.read(request.file, request.maxBytes) }
-        request.onTaken(photo)
+        val delivered = withContext(Dispatchers.IO) { camera.deliver(saved) } ?: return
+        delivered.hand()
     }
 
-    private class PhotoRequest(val file: File, val maxBytes: Long, val onTaken: (PickedFile) -> Unit)
+    /** Removes camera files a stopped process left behind; nothing owns one at start. */
+    suspend fun discardCameraLeftovers() = withContext(Dispatchers.IO) { camera.discardLeftovers() }
 
     private class PickRequest(val accept: List<String>, val maxBytes: Long, val onPicked: (PickedFile) -> Unit)
 

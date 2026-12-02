@@ -78,6 +78,16 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
         // Already running (a recreated activity): its old intent must never be replayed.
         if (started) return
         started = true
+        // FT-023: a camera photo whose result never came back (the app was stopped meanwhile).
+        scope.launch {
+            try {
+                bridge.discardCameraLeftovers()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Best effort: the next shot removes leftovers again.
+            }
+        }
         val controller = controller ?: return
         if (deliver(intentData)) redirectDelivered = true
         controller.start()
