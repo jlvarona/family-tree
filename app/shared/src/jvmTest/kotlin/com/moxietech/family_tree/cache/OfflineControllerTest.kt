@@ -3,8 +3,12 @@ package com.moxietech.family_tree.cache
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.moxietech.family_tree.FakeBridge
 import com.moxietech.family_tree.FakeTransfer
+import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.CitationDto
+import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.MediaDownloadDto
+import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
@@ -14,6 +18,7 @@ import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.client.FamilyTreeApi
+import com.moxietech.family_tree.domain.CitationTarget
 import com.moxietech.family_tree.graph
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.state.FamilyTreeController
@@ -71,15 +76,27 @@ class OfflineControllerTest {
 
         override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
 
-        override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1)) }
+        override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
 
-        override suspend fun tree(treeId: String) = online { TreeDto("t1", "Ours", "a1", 1) }
+        /** Citations only: false makes just that endpoint unreachable. */
+        var citationsReachable = true
+
+        override suspend fun tree(treeId: String) = online { TreeDto(treeId, "Ours", "a1", 1) }
 
         override suspend fun graph(treeId: String) = graphGate?.await() ?: online { bundle }
 
         override suspend fun capabilities(treeId: String) = capabilitiesGate?.await() ?: online {
-            TreeCapabilitiesDto("t1", isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false)
+            TreeCapabilitiesDto(treeId, isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false)
         }
+
+        override suspend fun person(treeId: String, personId: String) = online { com.moxietech.family_tree.person(personId) }
+
+        override suspend fun events(treeId: String, personId: String) = online { emptyList<EventDto>() }
+
+        override suspend fun sources(treeId: String) = online { emptyList<SourceDto>() }
+
+        override suspend fun citations(treeId: String, target: CitationTarget) =
+            if (citationsReachable) online { emptyList<CitationDto>() } else throw unavailable
 
         override suspend fun mediaDownload(treeId: String, mediaId: String) =
             online { MediaDownloadDto(mediaId, "https://store.example/$mediaId", "image/jpeg", "2026-12-02T00:05:00Z") }
@@ -105,13 +122,13 @@ class OfflineControllerTest {
         val controller = setup().controller(server, session)
 
         controller.start()
-        assertEquals(listOf("t1"), controller.state.value.trees.valueOrNull?.map { it.id })
+        assertEquals(listOf("t1", TREE_ID), controller.state.value.trees.valueOrNull?.map { it.id })
         assertNull(controller.state.value.offlineSince)
 
         // Offline: the same screen from the saved copy, saying when it was saved.
         server.reachable = false
         controller.refresh()
-        assertEquals(listOf("t1"), controller.state.value.trees.valueOrNull?.map { it.id })
+        assertEquals(listOf("t1", TREE_ID), controller.state.value.trees.valueOrNull?.map { it.id })
         assertEquals(42_000L, controller.state.value.offlineSince)
 
         // Back online: "Try again" reads everything from the server and the banner goes.
@@ -211,5 +228,29 @@ class OfflineControllerTest {
         val photos = restarted.state.value.photos
         assertContentEquals(byteArrayOf(4, 2), photos[PhotoKey("t1", "profile")]?.valueOrNull)
         assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), photos[PhotoKey("t1", "scan")])
+    }
+
+    @Test
+    fun citationsShownFromTheSavedCopyKeepTheBannerWhileTheRestIsFresh() = runTest {
+        val server = Server()
+        val controller = setup().controller(server)
+        controller.start()
+        controller.navigate(Route.Person(TREE_ID, "p1"))
+        val online = controller.state.value.personScreen!!
+        assertEquals(true, online.citations.isNotEmpty() && online.citations.values.all { it is Loadable.Ready })
+        assertNull(controller.state.value.offlineSince)
+
+        // Only the citations can't be fetched: they come from the saved copy, the rest is fresh.
+        server.citationsReachable = false
+        controller.refresh()
+        val page = controller.state.value.personScreen!!
+        assertEquals(true, page.citations.isNotEmpty() && page.citations.values.all { it is Loadable.Ready })
+        assertNull((page.person as Loadable.Ready).savedAt)
+        assertEquals(42_000L, controller.state.value.offlineSince)
+
+        // Fetched again online: the banner goes.
+        server.citationsReachable = true
+        controller.refresh()
+        assertNull(controller.state.value.offlineSince)
     }
 }

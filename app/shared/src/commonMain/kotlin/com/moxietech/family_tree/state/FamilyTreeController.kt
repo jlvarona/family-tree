@@ -692,11 +692,11 @@ class FamilyTreeController(
         updatePersonScreen(instance) { current -> current.copy(citations = current.citations + wanted.associateWith { Loadable.Loading }) }
         wanted.forEach { target ->
             inCitationWork(instance) { owner ->
-                val result: Loadable<List<CitationDto>> = try {
-                    Loadable.Ready(api.citations(page.treeId, target))
-                } catch (e: ApiException) {
+                // Through load, so a list from the offline cache keeps its saved time (FT-022).
+                val result: Loadable<List<CitationDto>> = when (val loaded = load { api.citations(page.treeId, target) }) {
                     // A fact that is gone, or an event the server now hides, has nothing to show.
-                    if (e.failure == ApiFailure.NOT_FOUND) Loadable.Ready(emptyList()) else Loadable.Failed(e.failure)
+                    Loadable.Failed(ApiFailure.NOT_FOUND) -> Loadable.Ready(emptyList())
+                    else -> loaded
                 }
                 if (isCurrent(owner)) updatePersonScreen(instance) { it.copy(citations = it.citations + (target to result)) }
             }
