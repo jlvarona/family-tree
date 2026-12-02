@@ -18,6 +18,7 @@ import com.moxietech.family_tree.auth.AuthState
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.UrlParts
+import com.moxietech.family_tree.cache.CacheOrigin
 import com.moxietech.family_tree.cache.OfflineCache
 import com.moxietech.family_tree.navigation.InvitationLink
 import com.moxietech.family_tree.client.ApiException
@@ -48,6 +49,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 
 /**
  * Drives the web workflow: session, routing, loading and the owner's create
@@ -88,7 +90,6 @@ class FamilyTreeController(
         // address bar (and so the history entry and any sign-in return route) at once.
         takeInvitationFromUrl()
         bridge.onHashChange(::onLocationChanged)
-        offline?.let { cache -> scope.launch { cache.offlineSince.collect { at -> _state.update { it.copy(offlineSince = at) } } } }
         scope.launch { session.state.collect { onAuth(it) } }
         scope.launch { session.start() }
     }
@@ -153,9 +154,11 @@ class FamilyTreeController(
             screen.merge?.takeIf { it.records is Loadable.Failed }?.let { loadMergeRecords(screen.instance, it.id) }
         }
         // FT-008: images that failed to load are fetched again (a fresh short-lived link each time).
+        // FT-022: an open citation scan is fetched again online-only, like the first time.
+        val scans = current.personScreen?.let { page -> page.openScans.map { PhotoKey(page.treeId, it) } }.orEmpty().toSet()
         current.photos.filterValues { it is Loadable.Failed }.keys.forEach { key ->
             _state.update { it.copy(photos = it.photos - key) }
-            loadPhoto(key.treeId, key.mediaId)
+            loadPhoto(key.treeId, key.mediaId, keepOffline = key !in scans)
         }
         // Only the profile on screen is retried; one left behind (e.g. after "Back to tree") isn't.
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { page ->
@@ -584,7 +587,7 @@ class FamilyTreeController(
             }
             // FT-008: the owner compares the photos themselves before choosing one.
             records.valueOrNull?.let { pair ->
-                listOfNotNull(pair.first.profileMediaId, pair.second.profileMediaId).forEach { loadPhoto(screen.treeId, it) }
+                listOfNotNull(pair.first.profileMediaId, pair.second.profileMediaId).forEach { loadPhoto(screen.treeId, it, keepOffline = true) }
             }
         }
     }
@@ -643,7 +646,8 @@ class FamilyTreeController(
         val view = PersonSources.view(person, viewer, page.events, page.graph, page.sources, page.citations)
         if ((view as? SourcesView.Listed)?.entries?.none { it.mediaId == mediaId } != false) return
         updatePersonScreen(page.instance) { it.copy(openScans = (it.openScans + mediaId).takeLast(MAX_OPEN_SCANS)) }
-        loadPhoto(page.treeId, mediaId)
+        // FT-022: scans stay online-only; only profile photos are kept for offline use.
+        loadPhoto(page.treeId, mediaId, keepOffline = false)
     }
 
     /** Closes a scan. One that failed to load is forgotten, so a later retry doesn't fetch it. */
@@ -762,8 +766,12 @@ class FamilyTreeController(
         }
     }
 
-    /** Fetches an image this session may read into [AppState.photos], once per tree and media ID. */
-    fun loadPhoto(treeId: String, mediaId: String) {
+    /**
+     * Fetches an image this session may read into [AppState.photos], once per tree and media ID.
+     * [keepOffline] (FT-022): true for profile photos, which the mobile offline cache keeps and
+     * serves while offline; false for citation scans, which stay online-only.
+     */
+    fun loadPhoto(treeId: String, mediaId: String, keepOffline: Boolean) {
         val key = PhotoKey(treeId, mediaId)
         val existing = _state.value.photos[key]
         if (existing is Loadable.Ready) {
@@ -779,8 +787,9 @@ class FamilyTreeController(
                     if (!Route.sameId(link.mediaId, mediaId)) throw ApiException(ApiFailure.NOT_FOUND)
                     transfer.download(link.url)
                 }
-                // FT-022: kept for offline use, and the kept copy while offline.
-                offline?.photo(treeId, mediaId, fetch) ?: fetch()
+                // FT-022: a profile photo is kept for offline use, and the kept copy shown offline.
+                val cache = offline?.takeIf { keepOffline }
+                cache?.photo(treeId, mediaId, fetch) ?: fetch()
             }
             if (isCurrent(owner)) putPhoto(key, result)
         }
@@ -838,7 +847,7 @@ class FamilyTreeController(
                 val updated = api.setProfilePhoto(page.treeId, current.id, mediaId, current.version)
                 if (!isCurrent(owner)) return@inSession
                 updatePersonScreen(instance) { it.copy(person = Loadable.Ready(updated), photo = null) }
-                updated.profileMediaId?.let { loadPhoto(page.treeId, it) }
+                updated.profileMediaId?.let { loadPhoto(page.treeId, it, keepOffline = true) }
             } catch (e: ApiException) {
                 if (!isCurrent(owner)) return@inSession
                 val error = photoErrorFor(e.failure, step)
@@ -866,7 +875,7 @@ class FamilyTreeController(
         }
         if (person is Loadable.Ready) {
             updatePersonScreen(instance) { it.copy(person = person) }
-            person.value.profileMediaId?.let { loadPhoto(page.treeId, it) }
+            person.value.profileMediaId?.let { loadPhoto(page.treeId, it, keepOffline = true) }
         }
     }
 
@@ -1386,7 +1395,7 @@ class FamilyTreeController(
             loadPersonTimeline(instance)
             loadPageCitations(instance)
             // FT-008: the server sends a photo ID only for a person this caller may see.
-            (person as? Loadable.Ready)?.value?.profileMediaId?.let { loadPhoto(target.treeId, it) }
+            (person as? Loadable.Ready)?.value?.profileMediaId?.let { loadPhoto(target.treeId, it, keepOffline = true) }
         }
     }
 
@@ -1498,12 +1507,16 @@ class FamilyTreeController(
         return Viewer(tree, account)
     }
 
-    private suspend fun <T> load(block: suspend () -> T): Loadable<T> =
-        try {
-            Loadable.Ready(block())
+    /** [block]'s result; FT-022: marked with when it was saved if the offline cache answered it. */
+    private suspend fun <T> load(block: suspend () -> T): Loadable<T> {
+        val origin = CacheOrigin()
+        return try {
+            val value = withContext(origin) { block() }
+            Loadable.Ready(value, savedAt = origin.savedAt)
         } catch (e: ApiException) {
             Loadable.Failed(e.failure)
         }
+    }
 
     companion object {
         /** Images kept for display at once (FT-008); the least recently used is dropped first. */

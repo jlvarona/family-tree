@@ -36,8 +36,12 @@ Status: **Done** (story complete) on `claude/FT-022-offline-cache`.
   - iOS: `NativeSqliteDriver` in the Caches directory (not backed up). Not compiled, like the rest of iOS (FT-021).
   - Web and desktop: no cache.
 - **Build.** SQLDelight 2.4.1: the plugin, runtime and drivers in the version catalog. The schema is in `src/commonMain/sqldelight`, generating `OfflineDatabase` in `com.moxietech.family_tree.cache.db`.
+- **Review fixes (PR #35).**
+  - *A late answer could restore a forgotten tree.* Each tree has a generation in `OfflineCache`. It is noted before a request and advanced by every deletion of the tree's data: a `403`/`404`, a tree missing from the list, or sign-out. A save or photo save only goes through if its generation is still current, checked under the cache's lock.
+  - *The banner went on any successful read.* `OfflineCache.offlineSince` is gone. The controller's `load` helper puts a `CacheOrigin` in the load's coroutine context, and the cache reports a saved-copy answer to it, so each value becomes `Loadable.Ready(savedAt = …)`. `AppState.offlineSince` is now the oldest `savedAt` among what the current route shows. The banner therefore stays while any shown data is the saved copy, whatever order the answers arrive in, and follows the screen.
+  - *Citation scans were kept.* `loadPhoto` takes `keepOffline`: true for profile photos, false for scans (`showScan`, and a retry of an open scan), which stay online-only.
 - **Verification.**
-  - `:app:shared:jvmTest` (245): `OfflineCacheTest` (12, against in-memory SQLite) and `OfflineControllerTest`. They cover:
+  - `:app:shared:jvmTest` (251 after the review fixes): `OfflineCacheTest` (15, against in-memory SQLite) and `OfflineControllerTest` (4). Since the review they also cover answers and photos arriving after a tree was forgotten or left the list, the banner with mixed saved and fresh answers in both orders and across screens, and scans not kept while profile photos are. Altogether they cover:
     - fallback and the banner time;
     - no session;
     - failures that don't fall back;

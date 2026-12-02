@@ -1872,14 +1872,14 @@ class FamilyTreeControllerTest {
         fun cached() = controller.state.value.photos.keys.map { it.mediaId }
 
         assertEquals(listOf("m0"), cached())
-        controller.loadPhoto(TREE_ID, "m1")
+        controller.loadPhoto(TREE_ID, "m1", keepOffline = true)
         runCurrent()
-        controller.loadPhoto(TREE_ID, "m2")
+        controller.loadPhoto(TREE_ID, "m2", keepOffline = true)
         runCurrent()
         assertEquals(listOf("m0", "m2"), cached(), "the oldest unused image went; the page's photo stayed")
 
-        controller.loadPhoto(TREE_ID, "m3")
-        controller.loadPhoto(TREE_ID, "m0") // used again before m3 arrives
+        controller.loadPhoto(TREE_ID, "m3", keepOffline = true)
+        controller.loadPhoto(TREE_ID, "m0", keepOffline = true) // used again before m3 arrives
         runCurrent()
         assertEquals(listOf("m0", "m3"), cached(), "m2 was the least recently used")
         val total = controller.state.value.photos.values.sumOf { (it as? Loadable.Ready)?.value?.size ?: 0 }

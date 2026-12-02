@@ -2,15 +2,13 @@ package com.moxietech.family_tree.cache
 
 import app.cash.sqldelight.db.SqlDriver
 import com.moxietech.family_tree.cache.db.OfflineDatabase
+import com.moxietech.family_tree.cache.db.OfflineQueries
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -24,17 +22,21 @@ import kotlin.time.Clock
  * FT-022: the mobile offline cache (decisions table, "Offline cache (FT-022)"). Network first:
  * every read the app makes goes to the server, and a successful answer is saved exactly as the
  * server sent it; when the server can't be reached ([ApiFailure.UNAVAILABLE]) the last saved
- * answer is returned instead and [offlineSince] says from when. Read-only: writes never queue.
+ * answer is returned instead, and the read's [CacheOrigin] (if any) learns from when.
+ * Read-only: writes never queue.
  *
  * - **One account.** Rows belong to the signed-in account (the ID token's subject). Signing in
  *   deletes every other account's rows; signing out, or the session ending, deletes all.
  * - **Lost access.** A `403` or `404` never falls back: it deletes that answer, and for the tree
- *   itself (its record, bundle or capabilities) every answer and photo of the tree.
+ *   itself (its record, bundle or capabilities) every answer and photo of the tree; so does a
+ *   tree list without the tree ([keepOnlyTrees]).
  * - **Photos.** Profile photo bytes up to [photoCapBytes], least recently used out first.
  *
- * Database work runs on [io], one operation at a time; a write checks that its account is still
- * the signed-in one, so nothing from an ended session is saved after it was cleared. Failures of
- * the cache itself never fail a request: it then just answers as if nothing were saved.
+ * Database work runs on [io], one operation at a time. A save checks, under the same lock, that
+ * its account is still the signed-in one and that its tree wasn't forgotten while the request was
+ * on its way (each tree has a generation, noted before the request and advanced by every deletion
+ * of the tree's data), so a late answer never brings back data that was deleted. Failures of the
+ * cache itself never fail a request: it then just answers as if nothing were saved.
  */
 class OfflineCache(
     driver: SqlDriver,
@@ -50,27 +52,23 @@ class OfflineCache(
     @Volatile
     private var account: String? = null
 
-    private val _offlineSince = MutableStateFlow<Long?>(null)
-
-    /**
-     * Null while answers come from the server; otherwise when the oldest saved answer shown
-     * since the server was last reached was saved (epoch milliseconds).
-     */
-    val offlineSince: StateFlow<Long?> = _offlineSince.asStateFlow()
+    /** Per tree, advanced whenever its saved data is deleted. Only read or changed under [lock]. */
+    private val generations = mutableMapOf<String, Long>()
 
     /** A session for [subject] started (or was restored): other accounts' data goes. */
     fun onSignedIn(subject: String) {
         if (account == subject) return
         account = subject
-        _offlineSince.value = null
         background { deleteOtherAccounts(subject) }
     }
 
     /** No session (signed out, ended, or never signed in): everything goes. */
     fun onSignedOut() {
         account = null
-        _offlineSince.value = null
-        background { deleteAll() }
+        background {
+            forgetTrees(generations.keys)
+            deleteAll()
+        }
     }
 
     /**
@@ -86,21 +84,21 @@ class OfflineCache(
         call: suspend () -> T,
     ): T {
         val owner = account ?: return call()
+        val generation = treeId?.let { generationOf(it) }
         val value = try {
             call()
         } catch (e: ApiException) {
             when (e.failure) {
                 ApiFailure.UNAVAILABLE -> return saved(owner, key, serializer) ?: throw e
                 ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND -> {
-                    forget(owner, key, treeId.takeIf { treeRecord })
+                    forget(owner, key, treeId, wholeTree = treeRecord)
                     throw e
                 }
                 else -> throw e
             }
         }
-        _offlineSince.value = null
         val body = json.encodeToString(serializer, value)
-        write(owner) { saveResponse(owner, key, treeId, body, now()) }
+        write(owner, treeId, generation) { saveResponse(owner, key, treeId, body, now()) }
         return value
     }
 
@@ -108,6 +106,8 @@ class OfflineCache(
     suspend fun keepOnlyTrees(treeIds: Collection<String>) {
         val owner = account ?: return
         write(owner) {
+            // Also trees with a request on its way, so its answer isn't saved afterwards.
+            forgetTrees(generations.keys - treeIds.toSet())
             transaction {
                 deleteResponsesOutside(owner, treeIds)
                 deletePhotosOutside(owner, treeIds)
@@ -118,6 +118,7 @@ class OfflineCache(
     /** A profile photo's bytes from [fetch], kept for offline use; or the kept copy when offline. */
     suspend fun photo(treeId: String, mediaId: String, fetch: suspend () -> ByteArray): ByteArray {
         val owner = account ?: return fetch()
+        val generation = generationOf(treeId)
         val bytes = try {
             fetch()
         } catch (e: ApiException) {
@@ -131,7 +132,7 @@ class OfflineCache(
             }
         }
         if (bytes.size <= photoCapBytes) {
-            write(owner) {
+            write(owner, treeId, generation) {
                 transaction {
                     savePhoto(owner, treeId, mediaId, bytes, bytes.size.toLong(), now())
                     evictPhotos()
@@ -141,10 +142,16 @@ class OfflineCache(
         return bytes
     }
 
+    private suspend fun generationOf(treeId: String): Long? = guarded { generations.getOrPut(treeId) { 0L } }
+
+    private fun forgetTrees(treeIds: Collection<String>) {
+        treeIds.toList().forEach { generations[it] = (generations[it] ?: 0L) + 1 }
+    }
+
     private suspend fun <T> saved(owner: String, key: String, serializer: KSerializer<T>): T? {
         val row = query(owner) { response(owner, key).executeAsOneOrNull() } ?: return null
         val value = runCatching { json.decodeFromString(serializer, row.body) }.getOrNull() ?: return null
-        _offlineSince.update { shown -> if (shown == null) row.saved_at else minOf(shown, row.saved_at) }
+        currentCoroutineContext()[CacheOrigin]?.servedFrom(row.saved_at)
         return value
     }
 
@@ -152,10 +159,12 @@ class OfflineCache(
         photo(owner, treeId, mediaId).executeAsOneOrNull()?.also { touchPhoto(now(), owner, treeId, mediaId) }
     }
 
-    private suspend fun forget(owner: String, key: String, tree: String?) = write(owner) {
+    /** Deletes the answer under [key]; with [wholeTree], everything of [tree]. Answers on their way for [tree] aren't saved. */
+    private suspend fun forget(owner: String, key: String, tree: String?, wholeTree: Boolean) = write(owner) {
+        if (tree != null) forgetTrees(listOf(tree))
         transaction {
             deleteResponse(owner, key)
-            if (tree != null) {
+            if (tree != null && wholeTree) {
                 deleteTreeResponses(owner, tree)
                 deleteTreePhotos(owner, tree)
             }
@@ -173,14 +182,21 @@ class OfflineCache(
         }
     }
 
-    private suspend fun <T> query(owner: String, block: com.moxietech.family_tree.cache.db.OfflineQueries.() -> T): T? =
+    private suspend fun <T> query(owner: String, block: OfflineQueries.() -> T): T? =
         guarded { if (account == owner) queries.block() else null }
 
-    private suspend fun write(owner: String, block: com.moxietech.family_tree.cache.db.OfflineQueries.() -> Unit) {
-        guarded { if (account == owner) queries.block() }
+    /**
+     * Runs [block] if [owner] is still signed in and, for a [tree], its data wasn't forgotten
+     * since [generation] was noted (null when it couldn't be: then nothing is saved).
+     */
+    private suspend fun write(owner: String, tree: String? = null, generation: Long? = null, block: OfflineQueries.() -> Unit) {
+        guarded {
+            val current = tree == null || (generation != null && generations[tree] == generation)
+            if (account == owner && current) queries.block()
+        }
     }
 
-    private fun background(block: com.moxietech.family_tree.cache.db.OfflineQueries.() -> Unit) {
+    private fun background(block: OfflineQueries.() -> Unit) {
         scope.launch { guarded { queries.block() } }
     }
 

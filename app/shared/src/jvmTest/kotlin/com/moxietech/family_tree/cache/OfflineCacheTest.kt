@@ -9,11 +9,14 @@ import com.moxietech.family_tree.client.FamilyTreeApi
 import com.moxietech.family_tree.graph
 import com.moxietech.family_tree.person
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.serializer
 import java.lang.reflect.Proxy
 import kotlin.test.Test
@@ -23,6 +26,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 /** FT-022: the offline cache against a real (in-memory) SQLite database. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OfflineCacheTest {
     private var clock = 1_000L
 
@@ -38,22 +42,26 @@ class OfflineCacheTest {
     private suspend fun OfflineCache.text(key: String, tree: String? = "t1", treeRecord: Boolean = false, call: suspend () -> String) =
         read(key, tree, String.serializer(), treeRecord, call)
 
+    /** [block]'s value and, from its [CacheOrigin], when the saved copy it was served from was saved. */
+    private suspend fun <T> origin(block: suspend () -> T): Pair<T, Long?> {
+        val origin = CacheOrigin()
+        val value = withContext(origin) { block() }
+        return value to origin.savedAt
+    }
+
     @Test
     fun anAnswerIsSavedAndReturnedWhenTheServerCannotBeReached() = runTest {
         val cache = newCache()
         cache.onSignedIn("user-1")
-        assertEquals("fresh", cache.text("k") { "fresh" })
-        assertNull(cache.offlineSince.value)
+        assertEquals("fresh" to null, origin { cache.text("k") { "fresh" } })
 
         clock = 5_000L
-        assertEquals("fresh", cache.text("k", call = offline))
-        // The banner shows when the data shown was saved, not when it was read.
-        assertEquals(1_000L, cache.offlineSince.value)
+        // The saved copy, marked with when it was saved, not when it was read.
+        assertEquals("fresh" to 1_000L, origin { cache.text("k", call = offline) })
 
         // The server again: online, and the newer answer replaces the saved one.
-        assertEquals("newer", cache.text("k") { "newer" })
-        assertNull(cache.offlineSince.value)
-        assertEquals("newer", cache.text("k", call = offline))
+        assertEquals("newer" to null, origin { cache.text("k") { "newer" } })
+        assertEquals("newer" to 5_000L, origin { cache.text("k", call = offline) })
     }
 
     @Test
@@ -62,7 +70,52 @@ class OfflineCacheTest {
         cache.onSignedIn("user-1")
         val failure = assertFailsWith<ApiException> { cache.text("never-read", call = offline) }
         assertEquals(ApiFailure.UNAVAILABLE, failure.failure)
-        assertNull(cache.offlineSince.value)
+    }
+
+    @Test
+    fun anAnswerArrivingAfterItsTreeWasForgottenIsNotSaved() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("person/t1/p1") { "before" }
+        // A person read for t1 is on its way when the tree's bundle is refused.
+        val release = CompletableDeferred<String>()
+        val pending = async { cache.text("person/t1/p1") { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("graph/t1", treeRecord = true) { throw ApiException(ApiFailure.FORBIDDEN) } }
+        release.complete("private, from before the revocation")
+        assertEquals("private, from before the revocation", pending.await())
+        // Not saved: offline, nothing of t1 is left.
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = offline) }
+        // A request started after the deletion is saved again.
+        cache.text("person/t1/p1") { "after" }
+        assertEquals("after", cache.text("person/t1/p1", call = offline))
+    }
+
+    @Test
+    fun anAnswerArrivingAfterItsTreeLeftTheListIsNotSaved() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        // Never saved before: the request alone ties the tree to it.
+        val release = CompletableDeferred<String>()
+        val pending = async { cache.text("graph/t9", tree = "t9") { release.await() } }
+        runCurrent()
+        cache.keepOnlyTrees(listOf("t1"))
+        release.complete("t9's bundle")
+        pending.await()
+        assertFailsWith<ApiException> { cache.text("graph/t9", tree = "t9", call = offline) }
+    }
+
+    @Test
+    fun aPhotoArrivingAfterItsTreeWasForgottenIsNotKept() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<ByteArray>()
+        val pending = async { cache.photo("t1", "m1") { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("tree/t1", treeRecord = true) { throw ApiException(ApiFailure.NOT_FOUND) } }
+        release.complete(byteArrayOf(7))
+        pending.await()
+        assertFailsWith<ApiException> { cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) } }
     }
 
     @Test

@@ -23,7 +23,11 @@ import com.moxietech.family_tree.navigation.TreeViewKind
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
 
-    data class Ready<T>(val value: T) : Loadable<T>
+    /**
+     * [savedAt] (FT-022): set when the value came from the mobile offline cache instead of the
+     * server, to when it was saved (epoch milliseconds).
+     */
+    data class Ready<T>(val value: T, val savedAt: Long? = null) : Loadable<T>
 
     data class Failed(val failure: ApiFailure) : Loadable<Nothing>
 }
@@ -342,12 +346,32 @@ data class AppState(
     val photos: Map<PhotoKey, Loadable<ByteArray>> = emptyMap(),
     /** FT-011: the join page, while the route is `#/trees/{treeId}/join`. */
     val joinScreen: JoinScreen? = null,
+) {
     /**
-     * FT-022: when the server couldn't be reached and what is shown came from the mobile
-     * offline cache, when that saved data dates from (epoch milliseconds); null otherwise.
+     * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time
+     * among it (epoch milliseconds); null when it all came from the server. Only the data the
+     * current route shows counts, so the banner goes once that has been read online again and
+     * comes back on returning to a screen shown from the saved copy.
      */
-    val offlineSince: Long? = null,
-)
+    val offlineSince: Long?
+        get() {
+            val shown = buildList<Loadable<*>?> {
+                add(account)
+                when (val current = route) {
+                    Route.Trees -> add(trees)
+                    is Route.Tree -> treeScreen?.takeIf { it.treeId == current.treeId }?.let { screen ->
+                        addAll(listOf(screen.tree, screen.graph, screen.capabilities, screen.branch))
+                    }
+                    is Route.Person -> personScreen?.takeIf { it.treeId == current.treeId && it.personId == current.personId }?.let { page ->
+                        addAll(listOf(page.tree, page.person, page.graph, page.events, page.sources))
+                        addAll(page.citations.values)
+                    }
+                    is Route.JoinTree -> Unit
+                }
+            }
+            return shown.mapNotNull { (it as? Loadable.Ready<*>)?.savedAt }.minOrNull()
+        }
+}
 
 /**
  * FT-011: one opening of the join page for an invitation to [treeId]. [hasInvitation]

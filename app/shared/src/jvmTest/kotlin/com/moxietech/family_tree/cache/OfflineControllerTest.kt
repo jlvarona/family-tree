@@ -2,28 +2,40 @@ package com.moxietech.family_tree.cache
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.moxietech.family_tree.FakeBridge
+import com.moxietech.family_tree.FakeTransfer
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.MediaDownloadDto
+import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.TreeDto
+import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
 import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.client.FamilyTreeApi
+import com.moxietech.family_tree.graph
+import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
+import com.moxietech.family_tree.state.PhotoKey
 import com.moxietech.family_tree.state.valueOrNull
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import java.lang.reflect.Proxy
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
-/** FT-022: the controller with the offline cache: the banner's state, "Try again" and sign-out. */
+/** FT-022: the controller with the offline cache: the banner, "Try again", sign-out, photos and scans. */
+@OptIn(ExperimentalCoroutinesApi::class)
 class OfflineControllerTest {
     private class Session : AuthSession {
         override val state = MutableStateFlow<AuthState>(AuthState.Starting)
@@ -43,42 +55,161 @@ class OfflineControllerTest {
         error("unexpected call: ${method.name}")
     } as FamilyTreeApi
 
-    @Test
-    fun savedDataIsShownOfflineWithItsDateAndForgottenOnSignOut() = runTest {
-        var reachable = true
-        val server = object : FamilyTreeApi by unusedApi {
-            override suspend fun me() = if (reachable) AccountDto("a1", "dev@example.com", "Dev", "en") else throw ApiException(ApiFailure.UNAVAILABLE)
+    private val unavailable = ApiException(ApiFailure.UNAVAILABLE)
 
-            override suspend fun trees() = if (reachable) listOf(TreeDto("t1", "Ours", "a1", 1)) else throw ApiException(ApiFailure.UNAVAILABLE)
+    /**
+     * A server whose reads succeed while [reachable]; [graphGate] and [capabilitiesGate], when
+     * set, hold that response until the test completes them (a value, or [unavailable]).
+     */
+    private inner class Server : FamilyTreeApi by unusedApi {
+        var reachable = true
+        var graphGate: CompletableDeferred<TreeGraphDto>? = null
+        var capabilitiesGate: CompletableDeferred<TreeCapabilitiesDto>? = null
+        val bundle = graph(listOf("p1", "p2"))
+
+        private fun <T> online(value: () -> T): T = if (reachable) value() else throw unavailable
+
+        override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
+
+        override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1)) }
+
+        override suspend fun tree(treeId: String) = online { TreeDto("t1", "Ours", "a1", 1) }
+
+        override suspend fun graph(treeId: String) = graphGate?.await() ?: online { bundle }
+
+        override suspend fun capabilities(treeId: String) = capabilitiesGate?.await() ?: online {
+            TreeCapabilitiesDto("t1", isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false)
         }
+
+        override suspend fun mediaDownload(treeId: String, mediaId: String) =
+            online { MediaDownloadDto(mediaId, "https://store.example/$mediaId", "image/jpeg", "2026-12-02T00:05:00Z") }
+    }
+
+    private class Setup(val cache: OfflineCache, val database: OfflineDatabase, val scope: CoroutineScope)
+
+    private fun TestScope.setup(): Setup {
         val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
         OfflineDatabase.Schema.create(driver)
         val dispatcher = UnconfinedTestDispatcher(testScheduler)
         val scope = CoroutineScope(dispatcher)
-        val cache = OfflineCache(driver, io = dispatcher, scope = scope, now = { 42_000L })
+        return Setup(OfflineCache(driver, io = dispatcher, scope = scope, now = { 42_000L }), OfflineDatabase(driver), scope)
+    }
+
+    private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer()) =
+        FamilyTreeController(session, CachingFamilyTreeApi(server, cache), FakeBridge(), scope, transfer = transfer, offline = cache)
+
+    @Test
+    fun savedDataIsShownOfflineWithItsDateAndForgottenOnSignOut() = runTest {
+        val server = Server()
         val session = Session()
-        val controller = FamilyTreeController(session, CachingFamilyTreeApi(server, cache), FakeBridge(), scope, offline = cache)
+        val controller = setup().controller(server, session)
 
         controller.start()
         assertEquals(listOf("t1"), controller.state.value.trees.valueOrNull?.map { it.id })
         assertNull(controller.state.value.offlineSince)
 
         // Offline: the same screen from the saved copy, saying when it was saved.
-        reachable = false
+        server.reachable = false
         controller.refresh()
         assertEquals(listOf("t1"), controller.state.value.trees.valueOrNull?.map { it.id })
         assertEquals(42_000L, controller.state.value.offlineSince)
 
         // Back online: "Try again" reads everything from the server and the banner goes.
-        reachable = true
+        server.reachable = true
         controller.refresh()
         assertNull(controller.state.value.offlineSince)
 
         // Signed out and back in while offline: nothing was kept.
         controller.signOut()
-        reachable = false
+        server.reachable = false
         session.state.value = AuthState.SignedIn("user-1")
         assertIs<Loadable.Failed>(controller.state.value.trees)
         assertNull(controller.state.value.offlineSince)
+    }
+
+    @Test
+    fun theBannerStaysWhileAnyShownDataIsTheSavedCopyWhateverOrderAnswersArriveIn() = runTest {
+        for (graphFirst in listOf(true, false)) {
+            val server = Server()
+            val controller = setup().controller(server)
+            controller.start()
+            controller.navigate(Route.Tree("t1"))
+            assertNull(controller.state.value.offlineSince, "graphFirst=$graphFirst")
+
+            // Read again: the bundle can't be fetched (saved copy), the capabilities can.
+            val graphGate = CompletableDeferred<TreeGraphDto>().also { server.graphGate = it }
+            val capabilitiesGate = CompletableDeferred<TreeCapabilitiesDto>().also { server.capabilitiesGate = it }
+            controller.refresh()
+            val fresh = TreeCapabilitiesDto("t1", isOwner = true, canEdit = false, canWriteTreeWide = true, canReview = true, proposals = false)
+            if (graphFirst) {
+                graphGate.completeExceptionally(unavailable)
+                capabilitiesGate.complete(fresh)
+            } else {
+                capabilitiesGate.complete(fresh)
+                graphGate.completeExceptionally(unavailable)
+            }
+            val screen = controller.state.value.treeScreen!!
+            assertEquals(false, screen.capabilities.valueOrNull?.canEdit, "graphFirst=$graphFirst")
+            assertEquals(server.bundle, screen.graph.valueOrNull, "graphFirst=$graphFirst")
+            // The family shown is still the saved copy: the banner stays.
+            assertEquals(42_000L, controller.state.value.offlineSince, "graphFirst=$graphFirst")
+
+            // Online again for everything: the banner goes.
+            server.graphGate = null
+            server.capabilitiesGate = null
+            controller.refresh()
+            assertNull(controller.state.value.offlineSince, "graphFirst=$graphFirst")
+        }
+    }
+
+    @Test
+    fun theBannerFollowsTheScreenOnShow() = runTest {
+        val server = Server()
+        val controller = setup().controller(server)
+        controller.start()
+        controller.navigate(Route.Tree("t1"))
+        server.reachable = false
+        controller.refresh()
+        assertEquals(42_000L, controller.state.value.offlineSince)
+
+        // The tree list (and account) were read again offline too: still the saved copy.
+        controller.navigate(Route.Trees)
+        assertEquals(42_000L, controller.state.value.offlineSince)
+        // Online, "Try again" on the list reads what the list shows: no banner there.
+        server.reachable = true
+        controller.refresh()
+        assertNull(controller.state.value.offlineSince)
+        // Back to the tree: opened again, so read online, and no banner.
+        controller.navigate(Route.Tree("t1"))
+        assertNull(controller.state.value.offlineSince)
+        // Offline again, the tree screen's saved copy brings it back; the list's own data
+        // (read online) wouldn't.
+        server.reachable = false
+        controller.refresh()
+        assertEquals(42_000L, controller.state.value.offlineSince)
+    }
+
+    @Test
+    fun profilePhotosAreKeptOfflineAndCitationScansAreNot() = runTest {
+        val setup = setup()
+        val server = Server()
+        val transfer = FakeTransfer().apply { image = byteArrayOf(4, 2) }
+        val online = setup.controller(server, transfer = transfer)
+        online.start()
+        online.loadPhoto("t1", "profile", keepOffline = true)
+        online.loadPhoto("t1", "scan", keepOffline = false)
+        assertEquals(listOf("https://store.example/profile", "https://store.example/scan"), transfer.downloads)
+        // Only the profile photo is on the device.
+        assertEquals(listOf("profile"), setup.database.offlineQueries.photosByAge().executeAsList().map { it.media_id })
+
+        // Restarted offline: the profile photo shows, the scan can't be opened.
+        server.reachable = false
+        val restarted = setup.controller(server, transfer = transfer)
+        restarted.start()
+        restarted.loadPhoto("t1", "profile", keepOffline = true)
+        restarted.loadPhoto("t1", "scan", keepOffline = false)
+        val photos = restarted.state.value.photos
+        assertContentEquals(byteArrayOf(4, 2), photos[PhotoKey("t1", "profile")]?.valueOrNull)
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), photos[PhotoKey("t1", "scan")])
     }
 }
