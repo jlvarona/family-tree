@@ -4,5 +4,25 @@
 <dict>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
+	<key>CFBundleDisplayName</key>
+	<string>Family Tree</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>es</string>
+	</array>
+	<key>FamilyTreeOidcIssuer</key>
+	<string>$(FT_OIDC_ISSUER)</string>
+	<key>FamilyTreeOidcClientId</key>
+	<string>$(FT_OIDC_CLIENT_ID)</string>
+	<key>FamilyTreeApiBaseUrl</key>
+	<string>$(FT_API_BASE_URL)</string>
+	<key>FamilyTreeOAuthRedirectUri</key>
+	<string>$(FT_OAUTH_REDIRECT_URI)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 </dict>
 </plist>

@@ -4,6 +4,7 @@ import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.moxietech.family_tree.auth.SecretValues
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -15,13 +16,13 @@ import javax.crypto.spec.GCMParameterSpec
  * Android Keystore, stored in private SharedPreferences. Each value is bound to its name
  * (GCM associated data), so values can't be swapped between names. A value that can't be
  * decrypted (the key was lost, e.g. after a restore onto another device) reads as absent
- * and is removed. Holds the persisted session ([AndroidSessionStore]) and what the web keeps
+ * and is removed. Holds the persisted session (`SecretSessionStore`) and what the web keeps
  * in sessionStorage ([AndroidBridge]); nothing here is logged.
  */
-internal class SecureStore(context: Context, fileName: String = FILE_NAME) {
+internal class SecureStore(context: Context, fileName: String = FILE_NAME) : SecretValues {
     private val prefs = context.applicationContext.getSharedPreferences(fileName, Context.MODE_PRIVATE)
 
-    fun get(name: String): String? {
+    override fun get(name: String): String? {
         val stored = prefs.getString(name, null) ?: return null
         return runCatching { decrypt(name, stored) }.getOrElse {
             remove(name)
@@ -30,11 +31,11 @@ internal class SecureStore(context: Context, fileName: String = FILE_NAME) {
     }
 
     /** Written synchronously, so a value survives the process being stopped while the browser is open. */
-    fun put(name: String, value: String) {
+    override fun put(name: String, value: String) {
         check(prefs.edit().putString(name, encrypt(name, value)).commit()) { "Couldn't write secure storage" }
     }
 
-    fun remove(name: String) {
+    override fun remove(name: String) {
         prefs.edit().remove(name).commit()
     }
 

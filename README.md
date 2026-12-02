@@ -475,7 +475,8 @@ See [docs/delivery-log.md](docs/delivery-log.md) for the full route list.
     - JS target (slower, supports older browsers): `./gradlew :app:webApp:jsBrowserDevelopmentRun`
 - **Android app:** see [Running the Android app](#running-the-android-app) (needs the server
   and Keycloak running, and the `family-tree-android` client in the realm)
-- **iOS app:** open [`app/iosApp`](./app/iosApp) in Xcode and run from there.
+- **iOS app:** see [Running the iOS app](#running-the-ios-app) (a Mac with Xcode, the server
+  and Keycloak running, and the `family-tree-ios` client in the realm)
 
 Or use the run configurations in your IDE's toolbar instead of the CLI for any of these.
 
@@ -649,6 +650,55 @@ Manual check:
 
 Invitation links still open in the browser and are accepted on the web; the tree then
 appears in the app's tree list (decisions table, "Android client (FT-020)").
+
+## Running the iOS app
+
+The iOS app (FT-021) is the same client again, with the Android app's phone layouts. It
+signs in through an `ASWebAuthenticationSession` sheet against the public
+`family-tree-ios` Keycloak client and keeps the refresh token in the Keychain (this device
+only), so it stays signed in across restarts until the Keycloak session ends. It needs a
+Mac with Xcode; it was written on Windows and **hasn't been built or run yet** (no macOS
+CI job for now), so expect to fix small compile issues the first time.
+
+```bash
+# 1. Keycloak with the repo realm. A realm imported before FT-021 needs the
+#    family-tree-ios client: re-import, or create it like family-tree-android (see
+#    "Adding the client to an existing realm" above) with client ID family-tree-ios,
+#    including the family-tree-server audience mapper.
+# 2. The API on :8080, with the photo store for photos (see "Photo storage")
+./gradlew :server:run
+
+# 3. Open app/iosApp in Xcode, pick an iPhone simulator and Run. The build phase runs
+#    ./gradlew :app:shared:embedAndSignAppleFrameworkForXcode.
+open app/iosApp/iosApp.xcodeproj
+```
+
+The simulator shares the Mac's network, so the defaults (issuer
+`http://localhost:8081/realms/family-tree`, API `http://localhost:8080`, photo store
+`127.0.0.1:8333`) work without forwarding. Change them in
+`app/iosApp/Configuration/Config.local.xcconfig` (git-ignored), for example
+`FT_API_BASE_URL = https:/$()/api.example.com` (`//` starts a comment in an xcconfig).
+A physical device needs HTTPS addresses it can reach and your `TEAM_ID` in
+`Config.xcconfig`. Plain HTTP is accepted only to loopback (the app's own check), and App
+Transport Security allows only local networking.
+
+Manual check (the Android steps, adapted):
+
+1. Launch: the sign-in screen. *Sign in* asks to use Keycloak to sign in, then opens it in a
+   sheet; sign in as `dev@example.com` / `devpassword` and the app opens on your trees.
+   *Cancel* in the sheet returns to the sign-in screen.
+2. Open a tree: scroll with one finger, pinch to zoom (Option-drag in the simulator). Tap a
+   person: the bottom sheet; swipe it down to close it. The toolbar row scrolls sideways
+   to *Add person* and *Link child*.
+3. Swipe from the left edge: closes an open pane or the bottom sheet first, then goes back
+   a screen (person page, tree, tree list). *My trees* and *Back to tree* do the same.
+4. Quit the app (swipe it away) and start it again: it opens signed in. With the Mac's
+   network off it stays signed in and shows the "can't be reached" message.
+5. On a person page, *Add photo* opens the photo picker; a JPEG or PNG within 20 MiB is
+   uploaded as it is, an iPhone (HEIC) photo as JPEG. Drag an image onto the simulator
+   to add it to Photos.
+6. *Sign out* forgets the session and ends the Keycloak session in the sheet; a restart
+   shows the sign-in screen. Deleting and reinstalling the app also starts signed out.
 
 ## Running tests
 

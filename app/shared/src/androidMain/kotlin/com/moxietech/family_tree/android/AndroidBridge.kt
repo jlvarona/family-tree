@@ -11,6 +11,8 @@ import androidx.browser.customtabs.CustomTabsIntent
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.PickedFile
+import com.moxietech.family_tree.auth.PickedSource
+import com.moxietech.family_tree.auth.readPicked
 import com.moxietech.family_tree.navigation.AppHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -140,38 +142,10 @@ class AndroidBridge internal constructor(
             if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
         } ?: -1L
 
-        override fun open(): InputStream =
-            resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("The picked photo can't be opened")
+        override fun read(maxBytes: Long): ByteArray? =
+            (resolver.openInputStream(uri) ?: throw java.io.FileNotFoundException("The picked photo can't be opened"))
+                .use { it.readAtMost(maxBytes) }
     }
-}
-
-/** FT-020: what [readPicked] needs from a picked file; each call may throw (the provider failed). */
-internal interface PickedSource {
-    fun contentType(): String
-
-    /** The reported size in bytes, or -1 when the provider doesn't say. */
-    fun size(): Long
-
-    fun open(): InputStream
-}
-
-/**
- * FT-020: a picked file as the controller expects it. Like the browser, the bytes are read
- * only when the reported size is within [maxBytes] and the type is one of [accept], and
- * reading gives null if the content turns out larger than reported. A provider that fails
- * (an unreadable URI, a cloud file that can't be downloaded) gives a file marked
- * [PickedFile.readFailed] instead of an exception; cancellation still propagates.
- */
-internal fun readPicked(source: PickedSource, accept: List<String>, maxBytes: Long): PickedFile = try {
-    val type = source.contentType()
-    val size = source.size()
-    val readable = size in 0..maxBytes && type in accept
-    val bytes = if (readable) source.open().use { it.readAtMost(maxBytes) } else null
-    PickedFile(type, size, bytes)
-} catch (e: kotlinx.coroutines.CancellationException) {
-    throw e
-} catch (e: Exception) {
-    PickedFile(contentType = "", size = -1, bytes = null, readFailed = true)
 }
 
 /** The stream's bytes, or null when it holds more than [max]. */

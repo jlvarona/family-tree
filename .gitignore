@@ -5,6 +5,8 @@
 xcuserdata
 !src/**/build/
 local.properties
+# FT-021: per-developer iOS settings (app/iosApp/Configuration/Config.xcconfig)
+Config.local.xcconfig
 # Per-developer Docker Compose variables (FT-064 host ports, local-only credentials)
 .env
 .idea

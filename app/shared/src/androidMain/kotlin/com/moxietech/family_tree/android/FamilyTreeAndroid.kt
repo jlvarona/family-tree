@@ -7,8 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import com.moxietech.family_tree.auth.NativeAppConfig
+import com.moxietech.family_tree.auth.SecretSessionStore
 import com.moxietech.family_tree.auth.SessionManager
-import com.moxietech.family_tree.auth.WebAppConfig
 import com.moxietech.family_tree.client.HttpFamilyTreeApi
 import com.moxietech.family_tree.client.HttpMediaTransfer
 import com.moxietech.family_tree.state.FamilyTreeController
@@ -25,20 +26,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /**
- * FT-020: the Android client's settings, from the app module's build configuration.
- * [redirectUri] is the custom-scheme redirect registered for the `family-tree-android`
- * Keycloak client and the activity's intent filter; [config] must name the API explicitly
- * (an app has no origin) and pass [WebAppConfig.isUsable] (HTTPS, or HTTP on loopback).
- */
-class AndroidAppConfig(val issuer: String, val clientId: String, val apiBaseUrl: String, val redirectUri: String) {
-    val config: WebAppConfig get() = WebAppConfig(issuer = issuer, clientId = clientId, apiBaseUrl = apiBaseUrl)
-
-    val isUsable: Boolean get() = apiBaseUrl.isNotBlank() && redirectUri.isNotBlank() && config.isUsable()
-}
-
-/**
  * FT-020: the Android app's session, API client and controller, kept across configuration
- * changes by the app module (a ViewModel owns it and its [scope]). The activity is a thin
+ * changes by the app module (a ViewModel owns it and its [scope]); [settings] come from the
+ * app module's build configuration (`family-tree-android` client). The activity is a thin
  * entry point that forwards its intents, resumes, Back presses and picker results here.
  *
  * - [start] once, with the launching intent's data (a sign-in redirect, if the process was
@@ -47,14 +37,14 @@ class AndroidAppConfig(val issuer: String, val clientId: String, val apiBaseUrl:
  *   without one, while a sign-in was under way, as a cancelled sign-in.
  * - [onBack] closes an open pane, then goes back a route; false means leave the app.
  */
-class FamilyTreeAndroid(context: Context, val settings: AndroidAppConfig, private val scope: CoroutineScope) {
+class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private val scope: CoroutineScope) {
     private val appContext = context.applicationContext
     private val secure = SecureStore(appContext)
     val bridge = AndroidBridge(settings.redirectUri, appContext, secure)
     private val http = HttpClient(OkHttp)
 
     private val session: SessionManager? =
-        if (settings.isUsable) SessionManager(settings.config, bridge, http, scope, store = AndroidSessionStore(secure)) else null
+        if (settings.isUsable) SessionManager(settings.config, bridge, http, scope, store = SecretSessionStore(secure)) else null
 
     /** Null when the build's settings aren't usable; the app then shows the configuration error. */
     val controller: FamilyTreeController? = session?.let {
@@ -116,15 +106,11 @@ class FamilyTreeAndroid(context: Context, val settings: AndroidAppConfig, privat
 
     private fun deliver(data: Uri?): Boolean {
         val url = data?.toString() ?: return false
-        if (!isRedirect(url, settings.redirectUri)) return false
+        if (!settings.isRedirect(url)) return false
         bridge.deliverRedirect(url)
         return true
     }
 }
-
-/** Whether [url] is [redirectUri] itself, with only a query or fragment after it. */
-internal fun isRedirect(url: String, redirectUri: String): Boolean =
-    url == redirectUri || url.startsWith("$redirectUri#") || url.startsWith("$redirectUri?")
 
 /** FT-020: the Android app's root: the shared app, or the configuration error. */
 @Composable
