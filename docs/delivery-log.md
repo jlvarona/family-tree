@@ -9,6 +9,26 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — Phone toolbar fix (FT-020 follow-up)
+
+Status: fix on `claude/compact-toolbar`; no story of its own.
+
+- **Problem.** The user found it in the Android device check: on a phone the tree toolbar
+  was one sideways-scrolling row. The view chips and the "Centered on" picker filled the
+  width, so *Add person*, *Link child* and the other actions sat past the screen edge, with
+  nothing showing that the row scrolls. There seemed to be no way to add people after the
+  first. iOS uses the same layout.
+- **Fix.** Below 600 dp (`LocalCompact`) `TreeScreenView`'s toolbar has three rows:
+  - the views, scrolling sideways;
+  - the chosen person;
+  - the actions in a wrapping `FlowRow`, always on screen.
+
+  Desktop and tablets keep the single row. The parts are now `ViewChips`, `RootPicker` and
+  `ToolbarActions`, shared by both layouts.
+- **Verification.** `:app:shared:jvmTest` and `:app:shared:testAndroidHostTest` pass.
+  `:app:androidApp:assembleDebug` builds, and the app is installed on the emulator for the
+  user's check.
+
 ## 2026-12-01 — FT-021 iOS Compose screens
 
 Status: **Done** (story complete) on `claude/FT-021-ios-screens`; the shared tests pass,
