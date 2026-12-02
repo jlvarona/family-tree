@@ -33,7 +33,7 @@ Status: **Done** (story complete) on `claude/FT-023-camera-upload`.
 - **iOS.** `IosCamera`: `UIImagePickerController` in camera mode, offered only when the camera source is available (not the simulator). The image is redrawn at the target size off the main thread (drawing applies the orientation) and sent as JPEG. `NSCameraUsageDescription` is in `Info.plist` and both `InfoPlist.strings`. Not compiled, like the rest of iOS (FT-021).
 - **Verification.**
   - `:app:shared:jvmTest` 262 (+10): `CameraPhotoTest` (5: scaling, never enlarging, thin images, subsampling) and 5 controller tests (camera upload through the same flow, no camera, cancel, unreadable and too large, non-owner).
-  - `:app:shared:testAndroidHostTest` 248 (+15, including `CameraCaptureTest` 5 at first: encoded and deleted, over the cap unread, undecodable unreadable, nothing written, leftovers removed; 250 after the first review fix, 257 after the second).
+  - `:app:shared:testAndroidHostTest` 248 (+15, including `CameraCaptureTest` 5 at first: encoded and deleted, over the cap unread, undecodable unreadable, nothing written, leftovers removed; 250 after the first review fix, 257 after the second, 260 after the third).
   - `:app:shared:wasmJsTest` 242 pass, and `:app:androidApp:assembleDebug` builds. The merged manifest has no CAMERA permission.
   - On the emulator (virtual-scene back camera): *Take photo* opened the system camera with no permission prompt. The accepted shot was uploaded and shown as the profile photo, and `cache/camera` was empty afterwards.
 - **Review fix (PR #36).** *A second shot could lose its file.* All shots shared `capture.jpg`, and reading one deleted every file in the folder. Tapping *Take photo* again while the first shot was still being encoded let the first shot's clean-up delete the second's file (or the second's preparation delete the first's). Now each shot owns a uniquely named file from `newTarget` until `read(file)`/`discard(file)` deletes just that file. `newTarget` removes only files no shot owns, behind a lock, as reading runs on IO. `CameraCaptureTest` (7) adds an overlapping-shot test (the first shot's encoding held by a latch while a second file is created and written) and a test that a new shot keeps owned files. Both fail with the old whole-folder clean-up put back. Verified again: `jvmTest` 262, `testAndroidHostTest` 250, `assembleDebug`, and an emulator shot (uploaded and finalized, `cache/camera` empty afterwards).
@@ -43,6 +43,16 @@ Status: **Done** (story complete) on `claude/FT-023-camera-upload`.
   - `FamilyTreeAndroid.start` runs the same clean-up once, for a result that never comes back.
   - `CameraShotsTest` (7): a saved or cancelled result delivered to a recreated process deletes the earlier photo and uploads nothing; a stray result while this process's shot is still being read (latch-held) keeps that shot's file; start-up clean-up; the saved, cancelled and camera-can't-open paths. The three tests about results no shot waits for fail with the first fix's early return put back.
   - Verified: `jvmTest` 262, `testAndroidHostTest` 257, `assembleDebug`. On the emulator: started a shot, stopped the app's process with `am kill` while the camera was open, accepted the photo. Android recreated the process (new pid) to deliver the result; `cache/camera` was empty, nothing was uploaded, and the app was still signed in.
+- **Review fix 3 (PR #36).** *A result could take the next shot.* The second fix read and cleared the waiting shot inside the IO block, while *Take photo* replaces it on the main thread. A shot started before that block ran was taken by the earlier result: its file was read and deleted or discarded, the photo went to its callback, and the earlier shot's file stayed owned with nothing to release it.
+  - `CameraShots.claim(saved)` now takes the waiting shot on the main thread. `FamilyTreeAndroid.onPhotoTaken` calls it (`AndroidBridge.claimPhoto`) directly in the activity-result callback, before any coroutine.
+  - The returned claim (`Read`, `Discard` or `Unclaimed`) holds only the captured shot. Its `process()` does that shot's file work on IO, and the photo is handed to the page on the main thread.
+  - `deliver` is gone, so the steps can't run in the wrong order.
+  - `CameraShotsTest` (10) adds tests that pause before the IO step starts (claim, then a second shot written, then process):
+    - a saved result goes to its own shot, the second shot keeps its file and later gets its own result;
+    - a cancel deletes only its own file;
+    - the clean-up of a result no shot waited for keeps the new shot's file.
+  - All three fail with the claim deferred into `process()`.
+  - Verified: `jvmTest` 262, `testAndroidHostTest` 260, `assembleDebug`. On the emulator, a normal shot was uploaded and finalized, and a shot with the process stopped by `am kill` was deleted without an upload. `cache/camera` was empty after both, and there was no crash.
 - **Follow-up.** A camera for citation scans, once there is a citation-creation screen. The iOS camera needs a check on a real iPhone.
 
 ## 2026-12-02 — FT-022 Offline cache (SQLDelight)

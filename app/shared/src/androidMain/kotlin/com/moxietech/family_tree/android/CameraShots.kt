@@ -10,12 +10,15 @@ import java.io.File
  *
  * - [take] gives the shot its own file and opens the camera on it ([launch], with the link
  *   [toUri] makes for the camera app).
- * - [deliver] reads and deletes the waiting shot's file (or only deletes it on a cancel). A
- *   result no shot is waiting for (Android recreated the process while the camera was open)
- *   is never uploaded, and the files no shot owns are removed, including that photo.
+ * - A result is handled in two steps. [claim], on the main thread the moment the result
+ *   arrives, takes the waiting shot (a later [take] then only concerns a new shot); the
+ *   [Claim]'s [Claim.process], on IO, does the file work for that captured shot only.
+ * - A result no shot is waiting for (Android recreated the process while the camera was open)
+ *   is never uploaded: it removes the files no shot owns, including that photo.
  * - [discardLeftovers] at start removes what a stopped process left behind.
  *
- * File work in [deliver] and [discardLeftovers] blocks: call them on IO.
+ * [take] and [claim] run on the main thread; [Claim.process] and [discardLeftovers] block on
+ * file work: call them on IO.
  */
 internal class CameraShots<U>(
     private val capture: CameraCapture,
@@ -38,25 +41,47 @@ internal class CameraShots<U>(
     }
 
     /**
-     * The camera app's answer ([saved] is false when the user cancelled): the photo to hand to
-     * the page, or null when there is none. Every path leaves no file of this shot behind.
+     * The camera app's answer ([saved] is false when the user cancelled), claimed for the shot
+     * waiting now. Call it when the result arrives, before switching threads.
      */
-    fun deliver(saved: Boolean): Delivered? {
+    fun claim(saved: Boolean): Claim {
         val request = pending
         pending = null
-        if (request == null) {
-            // Asked for by an earlier process: nobody is waiting for it, so it is only deleted.
-            capture.discardUnowned()
-            return null
+        return when {
+            request == null -> Unclaimed(capture)
+            saved -> Read(capture, request)
+            else -> Discard(capture, request)
         }
-        if (!saved) {
-            capture.discard(request.file)
-            return null
-        }
-        return Delivered(capture.read(request.file, request.maxBytes), request.onTaken)
     }
 
     fun discardLeftovers() = capture.discardUnowned()
+
+    /** What one result does; [process] leaves no file of its shot behind. */
+    sealed interface Claim {
+        /** The photo to hand to the page (on the main thread), or null when there is none. */
+        fun process(): Delivered?
+    }
+
+    /** A saved shot: read, downscaled and deleted. */
+    private class Read(private val capture: CameraCapture, private val request: Request) : Claim {
+        override fun process() = Delivered(capture.read(request.file, request.maxBytes), request.onTaken)
+    }
+
+    /** A cancelled shot: its file is deleted. */
+    private class Discard(private val capture: CameraCapture, private val request: Request) : Claim {
+        override fun process(): Delivered? {
+            capture.discard(request.file)
+            return null
+        }
+    }
+
+    /** Asked for by an earlier process: nobody is waiting for it, so files no shot owns are deleted. */
+    private class Unclaimed(private val capture: CameraCapture) : Claim {
+        override fun process(): Delivered? {
+            capture.discardUnowned()
+            return null
+        }
+    }
 
     /** A read photo and the page callback it goes to (on the main thread). */
     class Delivered(val photo: PickedFile, val onTaken: (PickedFile) -> Unit) {

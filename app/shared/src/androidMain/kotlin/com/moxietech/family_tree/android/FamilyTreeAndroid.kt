@@ -129,9 +129,12 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
 
     /** FT-023: the camera app's answer; the photo file is deleted whatever happens. */
     fun onPhotoTaken(saved: Boolean) {
+        // Claimed here, in the activity-result callback, before any coroutine or thread switch:
+        // a shot started afterwards is a new one and never receives this result.
+        val claim = bridge.claimPhoto(saved)
         scope.launch {
             try {
-                bridge.deliverPhoto(saved)
+                bridge.deliverPhoto(claim)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

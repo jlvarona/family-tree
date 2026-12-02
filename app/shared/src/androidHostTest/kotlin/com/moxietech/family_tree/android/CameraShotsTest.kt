@@ -42,7 +42,7 @@ class CameraShotsTest {
         val taken = mutableListOf<PickedFile>()
         val file = shots.shoot(onTaken = { taken += it })
 
-        shots.deliver(saved = true)!!.hand()
+        shots.claim(saved = true).process()!!.hand()
 
         assertContentEquals(byteArrayOf(1, 2, 3), taken.single().bytes)
         assertFalse(file.exists())
@@ -53,7 +53,7 @@ class CameraShotsTest {
         val shots = process()
         val file = shots.shoot(onTaken = { error("nothing is handed over") })
 
-        assertNull(shots.deliver(saved = false))
+        assertNull(shots.claim(saved = false).process())
         assertFalse(file.exists())
     }
 
@@ -64,7 +64,7 @@ class CameraShotsTest {
         shots.take(launch = { file -> target = file; file.writeBytes(byteArrayOf(1)); throw IllegalStateException("no camera") }, maxBytes = 100) {}
 
         assertFalse(target!!.exists())
-        assertNull(shots.deliver(saved = true), "no shot is waiting")
+        assertNull(shots.claim(saved = true).process(), "no shot is waiting")
     }
 
     /** Review fix (PR #36): the camera's photo is deleted when its result reaches a recreated process. */
@@ -73,7 +73,7 @@ class CameraShotsTest {
         val earlier = process().shoot()
 
         val recreated = process()
-        assertNull(recreated.deliver(saved = true), "nobody is waiting for it")
+        assertNull(recreated.claim(saved = true).process(), "nobody is waiting for it")
 
         assertFalse(earlier.exists())
         assertEquals(emptyList(), files())
@@ -83,7 +83,7 @@ class CameraShotsTest {
     fun aCancelledResultDeliveredToARecreatedProcessIsDeletedToo() {
         val earlier = process().shoot()
 
-        assertNull(process().deliver(saved = false))
+        assertNull(process().claim(saved = false).process())
 
         assertFalse(earlier.exists())
     }
@@ -104,12 +104,13 @@ class CameraShotsTest {
         val earlier = File(dir, "capture-earlier.jpg").apply { writeBytes(byteArrayOf(5)) }
         val executor = Executors.newSingleThreadExecutor()
         try {
-            // This process's shot is being read (no longer waiting, still owned)...
-            val reading = executor.submit<CameraShots.Delivered?> { shots.deliver(saved = true) }
+            // This process's shot is being read (claimed on the main thread, still owned)...
+            val claim = shots.claim(saved = true)
+            val reading = executor.submit<CameraShots.Delivered?> { claim.process() }
             assertTrue(encoding.await(5, TimeUnit.SECONDS))
 
             // ...when a result nobody waits for arrives: only the unowned file goes.
-            assertNull(shots.deliver(saved = true))
+            assertNull(shots.claim(saved = true).process())
             assertFalse(earlier.exists())
             assertTrue(current.exists(), "the shot being read keeps its file")
 
@@ -132,5 +133,57 @@ class CameraShotsTest {
 
         assertFalse(earlier.exists(), "a stopped process's photo is removed")
         assertTrue(current.exists(), "a shot in progress keeps its file")
+    }
+
+    // Review fix 3 (PR #36): a result is claimed when it arrives, so a shot started before its
+    // file work begins (the IO step not yet started) is a new shot and keeps its own result.
+
+    @Test
+    fun aSavedResultKeepsItsShotWhenAnotherStartsBeforeTheFileWork() {
+        val shots = process()
+        val firstTaken = mutableListOf<PickedFile>()
+        val secondTaken = mutableListOf<PickedFile>()
+        val first = shots.shoot(byteArrayOf(1), onTaken = { firstTaken += it })
+
+        val claim = shots.claim(saved = true)
+        // Before the IO step starts, "Take photo" is tapped again and the camera writes the new shot.
+        val second = shots.shoot(byteArrayOf(2), onTaken = { secondTaken += it })
+        claim.process()!!.hand()
+
+        assertContentEquals(byteArrayOf(1), firstTaken.single().bytes, "the first result goes to the first shot")
+        assertTrue(secondTaken.isEmpty())
+        assertFalse(first.exists())
+        assertTrue(second.exists(), "the second shot keeps its file")
+
+        // The second shot is still the one waiting: its own result reaches it.
+        shots.claim(saved = true).process()!!.hand()
+        assertContentEquals(byteArrayOf(2), secondTaken.single().bytes)
+        assertEquals(emptyList(), files())
+    }
+
+    @Test
+    fun aCancelledResultKeepsTheNextShotsFile() {
+        val shots = process()
+        val first = shots.shoot(byteArrayOf(1), onTaken = { error("the first shot was cancelled") })
+
+        val claim = shots.claim(saved = false)
+        val second = shots.shoot(byteArrayOf(2))
+        assertNull(claim.process())
+
+        assertFalse(first.exists())
+        assertTrue(second.exists(), "the cancel deletes only its own shot's file")
+    }
+
+    @Test
+    fun aResultNobodyWaitedForKeepsAShotStartedBeforeItsCleanUp() {
+        val earlier = process().shoot()
+        val shots = process()
+
+        val claim = shots.claim(saved = true)
+        val current = shots.shoot()
+        assertNull(claim.process())
+
+        assertFalse(earlier.exists())
+        assertTrue(current.exists(), "the new shot owns its file")
     }
 }

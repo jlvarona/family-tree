@@ -160,12 +160,19 @@ class AndroidBridge internal constructor(
     }
 
     /**
-     * The camera app's answer ([saved] is false when the user cancelled), handled by
-     * [CameraShots] on IO: the waiting shot's file is read, downscaled and deleted; a result no
-     * shot is waiting for (the process was recreated while the camera was open) is only deleted.
+     * The camera app's answer ([saved] is false when the user cancelled), claimed for the shot
+     * waiting now. Call it on the main thread as the result arrives, so a *Take photo* tapped
+     * before the file work starts only concerns a new shot; then [deliverPhoto] the claim.
      */
-    suspend fun deliverPhoto(saved: Boolean) {
-        val delivered = withContext(Dispatchers.IO) { camera.deliver(saved) } ?: return
+    internal fun claimPhoto(saved: Boolean): CameraShots.Claim = camera.claim(saved)
+
+    /**
+     * The claimed result's file work on IO (the shot's file read, downscaled and deleted, or only
+     * deleted; for a result no shot was waiting for, the files no shot owns), then the photo, if
+     * any, handed to the page on the calling (main) thread.
+     */
+    internal suspend fun deliverPhoto(claim: CameraShots.Claim) {
+        val delivered = withContext(Dispatchers.IO) { claim.process() } ?: return
         delivered.hand()
     }
 
