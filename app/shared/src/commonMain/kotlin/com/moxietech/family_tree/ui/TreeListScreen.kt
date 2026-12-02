@@ -44,7 +44,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun TreeListScreen(trees: Loadable<List<TreeDto>>, form: FormState, controller: FamilyTreeController) {
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(
-            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(24.dp),
+            modifier = Modifier.widthIn(max = 720.dp).fillMaxWidth().padding(screenPadding()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(stringResource(Res.string.my_trees), fontSize = 24.sp, fontWeight = FontWeight.SemiBold)

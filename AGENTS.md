@@ -30,7 +30,8 @@ second half of the default-off `INVITATIONS_ENABLED` sharing gate; the web tree 
 chosen anchor (`GET …/people/{id}/side`, the web *Side* view) and "Side of [parent]" shortcuts, one per recorded
 parent, so the user picks the parent and nothing infers mother or father. FT-016 adds the activity feed for the tree owner and
 whole-tree admins (`GET …/activity`, the web *Activity* pane) and reverts a record's latest change through the same
-write checks (`POST …/activity/{entryId}/revert`). Android, iOS and desktop still use the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
+write checks (`POST …/activity/{entryId}/revert`). FT-020 brings the same client to Android (Custom Tab sign-in
+with a Keystore-encrypted session, phone layouts below 600 dp); iOS and desktop still use the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
 
 Current roadmap phase: **1. Foundations** — accounts, trees, people, unions, events, sources; full-tree and
 ancestor/descendant views on web; photo upload.

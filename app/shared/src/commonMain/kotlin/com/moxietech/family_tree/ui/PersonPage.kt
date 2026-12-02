@@ -88,6 +88,7 @@ import family_tree.app.shared.generated.resources.photo_error_invalid
 import family_tree.app.shared.generated.resources.photo_error_size
 import family_tree.app.shared.generated.resources.photo_error_type
 import family_tree.app.shared.generated.resources.photo_error_upload
+import family_tree.app.shared.generated.resources.photo_error_unreadable
 import family_tree.app.shared.generated.resources.photo_hint
 import family_tree.app.shared.generated.resources.photo_load_failed
 import family_tree.app.shared.generated.resources.photo_remove
@@ -255,7 +256,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         val wide = maxWidth >= 900.dp
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
             Column(
-                modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(24.dp),
+                modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(screenPadding()),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
@@ -374,7 +375,7 @@ private fun HeaderCard(
     val actions: @Composable () -> Unit = {
         Button(onClick = onShowInTree) { Text(stringResource(Res.string.show_in_tree)) }
     }
-    val cardModifier = Modifier.fillMaxWidth().card().padding(28.dp)
+    val cardModifier = Modifier.fillMaxWidth().card().padding(if (LocalCompact.current) 16.dp else 28.dp)
     if (wide) {
         Row(cardModifier, horizontalArrangement = Arrangement.spacedBy(28.dp), verticalAlignment = Alignment.CenterVertically) {
             content()
@@ -427,6 +428,7 @@ private fun PhotoActions(controls: PhotoControls) {
 private fun photoErrorMessage(error: PhotoError): StringResource = when (error) {
     PhotoError.UNSUPPORTED_TYPE -> Res.string.photo_error_type
     PhotoError.TOO_LARGE -> Res.string.photo_error_size
+    PhotoError.UNREADABLE -> Res.string.photo_error_unreadable
     PhotoError.INVALID_IMAGE -> Res.string.photo_error_invalid
     PhotoError.CHANGED -> Res.string.photo_error_changed
     PhotoError.UPLOAD_FAILED -> Res.string.photo_error_upload

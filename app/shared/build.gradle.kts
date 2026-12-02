@@ -50,6 +50,9 @@ kotlin {
     }
     sourceSets {
         androidMain.dependencies {
+            // FT-020: the Android HTTP engine and Custom Tabs for the Keycloak sign-in.
+            implementation(libs.ktor.clientOkhttp)
+            implementation(libs.androidx.browser)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
         }
@@ -66,8 +69,8 @@ kotlin {
             implementation(libs.kotlinx.coroutinesCore)
             implementation(libs.kotlinx.serializationJson)
             // FT-005: the API client and the OIDC token calls. Bodies are (de)serialized
-            // with explicit kotlinx serializers. Engines are per platform; only the web
-            // targets wire one up so far (webMain below).
+            // with explicit kotlinx serializers. Engines are per platform: JS on the web
+            // (webMain below), OkHttp on Android (androidMain, FT-020).
             implementation(libs.ktor.clientCore)
         }
         commonTest.dependencies {

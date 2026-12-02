@@ -252,6 +252,9 @@ enum class PhotoError {
     /** Not a JPEG or PNG (checked before anything is sent). */
     UNSUPPORTED_TYPE,
 
+    /** FT-020: the device couldn't read the chosen file (its provider failed); nothing was sent. */
+    UNREADABLE,
+
     /** Over `MediaRules.MAX_UPLOAD_BYTES` (checked before anything is sent). */
     TOO_LARGE,
 

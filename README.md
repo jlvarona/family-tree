@@ -110,7 +110,9 @@ Keycloak comes up with a seeded `family-tree` realm
 ([`ops/keycloak/realm-export.json`](./ops/keycloak/realm-export.json)):
 
 - Admin console: http://localhost:8081 (`admin` / `admin`)
-- A public client `family-tree-web` for the browser, desktop and mobile apps, and a
+- A public client `family-tree-web` for the browser and desktop apps, a public client
+  `family-tree-android` for the Android app (FT-020: PKCE S256, redirect URI
+  `com.moxietech.familytree:/oauth/callback`, the same audience mapper), and a
   bearer-only resource-server client `family-tree-server` that stands for the API
 - An audience mapper on `family-tree-web` (`family-tree-api-audience`) that adds
   `family-tree-server` to the `aud` of its access tokens (not its ID tokens)
@@ -471,7 +473,8 @@ See [docs/delivery-log.md](docs/delivery-log.md) for the full route list.
   and Keycloak running)
     - Wasm target (faster, modern browsers): `./gradlew :app:webApp:wasmJsBrowserDevelopmentRun`
     - JS target (slower, supports older browsers): `./gradlew :app:webApp:jsBrowserDevelopmentRun`
-- **Android app:** `./gradlew :app:androidApp:assembleDebug` (installs via Android Studio's run button, or `adb install` the built APK)
+- **Android app:** see [Running the Android app](#running-the-android-app) (needs the server
+  and Keycloak running, and the `family-tree-android` client in the realm)
 - **iOS app:** open [`app/iosApp`](./app/iosApp) in Xcode and run from there.
 
 Or use the run configurations in your IDE's toolbar instead of the CLI for any of these.
@@ -574,6 +577,61 @@ language settings and reload.
 7. Expiry: end the session in the Keycloak admin console (Users → dev user → Sessions →
    Sign out) and wait for the next refresh (up to 15 minutes), or reload. The app returns
    to sign-in with the expired message and shows no tree data.
+
+## Running the Android app
+
+The Android app (FT-020) is the same client as the web: sign-in, trees, the tree views,
+the person page, proposals and activity, with phone layouts below 600 dp wide (tablets
+keep the desktop layout). It signs in with a Chrome Custom Tab against the public
+`family-tree-android` Keycloak client and keeps the refresh token encrypted with an
+Android Keystore key, so it stays signed in across restarts until the Keycloak session
+ends; *Sign out* forgets it.
+
+```bash
+# 1. Keycloak with the repo realm (a realm imported before FT-020 needs the
+#    family-tree-android client added: re-import, or create it in the admin console
+#    with the values in ops/keycloak/realm-export.json)
+# 2. The API on :8080
+./gradlew :server:run
+
+# 3. An emulator or device (API 24+), with the host's ports forwarded, so the app reaches
+#    Keycloak and the API as localhost and the token issuer matches OIDC_ISSUER
+adb reverse tcp:8081 tcp:8081
+adb reverse tcp:8080 tcp:8080
+
+# 4. Build and install the debug app
+./gradlew :app:androidApp:installDebug
+```
+
+The defaults are the local stack: issuer `http://localhost:8081/realms/family-tree`,
+client `family-tree-android`, API `http://localhost:8080`. Override them with Gradle
+properties (`familyTree.android.issuer`, `familyTree.android.clientId`,
+`familyTree.android.apiBaseUrl`, e.g. in `~/.gradle/gradle.properties`, or with `-P` on
+the command line), for example when this stack's Keycloak or API use other host ports
+(see "Using other host ports"). Plain HTTP is allowed only to `localhost`, `127.0.0.1` and
+`10.0.2.2`, in debug builds; a release build needs HTTPS values, or it shows its
+configuration error.
+
+Manual check:
+
+1. Launch the app: the sign-in screen. *Sign in* opens Keycloak in a browser tab; sign in
+   as `dev@example.com` and the app opens on your trees. Closing the tab instead returns
+   to the sign-in screen.
+2. Open a tree: the canvas fills the screen; scroll with one finger and pinch to zoom.
+   Tap a person: their summary opens in a bottom sheet (*Open page*, *Center tree here*,
+   *Side of …*); swipe it down or press Back to close it.
+3. Back walks the screens you visited (person page, tree, tree list), closing an open
+   pane (proposals, activity, merge) first, and leaves the app from the tree list.
+4. Stop the app (swipe it away) and start it again: it opens signed in. Turn on airplane
+   mode and start it: it stays signed in and shows the "can't be reached" message with
+   *Try again*.
+5. On a person page, *Add photo* opens the system photo picker; a JPEG or PNG within
+   20 MiB is uploaded.
+6. *Sign out* forgets the session (a restart shows the sign-in screen) and ends the
+   Keycloak session in a browser tab.
+
+Invitation links still open in the browser and are accepted on the web; the tree then
+appears in the app's tree list (decisions table, "Android client (FT-020)").
 
 ## Running tests
 

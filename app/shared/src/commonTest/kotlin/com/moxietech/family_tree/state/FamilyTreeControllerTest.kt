@@ -893,6 +893,28 @@ class FamilyTreeControllerTest {
         assertNull(controller.state.value.treeScreen?.branch)
     }
 
+    // --- FT-020 the Android Back button ------------------------------------------------
+
+    @Test
+    fun backClosesTheOpenPaneThenDeselectsThenLeavesItToTheHistory() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.openActivity()
+        runCurrent()
+
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.treeScreen!!.activity)
+        assertEquals("kid", controller.state.value.treeScreen!!.selectedPersonId)
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.treeScreen!!.selectedPersonId)
+        // Nothing open: the app goes back a route instead.
+        assertFalse(controller.closeTopPane())
+
+        controller.navigate(Route.Trees)
+        runCurrent()
+        assertFalse(controller.closeTopPane(), "panes belong to the tree screen")
+    }
+
     // --- FT-016 activity feed and revert ------------------------------------------------
 
     @Test
@@ -1724,6 +1746,19 @@ class FamilyTreeControllerTest {
         controller.choosePhoto()
         assertEquals(PhotoError.INVALID_IMAGE, controller.page.photo?.error, "an empty file")
         runCurrent()
+        assertTrue(api.calls.none { it.startsWith("presign") })
+        assertTrue(transfer.uploads.isEmpty())
+    }
+
+    @Test
+    fun aFileThePlatformCouldNotReadIsReportedAndNothingIsSent() = runTest {
+        val controller = openPersonPage()
+        bridge.pickedFile = PickedFile(contentType = "", size = -1, bytes = null, readFailed = true)
+        controller.choosePhoto()
+        runCurrent()
+
+        // FT-020: not reported as unsupported or too large.
+        assertEquals(PhotoError.UNREADABLE, controller.page.photo?.error)
         assertTrue(api.calls.none { it.startsWith("presign") })
         assertTrue(transfer.uploads.isEmpty())
     }

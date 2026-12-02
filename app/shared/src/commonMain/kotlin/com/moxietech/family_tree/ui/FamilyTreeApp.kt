@@ -4,21 +4,27 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -62,11 +68,19 @@ import org.jetbrains.compose.resources.stringResource
 fun FamilyTreeApp(controller: FamilyTreeController) {
     val state by controller.state.collectAsState()
     FamilyTreeTheme {
+        // FT-020: phone-width windows get the compact layouts (LocalCompact). The safe-drawing
+        // padding keeps content clear of an app's status and navigation bars; on the web and
+        // the desktop it is zero.
         Surface(Modifier.fillMaxSize(), color = Palette.background) {
-            when (val auth = state.auth) {
-                AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
-                is AuthState.SignedOut -> SignInScreen(auth.reason, invited = state.route is Route.JoinTree, onSignIn = controller::signIn)
-                is AuthState.SignedIn -> SignedInShell(state, controller)
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                CompositionLocalProvider(LocalCompact provides isCompactWidth(maxWidth)) {
+                    when (val auth = state.auth) {
+                        AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
+                        is AuthState.SignedOut ->
+                            SignInScreen(auth.reason, invited = state.route is Route.JoinTree, onSignIn = controller::signIn)
+                        is AuthState.SignedIn -> SignedInShell(state, controller)
+                    }
+                }
             }
         }
     }
@@ -139,17 +153,22 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
 
 @Composable
 private fun Header(state: AppState, account: AccountDto?, controller: FamilyTreeController) {
+    val compact = LocalCompact.current
     Row(
-        modifier = Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = 24.dp, vertical = 12.dp),
+        modifier = Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = screenPadding(), vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
     ) {
-        Text(
-            stringResource(Res.string.app_name),
-            modifier = Modifier.clickable(role = Role.Button) { controller.navigate(Route.Trees) },
-            fontSize = 20.sp,
-            fontWeight = FontWeight.SemiBold,
-        )
+        // FT-020: on a phone the tree's name (or "My trees" to go back) takes the app name's place.
+        if (!compact || state.route == Route.Trees) {
+            Text(
+                stringResource(Res.string.app_name),
+                modifier = Modifier.clickable(role = Role.Button) { controller.navigate(Route.Trees) },
+                fontSize = 20.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+            )
+        }
         if (state.route != Route.Trees) {
             Text(
                 stringResource(Res.string.my_trees),
@@ -164,13 +183,17 @@ private fun Header(state: AppState, account: AccountDto?, controller: FamilyTree
             Route.Trees, is Route.JoinTree -> null
         }
         if (treeName != null) {
-            Text(treeName, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(treeName, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.weight(1f))
-        if (account != null) {
+        if (account != null && !compact) {
             Text(account.email, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(4.dp))
-        OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+        if (compact) {
+            TextButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+        } else {
+            OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+        }
     }
 }

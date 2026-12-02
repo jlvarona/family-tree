@@ -122,14 +122,14 @@ internal fun ActivityPane(
     label: (PersonDto) -> String,
     controller: FamilyTreeController,
 ) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
         Surface(
             modifier = Modifier.widthIn(max = 820.dp).fillMaxWidth(),
             color = Palette.surface,
             border = BorderStroke(1.dp, Palette.border),
             shape = MaterialTheme.shapes.large,
         ) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column(Modifier.padding(screenPadding()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Text(stringResource(Res.string.activity_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 Text(stringResource(Res.string.activity_intro), color = Palette.muted, fontSize = 13.sp)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

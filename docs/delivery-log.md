@@ -9,6 +9,68 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — FT-020 Android Compose screens
+
+Status: **Done** (story complete) on `claude/FT-020-android-screens`; automated checks
+pass and the debug app builds, but it has not been run on a device yet (see Verification).
+
+- **Why.** Phase 3 starts with Android; the app module still showed the starter screen
+  while every screen already lived in shared code behind the web's `BrowserBridge`.
+- **Decided by the user** (decisions table, "Android client (FT-020)"): reuse the shared
+  PKCE sign-in in a Custom Tab; keep the session encrypted across restarts; parity with
+  the web; invitation links stay web links.
+- **Shared code.** `SessionStore`/`StoredSession` and an optional store on
+  `SessionManager` (restore by refreshing, save on every install, clear on every end,
+  offline restore keeps the session without an access token; `abandonRedirect` for a
+  cancelled sign-in); `navigation/AppHistory` (URLs and history for apps);
+  `FamilyTreeController.closeTopPane` (Back closes a pane, then deselects); phone layouts
+  below 600 dp (`ui/Layout.kt` `LocalCompact` and `screenPadding`, safe-drawing insets,
+  a bottom sheet for the selected person, a shorter header, tighter margins on every
+  screen and pane) and two-finger pinch zoom on the tree canvas.
+- **Android** (`app/shared` androidMain `android/`): `SecureStore` (Keystore AES-256-GCM),
+  `AndroidSessionStore`, `AndroidBridge` (history, encrypted storage, Custom Tabs,
+  `SecureRandom`/`MessageDigest`, photo picker reads within the cap), `FamilyTreeAndroid`
+  (wiring, redirect delivery, cancelled sign-in, Back) and `FamilyTreeAndroidApp`.
+  `app/androidApp`: `MainActivity` plus a ViewModel; manifest with `INTERNET`, backup off,
+  single-task activity with the redirect intent filter, network security config
+  (cleartext to loopback and the emulator host in debug only); `BuildConfig` settings from
+  `familyTree.android.*` Gradle properties; localized app name. Catalog: Ktor OkHttp
+  engine, `androidx.browser` 1.8.0.
+- **Keycloak.** `ops/keycloak/realm-export.json` adds the public client
+  `family-tree-android` (PKCE S256, custom-scheme redirect, the API audience mapper). The
+  server needed no change: it checks the issuer and audience, not the client.
+- **Tests added.** `SessionManagerTest` (an app saves the refresh token but never the
+  access token and sign-out forgets it; a saved session restores by refreshing with no
+  redirect and saves the rotated token; refused or expired saved sessions sign out and are
+  forgotten; offline at start stays signed in and reports unavailable, then recovers;
+  nothing saved shows sign-in; an abandoned redirect), `AppHistoryTest`,
+  `FamilyTreeControllerTest` (Back order), `LayoutTest` (compact widths, pinch bounds),
+  Android host `AndroidGlueTest` (only the registered redirect is a callback; picked bytes
+  capped).
+- **Review fixes (PR #31).** Two P2 findings from the user's review (the first reproduced
+  with a gated regression test); both now have permanent tests:
+  - A second resume (screen off and on, a recreated activity) while a delivered callback's
+    code was being exchanged called `abandonRedirect` and threw away a successful sign-in.
+    `SessionManager.completeCallback` now leaves `Redirecting` for `Starting` as soon as it
+    takes the pending request, and only waiting for the browser can be abandoned
+    (`SessionManagerTest`: another resume during the exchange still signs in).
+  - A picked photo whose provider failed (an unreadable URI, a cloud file that can't be
+    downloaded) threw out of the picker's coroutine and could crash the app. The read is
+    now `readPicked` over a small `PickedSource`, which turns any provider or read failure
+    into `PickedFile.readFailed` (cancellation still propagates), with a last-resort catch
+    around it; the controller reports `PhotoError.UNREADABLE` ("This photo couldn't be
+    read…", English and Spanish) and sends nothing (`AndroidGlueTest`: failures opening,
+    reading and sizing; `FamilyTreeControllerTest`: an unreadable pick).
+- **Verification.** `:app:shared:jvmTest` (224 tests), `:app:shared:wasmJsTest` (224 in
+  the browser) and `:app:shared:testAndroidHostTest` (229) pass after the review fixes;
+  `:app:androidApp:assembleDebug` builds with no warnings in the new code. **Not run on a
+  device:** this machine's only emulator images are API 23 (below the app's minimum, 24),
+  with an API 27 image but no emulator set up for it, and a full sign-in needs the new
+  client in the Keycloak shared with another project. The README's "Running the Android
+  app" manual check is pending.
+- **Follow-up.** FT-021 (iOS) can reuse the phone layouts, `AppHistory` and the session
+  store; FT-022 (offline cache) and FT-023 (camera) build on this app.
+
 ## 2026-12-01 — FT-062 source types
 
 Status: **Done** (story complete) on `claude/FT-062-source-types`.
@@ -2430,7 +2492,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (38)** · **In progress (0)** · **To do (18)** · **Blocked (0)**
+**Done (39)** · **In progress (0)** · **To do (17)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2472,7 +2534,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-015 | Maternal/paternal "side" views | E2 | P1 | Done |
 | — | FT-016 | Activity feed UI + revert | E2 | P1 | Done |
 | — | FT-062 | Decide which citation source types come first | E7 | P2 | Done |
-| 13 | FT-020 | Android Compose screens | E3 | P3 | To do |
+| — | FT-020 | Android Compose screens | E3 | P3 | Done |
 | 14 | FT-021 | iOS Compose screens | E3 | P3 | To do |
 | 15 | FT-022 | Offline cache (SQLDelight) | E3 | P3 | To do |
 | 16 | FT-023 | Camera upload | E3 | P3 | To do |
@@ -2713,7 +2775,9 @@ desktop/shared build repair.
 
 ### E3 — Phase 3: Mobile
 
-- **FT-020 Android Compose screens.** `To do · P3 · #13`
+- **FT-020 Android Compose screens.** `Done · P3` — the shared client on Android: Custom Tab
+  sign-in with a Keystore-encrypted session, phone layouts, Back handling, the photo
+  picker (2026-12-01 FT-020 entry).
 - **FT-021 iOS Compose screens.** `To do · P3 · #14`
 - **FT-022 Offline cache** (SQLDelight) on mobile. `To do · P3 · #15`
 - **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.

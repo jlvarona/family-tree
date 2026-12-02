@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -72,7 +77,8 @@ internal fun TreeCanvas(
     Box(
         modifier
             .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(16.dp))
-            .background(Palette.surface, RoundedCornerShape(16.dp)),
+            .background(Palette.surface, RoundedCornerShape(16.dp))
+            .pinchToZoom(current = { zoom }, onZoom = { zoom = it }),
     ) {
         Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
             Box(Modifier.scaled(layout.width, layout.height, zoom)) {
@@ -108,6 +114,28 @@ internal fun TreeCanvas(
         )
     }
 }
+
+/**
+ * FT-020: two-finger pinch zooms between the smallest and largest zoom step. It looks at
+ * events before the scroll containers inside (the initial pass) and consumes them only
+ * while two or more fingers are down, so one finger still scrolls in both directions.
+ */
+private fun Modifier.pinchToZoom(current: () -> Float, onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        do {
+            val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (event.changes.count { it.pressed } >= 2) {
+                val factor = event.calculateZoom()
+                if (factor != 1f) onZoom(pinchedZoom(current(), factor))
+                event.changes.forEach { it.consume() }
+            }
+        } while (event.changes.any { it.pressed })
+    }
+}
+
+/** The zoom after a pinch by [factor], kept within the zoom steps. */
+internal fun pinchedZoom(zoom: Float, factor: Float): Float = (zoom * factor).coerceIn(ZOOM_STEPS.first(), ZOOM_STEPS.last())
 
 /** Lays the content out at its natural size and draws it scaled, reporting the scaled size to scrolling. */
 private fun Modifier.scaled(width: Float, height: Float, zoom: Float): Modifier = layout { measurable, _ ->

@@ -66,7 +66,13 @@ interface BrowserBridge {
  * A file the user chose: its browser-reported MIME type and size, and its bytes when
  * they were read (within the size cap and an accepted type), else null.
  */
-class PickedFile(val contentType: String, val size: Long, val bytes: ByteArray?)
+class PickedFile(
+    val contentType: String,
+    val size: Long,
+    val bytes: ByteArray?,
+    /** FT-020: the platform couldn't read the file (a provider failed to open or download it). */
+    val readFailed: Boolean = false,
+)
 
 class BrowserFeatureException(feature: String) : Exception("Browser feature unavailable: $feature")
 

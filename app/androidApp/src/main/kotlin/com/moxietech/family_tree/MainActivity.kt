@@ -1,25 +1,85 @@
 package com.moxietech.family_tree
 
+import android.app.Application
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.tooling.preview.Preview
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.moxietech.family_tree.android.AndroidAppConfig
+import com.moxietech.family_tree.android.FamilyTreeAndroid
+import com.moxietech.family_tree.android.FamilyTreeAndroidApp
 
+/**
+ * FT-020: keeps the app's session, API client and controller across configuration changes;
+ * they live as long as the activity's task.
+ */
+class FamilyTreeViewModel(application: Application) : AndroidViewModel(application) {
+    val app = FamilyTreeAndroid(
+        context = application,
+        settings = AndroidAppConfig(
+            issuer = BuildConfig.OIDC_ISSUER,
+            clientId = BuildConfig.OIDC_CLIENT_ID,
+            apiBaseUrl = BuildConfig.API_BASE_URL,
+            redirectUri = BuildConfig.OAUTH_REDIRECT_URI,
+        ),
+        scope = viewModelScope,
+    )
+}
+
+/**
+ * The Android entry point (FT-020): mounts the shared app and forwards the platform events
+ * to [FamilyTreeAndroid]: the sign-in redirect, resumes, the Back button and the photo
+ * picker. No feature code lives here.
+ */
 class MainActivity : ComponentActivity() {
+    private val model: FamilyTreeViewModel by viewModels()
+
+    private val photoPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        model.app.onPhotoPicked(uri)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-
-        setContent {
-            App()
-        }
+        val app = model.app
+        app.attach(this) { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        // A recreated activity (after a configuration change or process death) gets its
+        // original intent again: only a first launch can carry a redirect to finish.
+        app.start(if (savedInstanceState == null) intent?.data else null)
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    if (app.onBack()) return
+                    // Nothing left to go back to in the app: leave it as usual.
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            },
+        )
+        setContent { FamilyTreeAndroidApp(app) }
     }
-}
 
-@Preview
-@Composable
-fun AppAndroidPreview() {
-    App()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        model.app.onNewIntent(intent.data)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        model.app.onResumed()
+    }
+
+    override fun onDestroy() {
+        model.app.detach(this)
+        super.onDestroy()
+    }
 }

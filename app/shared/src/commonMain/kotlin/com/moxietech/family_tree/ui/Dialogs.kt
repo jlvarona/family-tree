@@ -82,14 +82,14 @@ private fun TreeFormPane(
     submitting: Boolean,
     content: @Composable () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
         Surface(
             modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
             color = Palette.surface,
             border = BorderStroke(1.dp, Palette.border),
             shape = MaterialTheme.shapes.large,
         ) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.padding(screenPadding()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 content()
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {

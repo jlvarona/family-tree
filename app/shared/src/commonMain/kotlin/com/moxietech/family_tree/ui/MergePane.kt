@@ -114,14 +114,14 @@ internal fun MergePeoplePane(
 ) {
     val records = merge.records
     val photos = controller.state.collectAsState().value.photos
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
         Surface(
             modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth(),
             color = Palette.surface,
             border = BorderStroke(1.dp, Palette.border),
             shape = MaterialTheme.shapes.large,
         ) {
-            Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Column(Modifier.padding(screenPadding()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Text(stringResource(Res.string.merge_title), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
                 Text(stringResource(Res.string.merge_intro), color = Palette.muted, fontSize = 13.sp)
                 PeoplePickers(merge, graph, label, controller)

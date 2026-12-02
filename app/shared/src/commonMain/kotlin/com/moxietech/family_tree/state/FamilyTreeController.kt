@@ -98,6 +98,23 @@ class FamilyTreeController(
         session.signOut()
     }
 
+    /**
+     * FT-020: the system Back button on an app. An open pane on the tree screen (a merge,
+     * the proposals or the activity) closes first, unless it is busy sending, then the selected
+     * person is deselected. True when Back was used here, false when the app should go back
+     * in its history instead.
+     */
+    fun closeTopPane(): Boolean {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return false
+        return when {
+            screen.merge != null -> true.also { cancelMerge() }
+            screen.proposals != null -> true.also { closeProposals() }
+            screen.activity != null -> true.also { closeActivity() }
+            screen.selectedPersonId != null -> true.also { selectPerson(null) }
+            else -> false
+        }
+    }
+
     fun navigate(route: Route) {
         if (route != _state.value.route) bridge.setHash(route.toFragment())
         showRoute(route)
@@ -752,6 +769,8 @@ class FamilyTreeController(
         val bytes = file.bytes
         // The reported size decides first: an oversized file was never read (bytes null).
         val error = when {
+            // FT-020: a file the platform couldn't read says so, not "too large" or "unsupported".
+            file.readFailed -> PhotoError.UNREADABLE
             format == null -> PhotoError.UNSUPPORTED_TYPE
             file.size <= 0 || bytes?.isEmpty() == true -> PhotoError.INVALID_IMAGE
             !MediaRules.isSizeAllowed(file.size) || bytes == null || !MediaRules.isSizeAllowed(bytes.size.toLong()) -> PhotoError.TOO_LARGE

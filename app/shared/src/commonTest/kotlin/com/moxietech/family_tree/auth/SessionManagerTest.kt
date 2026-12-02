@@ -436,6 +436,143 @@ class SessionManagerTest {
         assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), session.state.value)
     }
 
+    // --- FT-020: an app's persisted session -----------------------------------------------
+
+    private class MemoryStore(var saved: StoredSession? = null) : SessionStore {
+        var clears = 0
+
+        override fun load() = saved
+
+        override fun save(session: StoredSession) {
+            saved = session
+        }
+
+        override fun clear() {
+            clears++
+            saved = null
+        }
+    }
+
+    private fun appSession(store: SessionStore) =
+        SessionManager(config, bridge, endpoint.client, idleScope, clock = { now }, nowSeconds = { TEST_NOW }, store = store)
+
+    private val stored = StoredSession("refresh-saved", testJwt(idTokenPayload(nonce = null)), "user-1", "nonce-1", TEST_NOW + 1800)
+
+    @Test
+    fun anAppSavesTheRefreshTokenButNeverTheAccessToken() = runTest {
+        val store = MemoryStore()
+        val app = appSession(store)
+        bridge.url = "http://localhost:3000/#/trees/t1"
+        app.signIn("/trees/t1")
+        val request = pending()
+        endpoint.responses += HttpStatusCode.OK to tokens("access-1", idTokenFor(request))
+        bridge.url = "http://localhost:3000/#state=${request.state}&code=code-1"
+        app.start()
+
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+        val saved = store.saved!!
+        assertEquals(listOf("refresh-1", "user-1", request.nonce), listOf(saved.refreshToken, saved.subject, saved.nonce))
+        assertEquals(TEST_NOW + 1800, saved.refreshExpiresAtEpochSeconds)
+        assertFalse("access-1" in saved.toString())
+
+        app.signOut()
+        assertNull(store.saved, "sign-out forgets the saved session")
+    }
+
+    @Test
+    fun anAppRestoresItsSavedSessionByRefreshingWithoutARedirect() = runTest {
+        val store = MemoryStore(stored)
+        bridge.storage[SessionManager.ACTIVE_KEY] = "1"
+        val app = appSession(store)
+        endpoint.responses += HttpStatusCode.OK to tokens("access-2", refresh = "refresh-2")
+        app.start()
+
+        assertTrue(bridge.navigations.isEmpty(), "never a prompt=none redirect")
+        assertEquals("refresh-saved", endpoint.calls.single()["refresh_token"])
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+        assertEquals("access-2", assertIs<TokenResult.Token>(app.accessToken()).value)
+        assertEquals("refresh-2", store.saved?.refreshToken, "the rotated refresh token is saved")
+    }
+
+    @Test
+    fun aRefusedOrExpiredSavedSessionSignsOutAndIsForgotten() = runTest {
+        val refused = MemoryStore(stored)
+        val app = appSession(refused)
+        endpoint.responses += HttpStatusCode.BadRequest to """{"error":"invalid_grant"}"""
+        app.start()
+        assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), app.state.value)
+        assertNull(refused.saved)
+
+        val expired = MemoryStore(stored.copy(refreshExpiresAtEpochSeconds = TEST_NOW - 1))
+        val calls = endpoint.calls.size
+        val later = appSession(expired)
+        later.start()
+        assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), later.state.value)
+        assertEquals(calls, endpoint.calls.size, "no request with an expired refresh token")
+        assertNull(expired.saved)
+    }
+
+    @Test
+    fun anAppOfflineAtStartStaysSignedInAndReportsTheServiceUnavailable() = runTest {
+        val store = MemoryStore(stored)
+        val app = appSession(store)
+        endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
+        app.start()
+
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+        endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
+        assertEquals(TokenResult.Unavailable, app.accessToken())
+        assertEquals(stored, store.saved, "kept for the next try")
+
+        endpoint.responses += HttpStatusCode.OK to tokens("access-2")
+        assertEquals("access-2", assertIs<TokenResult.Token>(app.accessToken()).value)
+    }
+
+    @Test
+    fun anAppWithNothingSavedShowsTheSignInScreen() = runTest {
+        val app = appSession(MemoryStore())
+        app.start()
+        assertEquals(AuthState.SignedOut(), app.state.value)
+        assertTrue(endpoint.calls.isEmpty())
+    }
+
+    @Test
+    fun returningWithoutFinishingTheSignInShowsTheSignInScreenAgain() = runTest {
+        session.signIn("/trees/t1")
+        assertEquals(AuthState.Redirecting, session.state.value)
+        session.abandonRedirect()
+        assertEquals(AuthState.SignedOut(), session.state.value)
+        assertNull(bridge.storage[SessionManager.PENDING_KEY])
+
+        // Only a sign-in under way is abandoned.
+        signInFrom()
+        session.abandonRedirect()
+        assertEquals(AuthState.SignedIn("user-1"), session.state.value)
+    }
+
+    @Test
+    fun anotherResumeWhileTheCodeIsBeingExchangedDoesNotCancelTheSignIn() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/t1"
+        session.signIn("/trees/t1")
+        val request = pending()
+        endpoint.gate = CompletableDeferred()
+        endpoint.responses += HttpStatusCode.OK to tokens("access-1", idTokenFor(request))
+        bridge.url = "http://localhost:3000/#state=${request.state}&code=code-1"
+        val callback = async { session.start() }
+        endpoint.entered.await()
+
+        // No longer waiting for the browser: an app resumed again here (screen off and on,
+        // a recreated activity) must not abandon the exchange of the one-time code.
+        assertEquals(AuthState.Starting, session.state.value)
+        session.abandonRedirect()
+        endpoint.gate!!.complete(Unit)
+        callback.await()
+
+        assertEquals(AuthState.SignedIn("user-1"), session.state.value)
+        assertEquals(TokenResult.Token("access-1", 1), session.accessToken())
+        assertNull(bridge.storage[SessionManager.PENDING_KEY])
+    }
+
     @Test
     fun signOutForgetsTheSessionThenEndsItAtKeycloak() = runTest {
         signInFrom()

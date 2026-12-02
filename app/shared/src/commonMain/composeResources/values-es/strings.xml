@@ -184,6 +184,7 @@
     <string name="photo_hint">JPEG o PNG, hasta 20 MB. Se eliminan del archivo la ubicación y otros datos ocultos.</string>
     <string name="photo_error_type">Elige una imagen JPEG o PNG.</string>
     <string name="photo_error_size">Esa imagen ocupa más de 20 MB.</string>
+    <string name="photo_error_unreadable">No se pudo leer esta foto. Vuelve a intentarlo o elige otra.</string>
     <string name="photo_error_invalid">Ese archivo no se pudo leer como imagen. Elige otro.</string>
     <string name="photo_error_changed">Esta persona cambió mientras tanto. La página se ha actualizado; inténtalo de nuevo.</string>
     <string name="photo_error_upload">No se pudo enviar la foto al almacenamiento. Comprueba tu conexión e inténtalo de nuevo.</string>
