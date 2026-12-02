@@ -155,34 +155,36 @@ class AndroidBridge internal constructor(
 
     override fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) {
         val launch = launchCamera ?: return
+        var target: File? = null
         try {
-            val target = capture.newTarget()
-            pendingPhoto = PhotoRequest(maxBytes, onTaken)
-            launch(FileProvider.getUriForFile(context, cameraAuthority(context), target))
+            val file = capture.newTarget().also { target = it }
+            pendingPhoto = PhotoRequest(file, maxBytes, onTaken)
+            launch(FileProvider.getUriForFile(context, cameraAuthority(context), file))
         } catch (e: Exception) {
             // No camera app after all, or the file can't be prepared: nothing opens.
             pendingPhoto = null
-            capture.discard()
+            target?.let(capture::discard)
         }
     }
 
     /**
-     * The camera app's answer ([saved] is false when the user cancelled). The photo is read and
-     * downscaled on IO, then deleted; a result for a request this process didn't make (it was
-     * stopped while the camera was open) only deletes the file.
+     * The camera app's answer ([saved] is false when the user cancelled). The request's own file
+     * is read and downscaled on IO, then deleted; no other shot's file is touched. A result for a
+     * request this process didn't make (it was stopped while the camera was open) is dropped, and
+     * its file is removed by the next shot as no shot owns it.
      */
     suspend fun deliverPhoto(saved: Boolean) {
-        val request = pendingPhoto
+        val request = pendingPhoto ?: return
         pendingPhoto = null
-        if (request == null || !saved) {
-            withContext(Dispatchers.IO) { capture.discard() }
+        if (!saved) {
+            withContext(Dispatchers.IO) { capture.discard(request.file) }
             return
         }
-        val photo = withContext(Dispatchers.IO) { capture.read(request.maxBytes) }
+        val photo = withContext(Dispatchers.IO) { capture.read(request.file, request.maxBytes) }
         request.onTaken(photo)
     }
 
-    private class PhotoRequest(val maxBytes: Long, val onTaken: (PickedFile) -> Unit)
+    private class PhotoRequest(val file: File, val maxBytes: Long, val onTaken: (PickedFile) -> Unit)
 
     private class PickRequest(val accept: List<String>, val maxBytes: Long, val onPicked: (PickedFile) -> Unit)
 

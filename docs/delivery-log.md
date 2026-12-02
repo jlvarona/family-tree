@@ -26,16 +26,17 @@ Status: **Done** (story complete) on `claude/FT-023-camera-upload`.
   - `PersonPage` shows *Take photo* (EN/ES) beside *Add photo* only when the platform has a camera.
   - `auth/CameraPhoto` holds the target sizes and Android's decoder subsampling.
 - **Android.**
-  - `MainActivity` registers `ActivityResultContracts.TakePicture`. The system camera app writes into `CameraCapture`'s one file in `cache/camera/`, shared through a `FileProvider` (`${applicationId}.camera`, `res/xml/camera_paths.xml`).
+  - `MainActivity` registers `ActivityResultContracts.TakePicture`. The system camera app writes into a file of the shot's own in `cache/camera/` (`CameraCapture`), shared through a `FileProvider` (`${applicationId}.camera`, `res/xml/camera_paths.xml`).
   - The app has no CAMERA permission; declaring one would make `ACTION_IMAGE_CAPTURE` fail until granted. `<queries>` for `IMAGE_CAPTURE` lets `canTakePhoto` find the camera app on Android 11+.
-  - `downscaleCameraPhoto` decodes subsampled, applies the Exif orientation, scales and re-encodes. The capture file is deleted after every shot, cancel or failure, and before each new shot (a stopped process's leftover).
+  - `downscaleCameraPhoto` decodes subsampled, applies the Exif orientation, scales and re-encodes. A shot's file is deleted after the shot, a cancel or a failure; a new shot removes files no shot owns (a stopped process's leftover).
   - `androidx.core` is now an explicit `androidMain` dependency.
 - **iOS.** `IosCamera`: `UIImagePickerController` in camera mode, offered only when the camera source is available (not the simulator). The image is redrawn at the target size off the main thread (drawing applies the orientation) and sent as JPEG. `NSCameraUsageDescription` is in `Info.plist` and both `InfoPlist.strings`. Not compiled, like the rest of iOS (FT-021).
 - **Verification.**
   - `:app:shared:jvmTest` 262 (+10): `CameraPhotoTest` (5: scaling, never enlarging, thin images, subsampling) and 5 controller tests (camera upload through the same flow, no camera, cancel, unreadable and too large, non-owner).
-  - `:app:shared:testAndroidHostTest` 248 (+15, including `CameraCaptureTest` 5: encoded and deleted, over the cap unread, undecodable unreadable, nothing written, leftovers removed).
+  - `:app:shared:testAndroidHostTest` 248 (+15, including `CameraCaptureTest` 5 at first: encoded and deleted, over the cap unread, undecodable unreadable, nothing written, leftovers removed; 250 after the review fix).
   - `:app:shared:wasmJsTest` 242 pass, and `:app:androidApp:assembleDebug` builds. The merged manifest has no CAMERA permission.
   - On the emulator (virtual-scene back camera): *Take photo* opened the system camera with no permission prompt. The accepted shot was uploaded and shown as the profile photo, and `cache/camera` was empty afterwards.
+- **Review fix (PR #36).** *A second shot could lose its file.* All shots shared `capture.jpg`, and reading one deleted every file in the folder. Tapping *Take photo* again while the first shot was still being encoded let the first shot's clean-up delete the second's file (or the second's preparation delete the first's). Now each shot owns a uniquely named file from `newTarget` until `read(file)`/`discard(file)` deletes just that file. `newTarget` removes only files no shot owns, behind a lock, as reading runs on IO. `CameraCaptureTest` (7) adds an overlapping-shot test (the first shot's encoding held by a latch while a second file is created and written) and a test that a new shot keeps owned files. Both fail with the old whole-folder clean-up put back. Verified again: `jvmTest` 262, `testAndroidHostTest` 250, `assembleDebug`, and an emulator shot (uploaded and finalized, `cache/camera` empty afterwards).
 - **Follow-up.** A camera for citation scans, once there is a citation-creation screen. The iOS camera needs a check on a real iPhone.
 
 ## 2026-12-02 — FT-022 Offline cache (SQLDelight)

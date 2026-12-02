@@ -11,36 +11,48 @@ import com.moxietech.family_tree.auth.readPicked
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 
 /**
- * FT-023: the one file the system camera app writes a photo into, in the app's private cache
- * ([dir], shared with the camera app only through a `FileProvider` grant for that one shot).
- * The photo is never kept: [read] deletes it whatever the outcome, [discard] deletes it after
- * a cancel, and [newTarget] removes anything a stopped process left behind.
+ * FT-023: the files the system camera app writes photos into, in the app's private cache
+ * ([dir], shared with the camera app only through a `FileProvider` grant for one shot).
+ *
+ * Each shot owns its own file from [newTarget] until [read] or [discard] deletes it, so a
+ * second shot started while the first is still being encoded never touches the first's file,
+ * nor the first's clean-up the second's. Photos are never kept: [newTarget] also removes files
+ * no shot owns any more (left by a process stopped while the camera was open).
  */
 internal class CameraCapture(
     private val dir: File,
     /** The photo file as the JPEG to upload (Android: [downscaleCameraPhoto]); may throw. */
     private val encode: (File) -> ByteArray = ::downscaleCameraPhoto,
 ) {
-    val file: File get() = File(dir, FILE_NAME)
+    // Touched from the main thread (new shots) and IO (reading, clean-up).
+    private val lock = Any()
+    private val owned = mutableSetOf<String>()
 
-    /** An empty capture directory and the file the camera app should write. */
-    fun newTarget(): File {
-        discard()
+    /** A new file for one shot, owned until [read] or [discard]; files no shot owns are removed first. */
+    fun newTarget(): File = synchronized(lock) {
+        dir.listFiles()?.filter { it.name !in owned }?.forEach { it.delete() }
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("The camera directory can't be created")
-        return file
+        val file = File(dir, "$PREFIX${UUID.randomUUID()}.jpg")
+        owned += file.name
+        file
     }
 
-    /** The photo as the controller expects it (size cap, failures as an unreadable file), then deleted. */
-    fun read(maxBytes: Long): PickedFile = try {
+    /** [file]'s photo as the controller expects it (size cap, failures as an unreadable file), then deleted. */
+    fun read(file: File, maxBytes: Long): PickedFile = try {
         readPicked(EncodedSource(file, encode), listOf(CameraPhoto.CONTENT_TYPE), maxBytes)
     } finally {
-        discard()
+        discard(file)
     }
 
-    fun discard() {
-        dir.listFiles()?.forEach { it.delete() }
+    /** Deletes [file] and releases it; no other shot's file is touched. */
+    fun discard(file: File) {
+        synchronized(lock) {
+            file.delete()
+            owned -= file.name
+        }
     }
 
     /** The encoded photo, made once on first use, so its size is known before it is "read". */
@@ -59,7 +71,7 @@ internal class CameraCapture(
 
     companion object {
         const val DIRECTORY = "camera"
-        const val FILE_NAME = "capture.jpg"
+        private const val PREFIX = "capture-"
     }
 }
 
