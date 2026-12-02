@@ -180,6 +180,7 @@
     <string name="photo_alt">Foto de %1$s</string>
     <string name="photo_add">Añadir foto</string>
     <string name="photo_change">Cambiar foto</string>
+    <string name="photo_take">Hacer foto</string>
     <string name="photo_remove">Quitar foto</string>
     <string name="photo_saving">Guardando la foto…</string>
     <string name="photo_hint">JPEG o PNG, hasta 20 MB. Se eliminan del archivo la ubicación y otros datos ocultos.</string>

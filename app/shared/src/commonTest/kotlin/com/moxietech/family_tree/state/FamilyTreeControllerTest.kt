@@ -1848,6 +1848,84 @@ class FamilyTreeControllerTest {
         assertTrue(api.calls.none { it.startsWith("presign") || it.startsWith("photo:") })
     }
 
+    // --- FT-023 camera upload ------------------------------------------------------------
+
+    @Test
+    fun aPhotoFromTheCameraGoesThroughTheSameUpload() = runTest {
+        val controller = openPersonPage()
+        bridge.cameraAvailable = true
+        bridge.takenPhoto = jpegFile()
+        assertTrue(controller.canTakePhoto)
+
+        controller.takePhoto()
+        runCurrent()
+
+        assertEquals(listOf(MediaRules.MAX_UPLOAD_BYTES), bridge.photoRequests, "the cap is passed to the camera")
+        assertTrue(bridge.pickRequests.isEmpty(), "the file chooser isn't opened")
+        assertTrue("presign:m1:PROFILE_PHOTO:image/jpeg:100" in api.calls)
+        assertEquals(listOf("https://store.test/uploads/m1?X-Amz-Signature=x" to 100), transfer.uploads)
+        assertEquals("m1", controller.page.person.valueOrNull?.profileMediaId)
+        assertNull(controller.page.photo, "nothing pending")
+    }
+
+    @Test
+    fun withoutACameraTakePhotoDoesNothing() = runTest {
+        val controller = openPersonPage()
+        bridge.takenPhoto = jpegFile()
+
+        assertFalse(controller.canTakePhoto)
+        controller.takePhoto()
+        runCurrent()
+
+        assertTrue(bridge.photoRequests.isEmpty())
+        assertTrue(api.calls.none { it.startsWith("presign") })
+    }
+
+    @Test
+    fun aCancelledCameraChangesNothing() = runTest {
+        val controller = openPersonPage()
+        bridge.cameraAvailable = true
+
+        controller.takePhoto()
+        runCurrent()
+
+        assertEquals(1, bridge.photoRequests.size)
+        assertNull(controller.page.photo)
+        assertTrue(api.calls.none { it.startsWith("presign") })
+    }
+
+    @Test
+    fun aCameraPhotoThatCantBeReadOrIsTooLargeIsReportedAndNothingIsSent() = runTest {
+        val controller = openPersonPage()
+        bridge.cameraAvailable = true
+
+        bridge.takenPhoto = PickedFile(contentType = "", size = -1, bytes = null, readFailed = true)
+        controller.takePhoto()
+        assertEquals(PhotoError.UNREADABLE, controller.page.photo?.error)
+
+        bridge.takenPhoto = PickedFile("image/jpeg", MediaRules.MAX_UPLOAD_BYTES + 1, ByteArray(1))
+        controller.takePhoto()
+        assertEquals(PhotoError.TOO_LARGE, controller.page.photo?.error)
+
+        runCurrent()
+        assertTrue(api.calls.none { it.startsWith("presign") })
+        assertTrue(transfer.uploads.isEmpty())
+    }
+
+    @Test
+    fun onlyTheOwnerCanTakeAPhoto() = runTest {
+        api.tree = api.tree.copy(ownerAccountId = "someone-else")
+        val controller = openPersonPage()
+        bridge.cameraAvailable = true
+        bridge.takenPhoto = jpegFile()
+
+        controller.takePhoto()
+        runCurrent()
+
+        assertTrue(bridge.photoRequests.isEmpty(), "no camera for a non-owner")
+        assertTrue(api.calls.none { it.startsWith("presign") })
+    }
+
     @Test
     fun aPersonPagePhotoLoadsThroughAShortLivedLinkAndRetriesAfterAFailure() = runTest {
         api.replacePerson(personOf("kid").copy(profileMediaId = "m9"))

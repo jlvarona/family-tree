@@ -613,6 +613,19 @@ class FamilyTreeController(
         bridge.pickFile(MediaRules.SUPPORTED_CONTENT_TYPES, MediaRules.MAX_UPLOAD_BYTES) { file -> onPhotoPicked(page.instance, file) }
     }
 
+    /** FT-023: whether the person page offers *Take photo* (the mobile apps, on a device with a camera). */
+    val canTakePhoto: Boolean get() = bridge.canTakePhoto
+
+    /**
+     * FT-023: takes the photo with the camera for the person on screen; it then goes through the
+     * same checks and upload as a chosen file. Nothing happens if the user cancels.
+     */
+    fun takePhoto() {
+        if (!bridge.canTakePhoto) return
+        val page = editablePhotoPage() ?: return
+        bridge.takePhoto(MediaRules.MAX_UPLOAD_BYTES) { file -> onPhotoPicked(page.instance, file) }
+    }
+
     /** Retries the failed step of the last photo change, reusing what already succeeded. */
     fun retryPhoto() {
         val page = editablePhotoPage() ?: return

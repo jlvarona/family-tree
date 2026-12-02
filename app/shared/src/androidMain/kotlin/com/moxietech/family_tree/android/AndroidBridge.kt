@@ -5,9 +5,12 @@ import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import androidx.browser.customtabs.CustomTabsIntent
+import androidx.core.content.FileProvider
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.PickedFile
@@ -16,6 +19,7 @@ import com.moxietech.family_tree.auth.readPicked
 import com.moxietech.family_tree.navigation.AppHistory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
 import java.io.InputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -31,6 +35,8 @@ import java.security.SecureRandom
  *   comes back to the activity, which hands it to [deliverRedirect].
  * - Random bytes from [SecureRandom], SHA-256 from [MessageDigest].
  * - [pickFile] opens the system photo picker through the activity ([attach]).
+ * - [takePhoto] (FT-023) asks the system camera app for one photo, written to [CameraCapture]'s
+ *   private file through a `FileProvider` grant; the app itself needs no camera permission.
  */
 class AndroidBridge internal constructor(
     redirectUri: String,
@@ -42,20 +48,26 @@ class AndroidBridge internal constructor(
     private val random = SecureRandom()
     private var activity: Activity? = null
     private var launchPicker: (() -> Unit)? = null
+    private var launchCamera: ((Uri) -> Unit)? = null
     private var pendingPick: PickRequest? = null
+    private val camera = CameraShots(CameraCapture(File(context.cacheDir, CameraCapture.DIRECTORY))) { file ->
+        FileProvider.getUriForFile(context, cameraAuthority(context), file)
+    }
 
     override val origin: String = redirectUri
 
-    /** The current activity, which opens Custom Tabs and the photo picker; [detach] when it goes. */
-    fun attach(activity: Activity, launchPicker: () -> Unit) {
+    /** The current activity, which opens Custom Tabs, the photo picker and the camera; [detach] when it goes. */
+    fun attach(activity: Activity, launchPicker: () -> Unit, launchCamera: (Uri) -> Unit) {
         this.activity = activity
         this.launchPicker = launchPicker
+        this.launchCamera = launchCamera
     }
 
     fun detach(activity: Activity) {
         if (this.activity === activity) {
             this.activity = null
             launchPicker = null
+            launchCamera = null
         }
     }
 
@@ -132,6 +144,41 @@ class AndroidBridge internal constructor(
         request.onPicked(picked)
     }
 
+    /**
+     * FT-023: a device with a camera and an app that takes pictures for others (`<queries>` in the
+     * app's manifest makes the camera app visible on Android 11 and later).
+     */
+    override val canTakePhoto: Boolean by lazy {
+        val packages = context.packageManager
+        packages.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) &&
+            Intent(MediaStore.ACTION_IMAGE_CAPTURE).resolveActivity(packages) != null
+    }
+
+    override fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) {
+        val launch = launchCamera ?: return
+        camera.take(launch, maxBytes, onTaken)
+    }
+
+    /**
+     * The camera app's answer ([saved] is false when the user cancelled), claimed for the shot
+     * waiting now. Call it on the main thread as the result arrives, so a *Take photo* tapped
+     * before the file work starts only concerns a new shot; then [deliverPhoto] the claim.
+     */
+    internal fun claimPhoto(saved: Boolean): CameraShots.Claim = camera.claim(saved)
+
+    /**
+     * The claimed result's file work on IO (the shot's file read, downscaled and deleted, or only
+     * deleted; for a result no shot was waiting for, the files no shot owns), then the photo, if
+     * any, handed to the page on the calling (main) thread.
+     */
+    internal suspend fun deliverPhoto(claim: CameraShots.Claim) {
+        val delivered = withContext(Dispatchers.IO) { claim.process() } ?: return
+        delivered.hand()
+    }
+
+    /** Removes camera files a stopped process left behind; nothing owns one at start. */
+    suspend fun discardCameraLeftovers() = withContext(Dispatchers.IO) { camera.discardLeftovers() }
+
     private class PickRequest(val accept: List<String>, val maxBytes: Long, val onPicked: (PickedFile) -> Unit)
 
     /** A picked URI through its content provider. */
@@ -147,6 +194,9 @@ class AndroidBridge internal constructor(
                 .use { it.readAtMost(maxBytes) }
     }
 }
+
+/** FT-023: the `FileProvider` authority the app module's manifest declares for camera photos. */
+internal fun cameraAuthority(context: Context): String = context.packageName + ".camera"
 
 /** The stream's bytes, or null when it holds more than [max]. */
 internal fun InputStream.readAtMost(max: Long): ByteArray? {

@@ -5,6 +5,18 @@
     <uses-permission android:name="android.permission.INTERNET"/>
 
     <!--
+        FT-023: photos come from the system camera app (ACTION_IMAGE_CAPTURE), so the app has no
+        CAMERA permission; declaring one would make that intent fail until it was granted. The
+        query makes the camera app visible on Android 11+, to offer "Take photo" only when one exists.
+    -->
+    <uses-feature android:name="android.hardware.camera.any" android:required="false"/>
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE"/>
+        </intent>
+    </queries>
+
+    <!--
         FT-020: no backup, so the encrypted session (whose key can't leave the Keystore anyway)
         and cached family data never leave the device. Cleartext HTTP only for local
         development, in debug builds (src/debug/res/xml/network_security_config.xml).
@@ -40,6 +52,19 @@
                 <data android:scheme="com.moxietech.familytree"/>
             </intent-filter>
         </activity>
+        <!--
+            FT-023: hands the camera app write access to the one capture file in the app's cache
+            (res/xml/camera_paths.xml) for a single shot; the authority is AndroidBridge's cameraAuthority.
+        -->
+        <provider
+                android:name="androidx.core.content.FileProvider"
+                android:authorities="${applicationId}.camera"
+                android:exported="false"
+                android:grantUriPermissions="true">
+            <meta-data
+                    android:name="android.support.FILE_PROVIDER_PATHS"
+                    android:resource="@xml/camera_paths"/>
+        </provider>
     </application>
 
 </manifest>

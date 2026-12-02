@@ -31,7 +31,7 @@ chosen anchor (`GET …/people/{id}/side`, the web *Side* view) and "Side of [pa
 parent, so the user picks the parent and nothing infers mother or father. FT-016 adds the activity feed for the tree owner and
 whole-tree admins (`GET …/activity`, the web *Activity* pane) and reverts a record's latest change through the same
 write checks (`POST …/activity/{entryId}/revert`). FT-020 brings the same client to Android (Custom Tab sign-in
-with a Keystore-encrypted session, phone layouts below 600 dp), and FT-021 to iOS (an `ASWebAuthenticationSession` sign-in sheet with the session in the Keychain; written on Windows, so not yet built on a Mac); FT-022 keeps what was viewed readable offline on both (read-only, with a banner); desktop still uses the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
+with a Keystore-encrypted session, phone layouts below 600 dp), and FT-021 to iOS (an `ASWebAuthenticationSession` sign-in sheet with the session in the Keychain; written on Windows, so not yet built on a Mac); FT-022 keeps what was viewed readable offline on both (read-only, with a banner), and FT-023 adds *Take photo* for profile photos on both; desktop still uses the starter UI. See [the delivery log](docs/delivery-log.md) for the current backlog and verification.
 
 Current roadmap phase: **1. Foundations** — accounts, trees, people, unions, events, sources; full-tree and
 ancestor/descendant views on web; photo upload.

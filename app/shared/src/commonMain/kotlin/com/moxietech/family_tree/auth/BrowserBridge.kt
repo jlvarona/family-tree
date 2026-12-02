@@ -60,6 +60,17 @@ interface BrowserBridge {
      * default (non-browser platforms) never offers a file.
      */
     fun pickFile(accept: List<String>, maxBytes: Long, onPicked: (PickedFile) -> Unit) = Unit
+
+    /** FT-023: true when [takePhoto] can open a camera (the mobile apps on a device that has one). */
+    val canTakePhoto: Boolean get() = false
+
+    /**
+     * FT-023: opens the camera for one photo. [onTaken] runs later with the photo as a JPEG
+     * downscaled to [CameraPhoto.MAX_EDGE] (read like [pickFile]: bytes only within [maxBytes],
+     * [PickedFile.readFailed] when it can't be read), or not at all if the user cancels. Nothing
+     * is kept on the device. The default (no camera) does nothing.
+     */
+    fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) = Unit
 }
 
 /**

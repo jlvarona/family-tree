@@ -78,6 +78,16 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
         // Already running (a recreated activity): its old intent must never be replayed.
         if (started) return
         started = true
+        // FT-023: a camera photo whose result never came back (the app was stopped meanwhile).
+        scope.launch {
+            try {
+                bridge.discardCameraLeftovers()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Best effort: the next shot removes leftovers again.
+            }
+        }
         val controller = controller ?: return
         if (deliver(intentData)) redirectDelivered = true
         controller.start()
@@ -99,7 +109,7 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
 
     fun onBack(): Boolean = controller?.closeTopPane() == true || bridge.back()
 
-    fun attach(activity: Activity, launchPicker: () -> Unit) = bridge.attach(activity, launchPicker)
+    fun attach(activity: Activity, launchPicker: () -> Unit, launchCamera: (Uri) -> Unit) = bridge.attach(activity, launchPicker, launchCamera)
 
     fun detach(activity: Activity) = bridge.detach(activity)
 
@@ -113,6 +123,22 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
                 throw e
             } catch (e: Exception) {
                 // Dropped: the photo control stays as it was and the user can pick again.
+            }
+        }
+    }
+
+    /** FT-023: the camera app's answer; the photo file is deleted whatever happens. */
+    fun onPhotoTaken(saved: Boolean) {
+        // Claimed here, in the activity-result callback, before any coroutine or thread switch:
+        // a shot started afterwards is a new one and never receives this result.
+        val claim = bridge.claimPhoto(saved)
+        scope.launch {
+            try {
+                bridge.deliverPhoto(claim)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Dropped like a failed pick: the photo control stays as it was.
             }
         }
     }

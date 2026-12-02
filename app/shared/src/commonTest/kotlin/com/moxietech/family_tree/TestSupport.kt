@@ -96,6 +96,19 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
         val readable = file.readFailed || (file.size <= maxBytes && file.contentType in accept)
         onPicked(if (readable) file else PickedFile(file.contentType, file.size, null))
     }
+
+    /** FT-023: whether the "device" has a camera, and the photo it takes next (null: cancelled). */
+    var cameraAvailable = false
+    var takenPhoto: PickedFile? = null
+    val photoRequests = mutableListOf<Long>()
+
+    override val canTakePhoto: Boolean get() = cameraAvailable
+
+    override fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) {
+        photoRequests += maxBytes
+        val photo = takenPhoto ?: return
+        onTaken(if (photo.readFailed || photo.size <= maxBytes) photo else PickedFile(photo.contentType, photo.size, null))
+    }
 }
 
 /** FT-008: records presigned transfers; each call fails with the next queued failure, if any. */
