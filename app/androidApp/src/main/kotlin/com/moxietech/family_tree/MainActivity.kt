@@ -12,9 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.moxietech.family_tree.android.AndroidAppConfig
 import com.moxietech.family_tree.android.FamilyTreeAndroid
 import com.moxietech.family_tree.android.FamilyTreeAndroidApp
+import com.moxietech.family_tree.auth.NativeAppConfig
 
 /**
  * FT-020: keeps the app's session, API client and controller across configuration changes;
@@ -23,7 +23,7 @@ import com.moxietech.family_tree.android.FamilyTreeAndroidApp
 class FamilyTreeViewModel(application: Application) : AndroidViewModel(application) {
     val app = FamilyTreeAndroid(
         context = application,
-        settings = AndroidAppConfig(
+        settings = NativeAppConfig(
             issuer = BuildConfig.OIDC_ISSUER,
             clientId = BuildConfig.OIDC_CLIENT_ID,
             apiBaseUrl = BuildConfig.API_BASE_URL,

@@ -5,3 +5,14 @@ PRODUCT_BUNDLE_IDENTIFIER=com.moxietech.family_tree.family-tree$(TEAM_ID)
 
 CURRENT_PROJECT_VERSION=1
 MARKETING_VERSION=1.0
+
+// FT-021: the app's settings, copied into Info.plist and read by FamilyTreeIos. The defaults
+// are the local stack (the simulator reaches the Mac's localhost directly). In an xcconfig,
+// "//" starts a comment, so URLs write it as "/$()/". Override them in Config.local.xcconfig
+// (git-ignored), e.g. FT_API_BASE_URL = https:/$()/api.example.com
+FT_OIDC_ISSUER = http:/$()/localhost:8081/realms/family-tree
+FT_OIDC_CLIENT_ID = family-tree-ios
+FT_API_BASE_URL = http:/$()/localhost:8080
+FT_OAUTH_REDIRECT_URI = com.moxietech.familytree:/oauth/callback
+
+#include? "Config.local.xcconfig"

@@ -9,6 +9,49 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-01 — FT-021 iOS Compose screens
+
+Status: **Done** (story complete) on `claude/FT-021-ios-screens`; the shared tests pass,
+but the iOS code was written on Windows and **has not been compiled or run** (see
+Verification).
+
+- **Why.** Phase 3's second platform: the iOS app still showed the starter screen, while
+  every screen and the Android glue's design were ready to reuse.
+- **Decided by the user** (decisions table, "iOS client (FT-021)"): the sign-in in an
+  `ASWebAuthenticationSession` sheet; a separate public Keycloak client `family-tree-ios`;
+  the session kept in the Keychain; no macOS CI job for now; done when the shared tests
+  pass, with the build and the simulator check pending.
+- **Shared with Android (common `auth/`).** `NativeAppConfig` (was `AndroidAppConfig`, now
+  also matching the redirect), `SecretSessionStore` over a platform `SecretValues` (was
+  `AndroidSessionStore`; Android's `SecureStore` implements `SecretValues`), and
+  `readPicked` over a `PickedSource` that reads with a cap (was Android-only). Android
+  behaves the same; its tests for these moved to `NativeAppTest`.
+- **iOS glue (`app/shared` iosMain, `ios/`).**
+  - `IosBridge`:
+    - `AppHistory` for URLs;
+    - the `Keychain` (generic passwords, `AfterFirstUnlockThisDeviceOnly`) for what the web keeps in sessionStorage;
+    - `SecRandomCopyBytes`, and CommonCrypto SHA-256;
+    - Keycloak in an `ASWebAuthenticationSession` sheet: its redirect goes to `AppHistory.deliverRedirect` plus `SessionManager.start`; a closed sheet goes to `abandonRedirect`;
+    - `PHPickerViewController` for photos: a JPEG or PNG is read as it is; any other image (HEIC) is converted to JPEG, only when the original is within the cap.
+  - `FamilyTreeIos` (one per process): the session with `SecretSessionStore` over the Keychain, Ktor Darwin clients, the controller, and the settings from `Info.plist`. The first launch after an install clears the Keychain service, because items outlive an uninstall.
+  - `FamilyTreeIosApp`: the edge-swipe back gesture (`BackHandler`, then `closeTopPane`, then a route back). `MainViewController()` mounts it.
+- **Xcode project.** `Config.xcconfig` holds the `FT_*` settings (defaults: the local
+  stack; `#include? "Config.local.xcconfig"`, git-ignored). `Info.plist` gains the settings
+  keys, `CFBundleDisplayName`, `CFBundleLocalizations` and `NSAllowsLocalNetworking`.
+  `en.lproj` and `es.lproj` `InfoPlist.strings` give the app name ("Family Tree",
+  "Árbol familiar"), and `es` is added to the known regions. The Ktor Darwin engine is in
+  the version catalog.
+- **Keycloak.** `ops/keycloak/realm-export.json` adds `family-tree-ios`: public,
+  standard flow, PKCE S256, the custom-scheme redirect, and the `family-tree-server`
+  audience mapper.
+- **Verification.**
+  - `:app:shared:jvmTest` (232 tests) and `:app:shared:wasmJsTest` (232 in the browser) pass; the new `NativeAppTest` covers settings, redirect matching, the picked-file rules (failures, oversized, unsupported or unsized, content larger than reported) and the stored session.
+  - `:app:shared:testAndroidHostTest` (233) passes, and `:app:androidApp:assembleDebug` builds.
+  - **Not compiled:** Kotlin/Native iOS targets build only on macOS. The interop calls (Keychain, CommonCrypto, AuthenticationServices, PhotosUI, UIKit) and `BackHandler` were checked against the Compose 1.12.2 sources in the Gradle cache where possible, but not compiled. `:app:shared:iosSimulatorArm64Test`, the Xcode build and the README's "Running the iOS app" manual check are pending until someone runs them on a Mac.
+- **Follow-up.**
+  - The phone toolbar hides *Add person* and *Link child* past the screen edge (found in the Android device check). The fix is a separate small PR.
+  - A macOS CI job when it's wanted.
+
 ## 2026-12-01 — FT-020 Android Compose screens
 
 Status: **Done** (story complete) on `claude/FT-020-android-screens`; automated checks
@@ -2497,7 +2540,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (39)** · **In progress (0)** · **To do (17)** · **Blocked (0)**
+**Done (40)** · **In progress (0)** · **To do (16)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2540,7 +2583,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-016 | Activity feed UI + revert | E2 | P1 | Done |
 | — | FT-062 | Decide which citation source types come first | E7 | P2 | Done |
 | — | FT-020 | Android Compose screens | E3 | P3 | Done |
-| 14 | FT-021 | iOS Compose screens | E3 | P3 | To do |
+| — | FT-021 | iOS Compose screens | E3 | P3 | Done |
 | 15 | FT-022 | Offline cache (SQLDelight) | E3 | P3 | To do |
 | 16 | FT-023 | Camera upload | E3 | P3 | To do |
 | 17 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -2783,7 +2826,9 @@ desktop/shared build repair.
 - **FT-020 Android Compose screens.** `Done · P3` — the shared client on Android: Custom Tab
   sign-in with a Keystore-encrypted session, phone layouts, Back handling, the photo
   picker (2026-12-01 FT-020 entry).
-- **FT-021 iOS Compose screens.** `To do · P3 · #14`
+- **FT-021 iOS Compose screens.** `Done · P3` — the shared client on iOS: sign-in in an
+  `ASWebAuthenticationSession` sheet with the session in the Keychain, the photo picker
+  (HEIC converted to JPEG); not yet built or run on a Mac (2026-12-01 FT-021 entry).
 - **FT-022 Offline cache** (SQLDelight) on mobile. `To do · P3 · #15`
 - **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.
   `To do · P3 · #16`

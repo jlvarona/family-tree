@@ -56,6 +56,10 @@ kotlin {
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
         }
+        iosMain.dependencies {
+            // FT-021: the iOS HTTP engine (NSURLSession).
+            implementation(libs.ktor.clientDarwin)
+        }
         commonMain.dependencies {
             api(project(":core"))
             implementation(libs.compose.runtime)
@@ -70,7 +74,7 @@ kotlin {
             implementation(libs.kotlinx.serializationJson)
             // FT-005: the API client and the OIDC token calls. Bodies are (de)serialized
             // with explicit kotlinx serializers. Engines are per platform: JS on the web
-            // (webMain below), OkHttp on Android (androidMain, FT-020).
+            // (webMain below), OkHttp on Android (androidMain, FT-020), Darwin on iOS (iosMain, FT-021).
             implementation(libs.ktor.clientCore)
         }
         commonTest.dependencies {
