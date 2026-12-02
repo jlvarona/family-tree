@@ -12,7 +12,7 @@ up to date in place, not logged chronologically.
 ## 2026-12-01 — FT-020 Android Compose screens
 
 Status: **Done** (story complete) on `claude/FT-020-android-screens`; automated checks
-pass and the debug app builds, but it has not been run on a device yet (see Verification).
+pass, and the README manual check passed on an emulator after the merge (see Verification).
 
 - **Why.** Phase 3 starts with Android; the app module still showed the starter screen
   while every screen already lived in shared code behind the web's `BrowserBridge`.
@@ -63,11 +63,16 @@ pass and the debug app builds, but it has not been run on a device yet (see Veri
     reading and sizing; `FamilyTreeControllerTest`: an unreadable pick).
 - **Verification.** `:app:shared:jvmTest` (224 tests), `:app:shared:wasmJsTest` (224 in
   the browser) and `:app:shared:testAndroidHostTest` (229) pass after the review fixes;
-  `:app:androidApp:assembleDebug` builds with no warnings in the new code. **Not run on a
-  device:** this machine's only emulator images are API 23 (below the app's minimum, 24),
-  with an API 27 image but no emulator set up for it, and a full sign-in needs the new
-  client in the Keycloak shared with another project. The README's "Running the Android
-  app" manual check is pending.
+  `:app:androidApp:assembleDebug` builds with no warnings in the new code. **Device check
+  (after the merge, by the user):** all six steps of the README's "Running the Android
+  app" manual check pass on a Pixel 9 Pro XL emulator (API 37, Google Play image) against
+  the local stack: Custom Tab sign-in and cancel, canvas scroll and pinch zoom, the
+  bottom sheet, Back, restart and airplane mode, a photo picked from Downloads uploaded
+  and shown, and sign-out. Two setup gaps found on the way are now in the README: a
+  `family-tree-android` client added by hand needs the `family-tree-server` audience
+  mapper (otherwise every token gets a `401` and the app shows "Your session has
+  expired"), and photos need the store running and `adb reverse tcp:8333`. No code
+  changes were needed.
 - **Follow-up.** FT-021 (iOS) can reuse the phone layouts, `AppHistory` and the session
   store; FT-022 (offline cache) and FT-023 (camera) build on this app.
 

@@ -589,15 +589,17 @@ ends; *Sign out* forgets it.
 
 ```bash
 # 1. Keycloak with the repo realm (a realm imported before FT-020 needs the
-#    family-tree-android client added: re-import, or create it in the admin console
-#    with the values in ops/keycloak/realm-export.json)
-# 2. The API on :8080
+#    family-tree-android client added: see below)
+# 2. The API on :8080, with the photo store if you want photos (see "Photo storage":
+#    the s3 service and its variables, in the same shell as the server)
 ./gradlew :server:run
 
 # 3. An emulator or device (API 24+), with the host's ports forwarded, so the app reaches
-#    Keycloak and the API as localhost and the token issuer matches OIDC_ISSUER
+#    Keycloak, the API and the photo store as localhost and the token issuer matches
+#    OIDC_ISSUER (forward again after every emulator restart)
 adb reverse tcp:8081 tcp:8081
 adb reverse tcp:8080 tcp:8080
+adb reverse tcp:8333 tcp:8333
 
 # 4. Build and install the debug app
 ./gradlew :app:androidApp:installDebug
@@ -611,6 +613,21 @@ the command line), for example when this stack's Keycloak or API use other host 
 (see "Using other host ports"). Plain HTTP is allowed only to `localhost`, `127.0.0.1` and
 `10.0.2.2`, in debug builds; a release build needs HTTPS values, or it shows its
 configuration error.
+
+**Adding the client to an existing realm.** Re-import `ops/keycloak/realm-export.json`,
+or in the admin console create the client `family-tree-android` in the `family-tree`
+realm: public (client authentication off), standard flow only, valid redirect and
+post-logout redirect URI `com.moxietech.familytree:/oauth/callback`, PKCE method `S256`.
+Then add its audience mapper (*Client scopes* → `family-tree-android-dedicated` →
+*Configure a new mapper* → *Audience*): included client audience `family-tree-server`
+(or your `OIDC_AUDIENCE`), added to the access token. Without it the sign-in succeeds but
+the API rejects every token (`401`), and the app returns to the sign-in screen with "Your
+session has expired".
+
+The photo store's presigned links name `127.0.0.1:8333`, so photos need that port
+forwarded too; without the store or the forward, uploads fail and photos don't show.
+On an emulator, drag an image onto its window to put it in Downloads, where the photo
+picker finds it.
 
 Manual check:
 
