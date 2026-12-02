@@ -35,8 +35,8 @@ class FamilyTreeViewModel(application: Application) : AndroidViewModel(applicati
 
 /**
  * The Android entry point (FT-020): mounts the shared app and forwards the platform events
- * to [FamilyTreeAndroid]: the sign-in redirect, resumes, the Back button and the photo
- * picker. No feature code lives here.
+ * to [FamilyTreeAndroid]: the sign-in redirect, resumes, the Back button, the photo
+ * picker and the camera. No feature code lives here.
  */
 class MainActivity : ComponentActivity() {
     private val model: FamilyTreeViewModel by viewModels()
@@ -45,11 +45,20 @@ class MainActivity : ComponentActivity() {
         model.app.onPhotoPicked(uri)
     }
 
+    // FT-023: the system camera app writes the photo to the app's private file; no camera permission.
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+        model.app.onPhotoTaken(saved)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         val app = model.app
-        app.attach(this) { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }
+        app.attach(
+            this,
+            launchPicker = { photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            launchCamera = { target -> camera.launch(target) },
+        )
         // A recreated activity (after a configuration change or process death) gets its
         // original intent again: only a first launch can carry a redirect to finish.
         app.start(if (savedInstanceState == null) intent?.data else null)

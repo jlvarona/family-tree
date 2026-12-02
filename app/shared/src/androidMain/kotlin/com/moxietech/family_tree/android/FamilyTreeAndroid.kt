@@ -99,7 +99,7 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
 
     fun onBack(): Boolean = controller?.closeTopPane() == true || bridge.back()
 
-    fun attach(activity: Activity, launchPicker: () -> Unit) = bridge.attach(activity, launchPicker)
+    fun attach(activity: Activity, launchPicker: () -> Unit, launchCamera: (Uri) -> Unit) = bridge.attach(activity, launchPicker, launchCamera)
 
     fun detach(activity: Activity) = bridge.detach(activity)
 
@@ -113,6 +113,19 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
                 throw e
             } catch (e: Exception) {
                 // Dropped: the photo control stays as it was and the user can pick again.
+            }
+        }
+    }
+
+    /** FT-023: the camera app's answer; the photo file is deleted whatever happens. */
+    fun onPhotoTaken(saved: Boolean) {
+        scope.launch {
+            try {
+                bridge.deliverPhoto(saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Dropped like a failed pick: the photo control stays as it was.
             }
         }
     }

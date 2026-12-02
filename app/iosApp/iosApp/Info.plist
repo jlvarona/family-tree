@@ -19,6 +19,8 @@
 	<string>$(FT_API_BASE_URL)</string>
 	<key>FamilyTreeOAuthRedirectUri</key>
 	<string>$(FT_OAUTH_REDIRECT_URI)</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Take a photo for a person in your family tree.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

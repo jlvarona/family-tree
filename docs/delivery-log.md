@@ -9,6 +9,35 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — FT-023 Camera upload
+
+Status: **Done** (story complete) on `claude/FT-023-camera-upload`.
+
+- **Why.** Phase 3: on a phone, the quickest way to add someone's photo is to take it (or
+  photograph an old print) right there.
+- **Decided by the user** (decisions table, "Camera upload (FT-023)"; the recommendations):
+  - shrink on the device to at most 2048 px, JPEG quality 85;
+  - never saved to the gallery or Photos;
+  - profile photos only (no citation-scan upload screen exists yet);
+  - the web unchanged.
+- **Common (`app/shared`).**
+  - `BrowserBridge.canTakePhoto` / `takePhoto`, with no camera by default.
+  - `FamilyTreeController.takePhoto` reuses `onPhotoPicked`, so the type, size and readability checks, the presigned upload, finalize, attach and retry are FT-008's.
+  - `PersonPage` shows *Take photo* (EN/ES) beside *Add photo* only when the platform has a camera.
+  - `auth/CameraPhoto` holds the target sizes and Android's decoder subsampling.
+- **Android.**
+  - `MainActivity` registers `ActivityResultContracts.TakePicture`. The system camera app writes into `CameraCapture`'s one file in `cache/camera/`, shared through a `FileProvider` (`${applicationId}.camera`, `res/xml/camera_paths.xml`).
+  - The app has no CAMERA permission; declaring one would make `ACTION_IMAGE_CAPTURE` fail until granted. `<queries>` for `IMAGE_CAPTURE` lets `canTakePhoto` find the camera app on Android 11+.
+  - `downscaleCameraPhoto` decodes subsampled, applies the Exif orientation, scales and re-encodes. The capture file is deleted after every shot, cancel or failure, and before each new shot (a stopped process's leftover).
+  - `androidx.core` is now an explicit `androidMain` dependency.
+- **iOS.** `IosCamera`: `UIImagePickerController` in camera mode, offered only when the camera source is available (not the simulator). The image is redrawn at the target size off the main thread (drawing applies the orientation) and sent as JPEG. `NSCameraUsageDescription` is in `Info.plist` and both `InfoPlist.strings`. Not compiled, like the rest of iOS (FT-021).
+- **Verification.**
+  - `:app:shared:jvmTest` 262 (+10): `CameraPhotoTest` (5: scaling, never enlarging, thin images, subsampling) and 5 controller tests (camera upload through the same flow, no camera, cancel, unreadable and too large, non-owner).
+  - `:app:shared:testAndroidHostTest` 248 (+15, including `CameraCaptureTest` 5: encoded and deleted, over the cap unread, undecodable unreadable, nothing written, leftovers removed).
+  - `:app:shared:wasmJsTest` 242 pass, and `:app:androidApp:assembleDebug` builds. The merged manifest has no CAMERA permission.
+  - On the emulator (virtual-scene back camera): *Take photo* opened the system camera with no permission prompt. The accepted shot was uploaded and shown as the profile photo, and `cache/camera` was empty afterwards.
+- **Follow-up.** A camera for citation scans, once there is a citation-creation screen. The iOS camera needs a check on a real iPhone.
+
 ## 2026-12-02 — FT-022 Offline cache (SQLDelight)
 
 Status: **Done** (story complete) on `claude/FT-022-offline-cache`.
@@ -2606,7 +2635,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (41)** · **In progress (0)** · **To do (15)** · **Blocked (0)**
+**Done (42)** · **In progress (0)** · **To do (14)** · **Blocked (0)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2651,7 +2680,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-020 | Android Compose screens | E3 | P3 | Done |
 | — | FT-021 | iOS Compose screens | E3 | P3 | Done |
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
-| 16 | FT-023 | Camera upload | E3 | P3 | To do |
+| — | FT-023 | Camera upload | E3 | P3 | Done |
 | 17 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
 | 18 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
 | 19 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
@@ -2899,7 +2928,8 @@ desktop/shared build repair.
   online stays readable offline, with a banner; profile photos within 50 MB (2026-12-02
   FT-022 entry).
 - **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.
-  `To do · P3 · #16`
+  `Done · P3` — *Take photo* on Android and iOS profile photos, shrunk to 2048 px on the
+  device, never kept (2026-12-02 FT-023 entry).
 
 ### E4 — Phase 4: Billing and import
 

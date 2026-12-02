@@ -54,6 +54,7 @@ import platform.darwin.dispatch_get_main_queue
  *   which hands the redirect back to [onRedirect], or reports a closed sheet to [onCancelled].
  * - Random bytes from `SecRandomCopyBytes`, SHA-256 from CommonCrypto.
  * - [pickFile] opens the system photo picker (`PHPickerViewController`, images only).
+ * - [takePhoto] (FT-023) opens the camera ([IosCamera]).
  *
  * Everything here runs on the main thread; platform callbacks are moved onto it.
  */
@@ -69,6 +70,7 @@ class IosBridge internal constructor(
     private var authSession: ASWebAuthenticationSession? = null
     private val anchor = AnchorProvider { viewController?.view?.window }
     private var pickerDelegate: PickerDelegate? = null
+    private val camera = IosCamera()
 
     /** The redirect URL from the sign-in sheet (sign-in or sign-out finished). */
     var onRedirect: (String) -> Unit = {}
@@ -172,6 +174,14 @@ class IosBridge internal constructor(
         val picker = PHPickerViewController(configuration = configuration)
         picker.delegate = delegate
         presenter.presentViewController(picker, animated = true, completion = null)
+    }
+
+    /** FT-023: a device with a camera (not the simulator). */
+    override val canTakePhoto: Boolean get() = camera.isAvailable
+
+    override fun takePhoto(maxBytes: Long, onTaken: (PickedFile) -> Unit) {
+        val presenter = viewController ?: return
+        camera.open(presenter, maxBytes, onTaken)
     }
 
     /**

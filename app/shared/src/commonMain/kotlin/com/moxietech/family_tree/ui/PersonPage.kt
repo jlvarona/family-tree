@@ -92,6 +92,7 @@ import family_tree.app.shared.generated.resources.photo_error_unreadable
 import family_tree.app.shared.generated.resources.photo_hint
 import family_tree.app.shared.generated.resources.photo_load_failed
 import family_tree.app.shared.generated.resources.photo_remove
+import family_tree.app.shared.generated.resources.photo_take
 import family_tree.app.shared.generated.resources.photo_saving
 import family_tree.app.shared.generated.resources.children
 import family_tree.app.shared.generated.resources.citation_confidence
@@ -247,6 +248,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         hasPhoto = person.profileMediaId != null,
         state = screen.photo,
         onChoose = controller::choosePhoto,
+        onTake = controller::takePhoto.takeIf { controller.canTakePhoto },
         onRemove = controller::removePhoto,
         onRetry = controller::retryPhoto,
         onDismiss = controller::dismissPhotoError,
@@ -312,6 +314,8 @@ private class PhotoControls(
     val hasPhoto: Boolean,
     val state: PhotoUpload?,
     val onChoose: () -> Unit,
+    /** FT-023: the camera, when the platform has one. */
+    val onTake: (() -> Unit)?,
     val onRemove: () -> Unit,
     val onRetry: () -> Unit,
     val onDismiss: () -> Unit,
@@ -410,6 +414,7 @@ private fun PhotoActions(controls: PhotoControls) {
             TextButton(onClick = controls.onChoose) {
                 Text(stringResource(if (controls.hasPhoto) Res.string.photo_change else Res.string.photo_add))
             }
+            controls.onTake?.let { onTake -> TextButton(onClick = onTake) { Text(stringResource(Res.string.photo_take)) } }
             if (controls.hasPhoto) TextButton(onClick = controls.onRemove) { Text(stringResource(Res.string.photo_remove)) }
         }
         val error = state?.error

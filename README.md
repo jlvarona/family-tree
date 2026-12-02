@@ -644,7 +644,11 @@ Manual check:
    mode and start it: it stays signed in and shows the "can't be reached" message with
    *Try again*.
 5. On a person page, *Add photo* opens the system photo picker; a JPEG or PNG within
-   20 MiB is uploaded.
+   20 MiB is uploaded. *Take photo* (FT-023) opens the system camera app (no permission
+   prompt: the app has no camera permission); the shot is shrunk to at most 2048 px and
+   uploaded the same way, and nothing is saved to the gallery. The emulator's back camera
+   is a virtual room (`hw.camera.back=virtualscene`); move around in it with the mouse and
+   WASD while holding Alt.
 6. *Sign out* forgets the session (a restart shows the sign-in screen) and ends the
    Keycloak session in a browser tab.
 
@@ -706,7 +710,9 @@ Manual check (the Android steps, adapted):
    network off it stays signed in and shows the "can't be reached" message.
 5. On a person page, *Add photo* opens the photo picker; a JPEG or PNG within 20 MiB is
    uploaded as it is, an iPhone (HEIC) photo as JPEG. Drag an image onto the simulator
-   to add it to Photos.
+   to add it to Photos. *Take photo* (FT-023) appears only on a device with a camera (the
+   simulator has none): the first time it asks for camera access, then the shot is shrunk
+   to at most 2048 px, sent as JPEG and not saved to Photos.
 6. *Sign out* forgets the session and ends the Keycloak session in the sheet; a restart
    shows the sign-in screen. Deleting and reinstalling the app also starts signed out.
 

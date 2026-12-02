@@ -54,6 +54,8 @@ kotlin {
             // FT-020: the Android HTTP engine and Custom Tabs for the Keycloak sign-in.
             implementation(libs.ktor.clientOkhttp)
             implementation(libs.androidx.browser)
+            // FT-023: FileProvider, for the camera app to write the photo into the app's cache.
+            implementation(libs.androidx.core.ktx)
             implementation(libs.sqldelight.androidDriver)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)

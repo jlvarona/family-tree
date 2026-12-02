@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FT-023: only the camera capture directory of the app's cache is shared (CameraCapture.DIRECTORY). -->
+<paths>
+    <cache-path name="camera" path="camera/"/>
+</paths>
