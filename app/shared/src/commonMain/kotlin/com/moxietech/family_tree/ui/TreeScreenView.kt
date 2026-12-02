@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -225,56 +226,100 @@ private fun Toolbar(
     onDialog: (TreeDialog) -> Unit,
     controller: FamilyTreeController,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = screenPadding(), vertical = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        TreeViewKind.entries.forEach { kind ->
-            FilterChip(
-                selected = screen.view == kind,
-                onClick = { controller.showView(kind) },
-                label = { Text(stringResource(viewLabel(kind))) },
-            )
+    val margin = screenPadding()
+    if (LocalCompact.current) {
+        // On a phone one sideways-scrolling row hid the actions past the screen edge: the
+        // views scroll on their own row, the chosen person follows, and the actions wrap.
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = margin, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) { ViewChips(screen, controller) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                RootPicker(screen, graph, label, controller)
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                ToolbarActions(screen, graph, viewer, canEdit, onDialog, controller)
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        // FT-015: in the side view the chosen person is the side's anchor.
-        Text(
-            stringResource(if (screen.view == TreeViewKind.SIDE) Res.string.side_of else Res.string.centered_on),
-            color = Palette.muted,
-            fontSize = 13.sp,
-        )
-        Picker(
-            selected = screen.rootPersonId?.let { id -> graph.people.firstOrNull { it.id == id } },
-            options = graph.people,
-            label = label,
-            placeholder = stringResource(Res.string.choose_person),
-            onSelect = { controller.centerOn(it.id) },
-            enabled = graph.people.isNotEmpty(),
-        )
-        // FT-014: adding people and linking children follow the server's capability snapshot,
-        // so contributors reach them (out-of-branch links are queued for review); merging
-        // stays with the owner.
-        if (canEdit) {
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = margin, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            ViewChips(screen, controller)
             Spacer(Modifier.width(12.dp))
-            Button(onClick = { onDialog(TreeDialog.ADD_PERSON) }) { Text(stringResource(Res.string.add_person)) }
-            OutlinedButton(
-                onClick = { onDialog(TreeDialog.LINK_CHILD) },
-                enabled = graph.people.size >= 2,
-            ) { Text(stringResource(Res.string.link_child)) }
+            RootPicker(screen, graph, label, controller)
+            Spacer(Modifier.width(12.dp))
+            ToolbarActions(screen, graph, viewer, canEdit, onDialog, controller)
         }
-        if (viewer.canWrite) {
-            OutlinedButton(
-                onClick = { controller.startMerge() },
-                enabled = graph.people.size >= 2,
-            ) { Text(stringResource(Res.string.merge_people)) }
-        }
-        if (FamilyTreeController.canUseProposals(screen)) {
-            OutlinedButton(onClick = controller::openProposals) { Text(stringResource(Res.string.proposals_open)) }
-        }
-        if (FamilyTreeController.canUseActivity(screen, viewer)) {
-            OutlinedButton(onClick = controller::openActivity) { Text(stringResource(Res.string.activity_open)) }
-        }
+    }
+}
+
+@Composable
+private fun ViewChips(screen: TreeScreen, controller: FamilyTreeController) {
+    TreeViewKind.entries.forEach { kind ->
+        FilterChip(
+            selected = screen.view == kind,
+            onClick = { controller.showView(kind) },
+            label = { Text(stringResource(viewLabel(kind))) },
+        )
+    }
+}
+
+@Composable
+private fun RootPicker(screen: TreeScreen, graph: TreeGraphDto, label: (PersonDto) -> String, controller: FamilyTreeController) {
+    // FT-015: in the side view the chosen person is the side's anchor.
+    Text(
+        stringResource(if (screen.view == TreeViewKind.SIDE) Res.string.side_of else Res.string.centered_on),
+        color = Palette.muted,
+        fontSize = 13.sp,
+    )
+    Picker(
+        selected = screen.rootPersonId?.let { id -> graph.people.firstOrNull { it.id == id } },
+        options = graph.people,
+        label = label,
+        placeholder = stringResource(Res.string.choose_person),
+        onSelect = { controller.centerOn(it.id) },
+        enabled = graph.people.isNotEmpty(),
+    )
+}
+
+@Composable
+private fun ToolbarActions(
+    screen: TreeScreen,
+    graph: TreeGraphDto,
+    viewer: Viewer,
+    canEdit: Boolean,
+    onDialog: (TreeDialog) -> Unit,
+    controller: FamilyTreeController,
+) {
+    // FT-014: adding people and linking children follow the server's capability snapshot,
+    // so contributors reach them (out-of-branch links are queued for review); merging
+    // stays with the owner.
+    if (canEdit) {
+        Button(onClick = { onDialog(TreeDialog.ADD_PERSON) }) { Text(stringResource(Res.string.add_person)) }
+        OutlinedButton(
+            onClick = { onDialog(TreeDialog.LINK_CHILD) },
+            enabled = graph.people.size >= 2,
+        ) { Text(stringResource(Res.string.link_child)) }
+    }
+    if (viewer.canWrite) {
+        OutlinedButton(
+            onClick = { controller.startMerge() },
+            enabled = graph.people.size >= 2,
+        ) { Text(stringResource(Res.string.merge_people)) }
+    }
+    if (FamilyTreeController.canUseProposals(screen)) {
+        OutlinedButton(onClick = controller::openProposals) { Text(stringResource(Res.string.proposals_open)) }
+    }
+    if (FamilyTreeController.canUseActivity(screen, viewer)) {
+        OutlinedButton(onClick = controller::openActivity) { Text(stringResource(Res.string.activity_open)) }
     }
 }
 
