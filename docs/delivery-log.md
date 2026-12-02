@@ -9,6 +9,39 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — E8 visual relationship editing: epic and stories drafted
+
+Status: **Draft — awaiting the user's story review.** Planning only; no application,
+API, database, or platform behavior was changed by this entry.
+
+- The user accepted the proposed direction: connect people visually, explain the
+  relationship in a contextual editor, and provide an equivalent action without
+  dragging. Children attach to a family connection; each parent's relationship to
+  the child can have a different type.
+- Added [E8 — Intuitive relationship editing](#e8--intuitive-relationship-editing-draft)
+  and FT-110 through FT-121 below, with acceptance criteria, dependencies, examples,
+  platform navigation differences, verification, and review decisions.
+- The stories are drafts for the user to revise, not authorization to implement
+  them. Their suggested priority is P2; existing delivery order is unchanged.
+- Verification: documentation links, story IDs, board counts, dependencies, and
+  Markdown diff checked. No application tests are required for this planning edit.
+- **Revised after review (user decisions, 2026-12-02):**
+  - E8 ships in two milestones: **A**, the new workflow on the current model (FT-110,
+    FT-113, FT-114, FT-115, FT-120, FT-116–FT-118, FT-121), and **B**, a relationship
+    type for each parent (FT-111, FT-112, then per-parent fields).
+  - FT-113 narrowed to saving a new family and child link in one transaction, with
+    safe retries; a combined save that needs approval is refused until the new
+    **FT-122** queues it as one proposal.
+  - FT-119 (native desktop host) moved out of E8 as a standalone story.
+  - Added *Add partner / parent / child / sibling* shortcuts (*Add sibling* is a family
+    link, not a new relationship type), drag into empty canvas to create a person,
+    and an explicit `:core` validation list (self-links, cycles, duplicate links, a
+    warning for more than two biological parents).
+  - Partner vocabulary is decided in FT-110, with a recommendation (Marriage /
+    Partnership / Unknown plus an end reason). FT-121 is a short walkthrough per
+    milestone. When approved, Milestone A is ordered ahead of FT-030.
+  - Board: Draft 13 (FT-122 added; FT-119 still a draft, outside E8).
+
 ## 2026-12-02 — FT-023 Camera upload
 
 Status: **Done** (story complete) on `claude/FT-023-camera-upload`.
@@ -2641,18 +2674,20 @@ section is kept up to date in place: change a story's status when work on it sta
 finishes, in both the status board and the story's own line, in the same commit.
 
 - **Status:** `Done` · `In progress` · `To do` · `Blocked` (waiting on a decision or an
-  outside dependency, named in the story).
+  outside dependency, named in the story) · `Draft` (proposed scope awaiting the
+  user's review; not scheduled or authorized for implementation).
 - **Priority:** `P1` must have to close the current phase · `P2` should have, picked up
   alongside P1 work · `P3` later phase or only when needed.
 - **Order:** the sequence stories will be worked on (1 = next). Done stories have no
   order number. A `Blocked` story keeps its slot and moves forward once it's unblocked.
+  Draft stories have no order number; assign one when their scope is approved.
 
 IDs are stable, so commits and PRs can reference them. E0's stories were numbered after
 the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (42)** · **In progress (0)** · **To do (14)** · **Blocked (0)**
+**Done (42)** · **In progress (0)** · **To do (14)** · **Blocked (0)** · **Draft (13)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2712,6 +2747,19 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 28 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
 | 29 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
 | 30 | FT-018 | Depth control for side views | E2 | P3 | To do |
+| — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Draft |
+| — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Draft |
+| — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Draft |
+| — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Draft |
+| — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Draft |
+| — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Draft |
+| — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Draft |
+| — | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Draft |
+| — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Draft |
+| — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Draft |
+| — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Draft |
+| — | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | Draft |
+| — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -2729,6 +2777,7 @@ until their stories identify a concrete need.
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
+| **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -3104,6 +3153,625 @@ desktop/shared build repair.
   **Acceptance:** CI executes the tests against real PostgreSQL, fails on a
   deliberate cross-tree regression, and passes with the fixes. The test run
   uses disposable data and test keys.
+
+---
+
+### E8 — Intuitive relationship editing (Draft)
+
+**Intent.** Let a person establish a family relationship by connecting the people
+they are looking at, then describing that connection. The current global *Link
+child* form requires choosing a parent, optional other parent, union, child, and
+child type from scratch. It also creates unions inside that child-link flow;
+users need a clear way to create a partnership even when no child is being added.
+
+**Status and scope.** FT-110–FT-121 are `Draft · P2`, awaiting the user's edits and
+approval. These are proposed acceptance criteria, not claims about what is built.
+The interaction direction was accepted by the user on 2026-12-02. Detailed model,
+migration, navigation, and delivery decisions below are reviewable proposals.
+Existing architecture and the database reference later in this document continue
+to describe the implemented system until implementation stories change it.
+
+**Milestones (user decision, 2026-12-02 review).** E8 ships in two milestones so the
+usability fix does not wait for the model change:
+
+- **Milestone A — the new workflow on the current model:** FT-110, FT-113, FT-114,
+  FT-115, FT-120, then FT-116, FT-117, FT-118, closed by FT-121's Milestone A
+  walkthrough. The editor records one relationship of the child to the family (the
+  existing `UnionChild.relation`), which already covers a child of two parents with
+  the same relationship, one known parent, and adoptive/foster families alongside
+  the birth family (a child can belong to several families).
+- **Milestone B — a relationship type for each parent:** FT-111 and FT-112, then the
+  shared editor gains per-parent fields (FT-114 is built so that is a small change),
+  FT-120 edits each parent's type, and FT-121's Milestone B walkthrough. This is what
+  records "biological child of Ana, stepchild of Luis" in one family.
+- **Combined proposals (FT-122)** can follow either milestone; until it ships, a
+  relationship save that needs approval *and* a new family is refused with a clear
+  message (FT-113).
+- **Outside E8:** FT-119 (a signed-in native desktop host) is a standalone story; it
+  reuses E8's shared editor when it lands and does not block closing E8.
+
+When approved, Milestone A is ordered ahead of FT-030 (Stripe) on the board.
+
+#### Intended experience
+
+1. Select a person and choose **Add relationship / Connect to…**, or drag from
+   that person's explicit connection handle onto another person's card.
+2. A contextual editor opens with both people already selected. It asks whether
+   they are partners, **Ana is a parent of Sofia**, or **Sofia is a parent of Ana**.
+   Drag direction, screen position, age, name, and sex never decide parenthood.
+3. For partners, choose the relationship type and optional start/end dates. A
+   partnership can be recorded without adding a child. Dates may remain unknown;
+   approximate dates use the existing date parser rather than requiring exact days.
+4. For parenthood, confirm who is the parent and child. Choose biological,
+   adopted, step, or foster for each specified parent (Milestone B; until then one
+   relationship of the child to the family, which applies to both parents). Choose an optional second
+   parent from existing partner/family connections, search the tree, create a
+   person, or leave that parent unspecified. No marriage is inferred from parenthood.
+5. The other-parent list puts existing partners first, with visible relationship
+   type/dates to distinguish them. It is not restricted to those people. If several
+   family records match the same pair, ask which one; do not silently reuse or
+   create a family. Unknown parenthood does not create a fictional person record.
+6. A child can also be connected directly to an existing couple's connector or
+   family junction. That preselects the family, while still asking for each
+   parent's relationship type. The saved drawing connects the child to the family
+   junction, even if the initiating gesture ended on just one parent.
+7. Preview the intended connection, names, direction, types, and dates before
+   **Save**. A draft line is visually different and is not stored. Show **Submitted
+   for approval** for a proposal; do not render it as a saved family relationship.
+8. Selecting an existing connector opens its details and editing actions. Removing
+   a relationship unlinks records; it never means deleting a person.
+9. Shortcuts from a selected person (tree panel/sheet and person page): **Add
+   partner**, **Add parent**, **Add child**, **Add sibling**. Each opens the same
+   editor with one end filled in. *Add sibling* is not a sibling relationship type:
+   it links the new or chosen person as a child of the sibling's parents' family
+   (choosing the family when there are several, e.g. half-siblings).
+10. On pointer devices, dragging from a person's handle into empty canvas offers
+    **New person as Ana's partner / child / parent**: a short person form (with the
+    existing duplicate check), then the editor, so adding and connecting are one gesture.
+
+Example of the family junction (labels are illustrative, localized in the app):
+
+```mermaid
+flowchart TB
+    Ana[Ana] --- Family["Marriage · 1998–2012"]
+    Luis[Luis] --- Family
+    Family --- Sofia[Sofia]
+```
+
+The editor, relationship details, and accessible description explain whether Sofia
+is biological, adopted, step, or foster to **Ana and Luis separately**. One label
+on the family connector must not falsely imply that both parent-child types match.
+
+#### Shared rules and boundaries
+
+- Preserve `Union` / `UnionChild` family grouping. Parent-specific relationship
+  details belong within that grouping, not new parent/child columns on `Person`.
+  The current single `UnionChild.relation` is insufficient for mixed parent types.
+- Do not guess a marriage, a biological relationship, a second parent, a parent
+  role, or historical evidence. Use explicit choices and allow unspecified values
+  only where the agreed domain contract supports them. For a two-person connection,
+  choosing the two people does not yet choose their relationship type.
+- Keep automatic tree layout. Dragging a connector is an editing gesture, not a
+  requirement to move cards or manually route saved lines. No general flowchart
+  editor, free-form relationship labels, or persistent manual positioning in E8.
+- Support existing-person search when the target is not on the current canvas;
+  users do not have to switch branch views or lose their draft to find a person.
+- Reuse server authorization, redaction, audit, proposals, optimistic versions,
+  and graph validation. UI affordances do not grant access. A relationship may
+  change branch reach; it must not silently reveal private people or expand access.
+- A second parent is optional. Do not impose a new global two-parent limit: a
+  child may have several family connections, including biological and adoptive
+  families. Do not merge these connections just because a person occurs in both.
+- Save is explicit; dropping a line, changing a selection, or dismissing an editor
+  writes nothing. Duplicate submissions and retries must not create duplicate
+  unions or child links. Pending approval is distinct from offline queuing.
+- Offline remains read-only. Explain why saving is unavailable, keep an unsaved
+  draft in memory while the session remains valid, and offer retry when online;
+  do not automatically submit it on reconnect. Session end drops private draft data.
+- English and Spanish, keyboard operation, screen-reader descriptions, visible
+  focus, generous connection hit areas, and non-color-only status are part of each
+  story. Users must be able to complete everything without dragging.
+- Graph validation lives in `:core`, so the editor's checks and the server's
+  enforcement agree: refuse a person as their own parent or partner, refuse a cycle
+  (someone becoming their own ancestor), refuse a duplicate child link to the same
+  family, and warn (not refuse) when a child would have more than two biological
+  parents across all their families.
+- No new sibling/cousin/grandparent edge types: those relationships derive from
+  parent/family connections (*Add sibling* is only a shortcut to a family link). Citation authoring, relationship photos, arbitrary
+  guardianship types, and time-bounded foster/adoptive placements are outside this
+  draft unless the user expands scope. Partner start/end dates are included.
+
+#### Platform usage and navigation differences
+
+Input capability and available width determine presentation; an OS name does not
+force a phone layout on a tablet or touch behavior on a mouse-driven window.
+
+| Surface | Start a connection | Relationship editor | Cancel, back, and focus | Platform story |
+| --- | --- | --- | --- | --- |
+| Web, wide window with mouse/trackpad | Drag an explicit handle, or choose Connect to… and click/search the target; keyboard alternative always present | Anchored popover where space allows; constrained dialog when it would clip | Escape cancels target selection; editor dismissal checks dirty fields; browser Back handles the active editor before leaving the tree; restore focus to the source | FT-116 |
+| Web on a phone/touch device | Tap a person → Add relationship → tap/search target; no hover or precise drag required | Bottom sheet, expanding to a full-height editor for forms/search/keyboard | Visible Back/Cancel; browser navigation follows the same draft-discard rules; no native Android/iOS gesture assumptions | FT-116 |
+| Android phone | Tap-to-connect is primary; scrolling and pinch remain navigation gestures | Bottom sheet with a full-height search/form state when needed; respects keyboard and system insets | System/predictive Back unwinds search → editor → target mode before existing pane/tree navigation, with discard confirmation where needed | FT-117 |
+| Android tablet / large or mouse-driven window | Same tap path; optional explicit-handle drag for pointer users | Adaptive dialog/panel without hiding the relevant family; no hover-only actions | Same Android Back order; state survives rotation/resizing with no automatic save | FT-117 |
+| iPhone | Tap-to-connect is primary; no long-press/drag requirement | Sheet with space for form/search and keyboard | Visible Back/Cancel; sheet swipe-to-dismiss and edge-back must not discard dirty fields silently or unexpectedly navigate the underlying tree | FT-118 |
+| iPad / pointer input | Tap path plus explicit-handle drag where supported | Anchored/adaptive presentation with a dialog fallback; usable in split view | Same discard and focus rules; no dependency on hover, and no assumptions of full-screen width | FT-118 |
+| Native JVM desktop (currently starter UI) | After an authenticated shared-client host exists: handle drag, Connect to… click/search, and keyboard | Shared adaptive editor with desktop pointer/focus behavior | Escape and app Back handle editing state first; window close/sign-out follow agreed discard and privacy rules | FT-119 (standalone, outside E8) |
+
+**Navigation contract to prototype.** Search or nested person creation returns to
+the editor with its draft intact. Back from the editor returns to the connection
+selection stage when relevant; cancel exits the entire flow. Confirm before a
+dirty draft is discarded. Saving closes the editor, selects the saved relationship,
+and preserves tree context/zoom as far as layout changes permit. On a person page,
+the same actions return to that page rather than unexpectedly navigating to the
+tree. Browser reload/process termination do not promise durable draft recovery;
+web may warn on reload where supported, and no private draft is written to an
+unapproved storage mechanism. FT-110 resolves the exact state transitions.
+
+#### Review decisions and delivery order
+
+Resolve these in FT-110/FT-111 and record approved decisions in
+`docs/concept-architecture.md` before implementation depends on them:
+
+1. **Partner vocabulary and history** (decide in FT-110): today's union types are
+   `MARRIED`, `DIVORCED`, `PARTNERS` and `UNKNOWN`, and `DIVORCED` mixes the kind of
+   relationship with how it ended. Recommended: types Marriage / Partnership /
+   Unknown, plus an optional **end reason** (divorce, separation, death, unknown)
+   beside the end date, mapped from existing `DIVORCED` records by a new migration
+   (Marriage + divorce). Milestone A may keep the four existing types until this is
+   decided. Adding an end date must not automatically assert divorce or a partner's
+   death. Preserve distinct records for repeated relationships with the same person.
+2. **Parent-specific values:** proposed initial types are biological, adopted,
+   step, foster, and an explicit not-yet-specified state if required. Decide how
+   the editor presents a recorded parent whose relationship type is unknown.
+3. **Legacy meaning:** an existing family-level `BIRTH`/`ADOPTED`/`STEP`/`FOSTER`
+   value does not prove the type independently for both parents. Recommended
+   approach: preserve the old assertion/provenance and mark parent-specific
+   details unconfirmed until reviewed; do not silently manufacture two assertions.
+   Agree migration, legacy-client behavior, and read fallback before writing it.
+4. **Traversal and permissions:** retain current family-edge branch/home-branch
+   behavior by default. Distinguishing biological vs. social ancestry for views
+   is a separate product decision; E8 must not silently change granted access.
+5. **Complete saves and proposals:** one user confirmation must have one coherent
+   result, including when a new family and a child link are required. FT-113 saves
+   a new family plus child link in one transaction; today a proposal holds exactly
+   one graph operation, so queuing that combination as one proposal is new work
+   (FT-122). Until FT-122, such a save that needs approval is refused clearly.
+6. **Draft dismissal:** confirm the navigation contract and platform presentations.
+   (Native desktop readiness moved to the standalone FT-119.)
+
+Suggested sequence after approval:
+
+- **Milestone A:** FT-110 → FT-113 → FT-114 → FT-115 → FT-120; then FT-116, FT-117
+  and FT-118 can proceed independently (each exercises FT-120); FT-121 (Milestone A
+  walkthrough) closes the milestone.
+- **Milestone B:** FT-111 → FT-112 → per-parent fields in FT-114/FT-120 → FT-121
+  (Milestone B walkthrough), which closes the epic.
+- **FT-122** after FT-113, in either milestone. **FT-119** stays outside E8.
+
+This dependency order does not reschedule existing stories.
+
+#### FT-110 — Prototype and agree the relationship editing contract
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** existing E1/E2/E3 behavior and the user's review.
+
+**User story.** As someone building a tree, I can understand how to add a partner,
+parent, or child by working from the people I recognize, without knowing what a
+database union is.
+
+**Acceptance criteria:**
+
+- Provide reviewable prototypes for pointer, keyboard, phone touch, and tablet
+  input, showing both tree and person-page entry points and the platform table above.
+- Walk through: a partnership with dates and no child; a biological child of two
+  parents; one known parent; Ana as biological parent and Luis as stepparent; foster
+  and adoptive families alongside the biological family; repeated partnerships;
+  existing people off canvas; and creating a missing person within the flow.
+- Include both drag directions, a drop on the couple connector, ambiguous existing
+  families, duplicate connections, read-only/offline state, proposal submission,
+  dirty dismissal, and returning from nested search/person creation.
+- Agree field labels, explicit role confirmation, unknown values, preview states,
+  Save/Cancel behavior, and a state-transition table for each platform's Back action.
+- Include the *Add partner / parent / child / sibling* shortcuts and, on pointer
+  devices, dragging into empty canvas to create a person.
+- Decide the partner vocabulary and end reason (review decision 1).
+- Capture remaining model/migration decisions as explicit questions
+  for the user. Record answers before dependent implementation; prototypes and
+  planning do not change the implemented architecture or schema.
+
+**Verification:** user walkthrough of the example tasks, plus keyboard-only and
+screen-reader navigation review. Retain the approved examples as release scenarios.
+
+#### FT-111 — Model each parent's relationship to a child
+
+`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
+
+**User story.** As a family historian, I can record that the same child has different
+relationships to the two adults in a family, without falsifying either relationship.
+
+**Acceptance criteria:**
+
+- Define pure `:core` types, validation, and API DTO contracts for parent-specific
+  relationship details attached to the existing Union/UnionChild grouping. No
+  direct parent/child columns on Person; no schema change in this story.
+- Support biological/adopted/step/foster combinations, an optional second parent,
+  and multiple family connections for the child. Specify unspecified-type semantics.
+- Distinguish membership of the family from each parent's relationship assertion;
+  adding a second parent must not copy the first parent's type without confirmation.
+- Specify how replacing/removing a union partner affects that partner's child
+  details: no assertion may silently transfer to a different person or disappear.
+- Document migration and old-client read/write compatibility, branch/home-branch
+  traversal, side shortcuts, duplicate scoring, and merge conflict semantics.
+  Preserve existing access rules unless the user approves a separate change.
+- Define how activity, revert, proposals, and future GEDCOM mapping identify these
+  facts. Implementing GEDCOM import/export remains FT-031/FT-032.
+
+- Extend the shared `:core` graph validation (see *Shared rules*) to per-parent
+  facts: no parent assertion for an adult outside the family, no cycle, and the
+  more-than-two-biological-parents warning counted per parent.
+
+**Verification:** core tests for mixed parent types, one parent, multiple families,
+role reversal, self-parenting/cycles, partner replacement, legacy values, and merge
+conflicts. Update the approved decision and architecture documentation.
+
+#### FT-112 — Migrate and persist parent-specific relationship types
+
+`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111 and approved legacy-data treatment.
+
+**User story.** As an existing tree owner, I keep all recorded family information
+when the new relationship model is introduced, without invented genealogy.
+
+**Acceptance criteria:**
+
+- Add new Flyway migrations only; represent the agreed parent-specific facts with
+  same-tree constraints and stable identities/versions as needed by FT-111.
+- Preserve legacy family links, types, citations, and audit/proposal history.
+  Follow the agreed provenance/unconfirmed policy; ambiguous legacy values are
+  not silently turned into two independently confirmed parent relationships.
+- Implement repositories and read projections for new and existing records; show
+  mixed types accurately on tree/person views without leaking hidden people.
+- Update topology writers, union-partner edits/deletes, person merges, and cache
+  invalidation so no parent detail points at an adult outside its family record.
+- Define deployment ordering and old-client compatibility. Unsafe legacy writes
+  must be refused clearly rather than flattening different parent types.
+- Keep the database reference as the actual applied design, adding migration and
+  verification details when this work ships, not while it is still a draft.
+
+**Verification:** Testcontainers migration tests on representative legacy records,
+fresh-install tests, tenant foreign-key failures, redacted reads, and merge/delete
+regressions. Verify the agreed legacy assertions survive byte-for-byte where required.
+
+#### FT-113 — Save a new family and child link in one step
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
+per-parent types after FT-111/FT-112.
+
+**User story.** As an editor, saving the relationship I reviewed either completes
+that intended change or explains what needs approval/correction, without leaving
+an accidental partial family or creating duplicates on retry.
+
+**Scope.** Most writes the editor needs already exist (union create/update/delete with
+dates, child-link create/update/delete). What is missing is saving a **new family and
+a child link in one step**: today the client creates the union, then the child link,
+in two requests, and a failed second request leaves the union behind (the *Link child*
+form's `createdUnionId` retry works around this).
+
+**Acceptance criteria:**
+
+- Add one coordinated operation that creates a family (partners, type, dates) and
+  links the child to it in a single READ COMMITTED transaction, under the same
+  locks, write checks and audit as the existing union and child-link writes. A
+  failure rolls back both: no empty union is left by a failed save.
+- Reuse the existing routes for every other edit (partnership-only create, union
+  update/delete, child-link create/update/delete); no parallel write path.
+- Retries are safe: a client-generated request ID (or an equivalent natural-key
+  check) makes a repeated submission return the first result instead of creating a
+  second family or link; optimistic versions and stale-record `409`s as today.
+- Enforce tenancy, current permissions, living-person redaction, the `:core` graph
+  validation (self-links, cycles, duplicate links; the biological-parent warning is
+  returned for the editor to show), and reach/expansion rules in the authoritative
+  transaction. Preserve the default-off sharing gate and current refusals while off.
+- Approval: a partnership-only or link-only save that needs approval queues as
+  today's single-operation proposal (`202`). The **coordinated** save cannot be
+  queued yet (a proposal holds exactly one graph operation): when it would need
+  approval, refuse it with a clear structured error explaining that the family must
+  be created by someone who can approve it first, or wait for FT-122. Nothing is
+  written in that case.
+- Audit every applied write, keep graph-generation/cache rules, and support activity
+  and revert for the coordinated save (each audited record reverts as today).
+- Return structured errors usable by the editor without exposing hidden identities.
+- Milestone B: carry per-parent types through the same operations once FT-112 ships.
+
+**Verification:** authenticated route/repository tests for success, rollback of the
+coordinated save, retry with the same request ID, duplicates, conflicts, cross-tree
+references, grants/revocation, privacy, the refused-needs-approval case with nothing
+written, and revert.
+
+#### FT-122 — Queue a combined relationship change as one proposal
+
+`Draft · P2 · E8` · **Depends on:** FT-113 (either milestone).
+
+**User story.** As a contributor outside the branch, I can propose "a new family with
+this child" in one step, and the reviewer approves or rejects it as a whole.
+
+**Acceptance criteria:**
+
+- Extend change proposals (FT-014) with a composite operation: the new family and its
+  child link stored as one proposal with one base state, one set of subjects and one
+  review decision (approved or rejected as a whole; no partial approval).
+- Approval replays FT-113's coordinated operation in `REVIEW` mode with every existing
+  reviewer and proposer-exposure check; a stale or invalid graph is a `409` with
+  nothing written.
+- Redacted review content in the proposals pane describes both parts in plain
+  language (family partners, type and dates; the child and relationship), following
+  the existing `ProposalContext` rules: no raw IDs, hidden people stay private.
+- The editor's FT-113 refusal is replaced by **Submitted for approval**.
+- Activity, revert and withdrawal work for the composite proposal like single ones.
+
+**Verification:** core rule tests and authenticated route tests for create, approve,
+reject, withdraw, stale replay, branch-owner and tree-owner review, privacy of the
+review content, and the editor's queued state.
+
+#### FT-114 — Shared contextual relationship editor and person chooser
+
+`Draft · P2 · E8 (Milestone A; per-parent fields in Milestone B)` · **Depends on:**
+FT-110, FT-113 (per-parent fields: FT-111/FT-112).
+
+**User story.** As an editor, I describe the connection between preselected people
+in a short, readable form rather than reconstructing the family in global pickers.
+
+**Acceptance criteria:**
+
+- Use one shared editor/state machine for canvas gestures, Connect to…, the
+  selected-person shortcuts (tree panel/sheet and person page) *Add partner*, *Add
+  parent*, *Add child* and *Add sibling*, and existing-relationship editing.
+- *Add sibling* resolves to a parent/family link: list the sibling's families (a
+  single one preselected, several need a choice, none explains that a parent must be
+  added first) and link the person as a child of the chosen family.
+- Preselect people, offer explicit named parent/child direction choices and a
+  swap action, and show fields only for the chosen relationship category.
+- Partnership fields include type and optional approximate/exact start/end dates.
+  Parenthood fields name the child and the parents. Milestone A: one relationship of
+  the child to the family (birth, adopted, step, foster), labelled as applying to
+  both parents. Milestone B: a separate type for each specified parent. Keep the
+  parenthood section structured per parent from the start, so Milestone B adds fields
+  rather than reworking the editor.
+- Show the `:core` validation results inline: refusals (self-link, cycle, duplicate
+  link) block Save; the more-than-two-biological-parents warning asks to confirm.
+- Rank existing partners/families first for the optional other parent, displaying
+  only authorized labels/dates. Also allow whole-tree search, create person, and
+  leave unspecified. Multiple matching family records require an explicit choice.
+- Search and nested person creation return to the original draft. Use existing
+  duplicate-person checks; clearly explain if creating a person is a separate
+  saved write and that cancelling the relationship does not delete that person.
+- Display a plain-language summary before Save, field-level errors, coherent
+  progress, retry, conflict review, applied success, and submitted-for-approval state.
+- Hold drafts in session memory with stable record IDs, discard them on session
+  end/tree change, and drop late responses from an earlier draft or account.
+  Offline drafts never auto-save or become an offline upload queue.
+- Preserve a usable non-drag entry point throughout rollout; replace the old
+  global Link child form only when the new path is available and verified.
+
+**Verification:** shared controller/form tests for every example and failure path,
+including changing role/type after filling fields, retry after a queued/failed save,
+and navigating away or signing out while a person search/save is outstanding.
+
+#### FT-115 — Family connectors, relationship selection, and draft previews
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114 (mixed per-parent display: FT-111).
+
+**User story.** As someone viewing the tree, I can see which family a connection
+belongs to and select or preview it without precisely targeting a thin line.
+
+**Acceptance criteria:**
+
+- Give rendered partner connectors/family junctions/child branches stable record
+  associations and generous hit targets, independent of decorative line segments.
+- Support starting from a person or dropping a child onto an existing family
+  connector; visually highlight the proposed target before accepting the gesture.
+- Pointer devices: a drag from a person's handle that ends on empty canvas offers
+  *New person as [name]'s partner / child / parent*; choosing one opens the short
+  person form (existing duplicate check), then the editor with both people filled.
+  Cancelling at the editor explains that the new person was already saved.
+- Render a temporary draft distinctly, provide a readable relationship summary,
+  and show mixed parent types in details/accessibility text without implying the
+  same type applies to both parents. Do not rely on color alone.
+- Preserve automatic layout and usable pan/zoom. Resolve hit testing in transformed
+  coordinates after zoom/scroll, and disambiguate overlapping relationship targets.
+- Cancelling/removing a draft leaves the saved tree unchanged. Rejected or queued
+  changes are not drawn as applied relationships; refreshing reloads server truth.
+- Preserve selected people/family and viewport context after a save where possible.
+  Off-canvas targets remain available through search without changing the branch.
+
+**Verification:** layout/hit-target tests at several zoom levels, one-parent and
+multi-family cases, repeated unions, private placeholders, and representative large
+trees; manual pointer/touch checks are owned by FT-116–FT-118.
+
+#### FT-116 — Web: pointer, keyboard, touch, and browser navigation
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+
+**User story.** As a browser user, I can connect people with a mouse, touch, or
+keyboard and navigate the editor without losing work unexpectedly.
+
+**Acceptance criteria:**
+
+- On wide pointer layouts, reveal connection handles on selection/focus as well
+  as hover. Drag draws a preview and opens the editor only on a valid target, or,
+  ending on empty canvas, offers the new-person choices (FT-115).
+  Ordinary card selection and canvas navigation remain available.
+- Provide Connect to… → click target/search, plus a fully keyboard-operable path
+  with named controls, visible focus, predictable tab order, and Escape cancellation.
+- On narrow/touch browsers use the phone tap workflow and adaptive sheet/full-height
+  form. No hover, native-app Back API, or precise drag gesture is required.
+- Keep popovers/dialogs within the viewport; account for zoom, resizing, virtual
+  keyboard, and scrolling. Restore focus to the initiating control after dismissal.
+- Integrate nested search/editor/target-selection state with browser Back/Forward
+  and route handling under the FT-110 contract. Forward must never replay a save;
+  confirmed navigation or reload clears transient drafts safely.
+- Use accessible DOM semantics for both web targets; verify localized labels and
+  errors in English/Spanish without truncating essential direction information.
+
+**Verification:** Wasm and JS web builds/tests, browser end-to-end scenarios with
+mouse and keyboard, narrow touch simulation, screen-reader inspection, Back/Forward,
+dirty navigation, and failed save/retry. Record any browser-specific limitations.
+
+#### FT-117 — Android: tap-to-connect and Back navigation
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+
+**User story.** As an Android phone/tablet user, I can add a relationship with taps
+while the tree stays easy to browse and Android Back behaves predictably.
+
+**Acceptance criteria:**
+
+- Primary path: tap person → Add relationship → tap/search target → edit → Save.
+  Keep the source visible/identified and provide a prominent cancel-selection action.
+  A second person can be found without a tiny target, hover, or long press.
+- One-finger scroll and two-finger zoom continue to navigate; they cannot silently
+  create connections. Pointer drag is optional on large/mouse-driven windows and
+  starts only from an explicit handle.
+- Use phone sheets/full-height search and adaptive large-window presentation,
+  respecting keyboard/system insets and preserving usable touch target sizes.
+- System and predictive Back unwind nested search, editor, and selection state
+  before existing pane/tree navigation. Dirty dismissal requires confirmation;
+  cancelled confirmation retains the complete draft and focus.
+- Retain session-memory draft state across rotation/window resizing without a
+  duplicate save. Process recreation may discard the unsaved draft, but never
+  silently submits it or restores it into another session.
+- TalkBack exposes people, family targets, relationship direction, validation,
+  and status. Sign-out/tree switch and read-only offline mode follow shared rules.
+
+**Verification:** shared Android host tests, Android build, and emulator/device
+walkthroughs with TalkBack, Back/predictive Back, rotation, keyboard, tablet/window
+resize, failed requests, and process recreation during editing/saving.
+
+#### FT-118 — iOS: tap-to-connect, dismissal, and VoiceOver
+
+`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+
+**User story.** As an iPhone/iPad user, I can connect family members with taps and
+leave a sheet or return to the tree without accidentally discarding my draft.
+
+**Acceptance criteria:**
+
+- Use the same named tap/search workflow as Android, with no required long press,
+  drag, or hover. Support optional explicit-handle pointer drag on suitable iPads.
+- Present a phone sheet/full-height form and an adaptive iPad editor with a safe
+  fallback in split view. Respect safe areas, keyboard, text size, and pointer input.
+- Supply visible Back/Cancel actions. Coordinate sheet swipe-to-dismiss and the
+  existing app edge-back gesture with dirty confirmation and nested editor state;
+  a gesture on the editor must not unexpectedly navigate the tree underneath it.
+- Return from search/person creation with the draft intact; preserve selection
+  and restore accessibility focus after save/dismissal. Do not depend on Android
+  Back or browser-history behavior.
+- Preserve drafts during ordinary presentation/size changes within the session.
+  App termination does not promise durable draft recovery, and no private draft
+  is persisted to an unapproved store or another account.
+- VoiceOver announces parent/child direction, family targets, errors, and applied
+  vs. queued status. Verify large text and English/Spanish presentation.
+
+**Verification:** shared tests plus a Mac build and iPhone/iPad simulator/device
+walkthroughs of gestures, VoiceOver, keyboard, split view, and failure/retry. The
+existing FT-021 choice permits documented deferred iOS verification; if a Mac is
+still unavailable, record this limitation explicitly and obtain the user's review
+of any deferred platform acceptance rather than claiming it was tested.
+
+#### FT-120 — Inspect, edit, and remove existing relationships
+
+`Draft · P2 · E8 (Milestone A; per-parent edits in Milestone B)` · **Depends on:**
+FT-113, FT-114, FT-115; exercised by FT-116–FT-118.
+
+**User story.** As an editor, I can correct or remove a family connection directly
+from its line or a person's relationships list without deleting the people.
+
+**Acceptance criteria:**
+
+- Selecting a partnership/family/child connector or its list equivalent opens
+  details with authorized names, relationship types, dates, and explicit actions.
+- Detect an existing connection when adding one; offer its details/edit action.
+  Distinct repeated partnerships are preserved and require an explicit choice.
+- Edit partner type/dates and the child's relationship through the shared editor
+  (Milestone A: the family-level relationship; Milestone B: each parent's type, so
+  one parent's type changes without changing the other's). Partner
+  replacement/reparenting previews all affected child assertions and never silently
+  transfers them to another adult.
+- Separate **Remove child from this family** from **Remove partnership/family**
+  and **Delete person**. Confirmation names the affected connection and consequences;
+  no person is deleted by either relationship-removal action.
+- Never silently cascade through children or citations. If removal is blocked by
+  dependencies, explain the authorized corrective action and keep the family intact;
+  transferring children requires a separately reviewed, coherent change.
+- Apply version conflicts, permissions/proposals, audit/revert, and preview rules
+  just as for creation. Read-only users can inspect only authorized facts.
+- Provide equivalent controls without selecting a line, including person-page
+  relationship lists and screen-reader/keyboard navigation on every platform.
+
+**Verification:** shared/service tests for editing the child's relationship (and, in
+Milestone B, changing one parent's type without changing the other's), unlink without
+person deletion, dependency refusal, stale
+versions, repeated families, private subjects, queued edits, and revert.
+
+#### FT-121 — Relationship workflow walkthrough, per milestone
+
+`Draft · P2 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
+FT-113–FT-118, FT-120; Milestone B: FT-111, FT-112 and the per-parent changes).
+
+**User story.** As a tree owner or collaborator, I can trust that the new interaction
+records the family I intended and behaves consistently on my device.
+
+**Scope.** A short closing walkthrough per milestone, not a second round of testing:
+each story verifies its own behavior, and this story checks the whole flow end to end
+and leaves the documentation accurate.
+
+**Acceptance criteria:**
+
+- Walk through the FT-110 scenarios approved for the milestone on web and Android
+  (and iOS where a Mac is available, otherwise recorded as deferred), in English and
+  Spanish: partnership-only creation, a child of two parents, one parent, several
+  families for one child, *Add sibling*, an off-canvas person, edit and unlink.
+  Milestone B adds mixed parent types and the legacy-data cases.
+- Spot-check one out-of-branch save with sharing on (queued, not drawn as saved),
+  the offline refusal, and the old *Link child* path's removal once its replacement
+  passes.
+- Update README usage and manual checks, architecture and decision docs, the actual
+  database design (Milestone B), delivery entries and board statuses with shipped
+  behavior and evidence. Do not describe deferred platform checks as passed.
+
+**Verification:** the walkthrough notes, with any remaining limitations listed for
+the user's final review.
+
+**Related standalone story (outside E8).** FT-119 was drafted with E8 and is kept
+here for context; it is not part of the epic and does not block closing it.
+
+#### FT-119 — Native desktop host (signed-in shared client)
+
+`Draft · P2 · standalone (outside E8)` · **Depends on:** a desktop sign-in and
+session-storage decision; uses E8's shared editor (FT-114/FT-115) once available.
+
+**Why separate.** JVM desktop still mounts the starter UI. A desktop app that signs in
+(browser sign-in with a loopback redirect or similar, session storage, API settings,
+navigation) is its own project; inside E8 it would block closing the epic over work
+unrelated to relationships. E8 is done when web, Android and iOS (with the agreed iOS
+exception) have the new workflow.
+
+**User story.** As a native desktop user, I can sign in, open my tree and use the same
+screens as the web, including the relationship workflow.
+
+**Acceptance criteria:**
+
+- Agree the desktop sign-in flow and token-storage policy with the user, and record
+  them in the decisions table, before implementation. Do not invent a storage policy.
+- Mount the shared tree/person screens in a runnable desktop host with API
+  configuration, sign-in/out, session handling and navigation. Keep the entry point
+  thin. Compiling shared components that users cannot reach does not count as done.
+- Once E8's editor exists: explicit-handle drag, click-to-connect/search and a
+  complete keyboard path; Escape cancels; window close never saves; sign-out clears
+  private editing state. No separate desktop relationship model.
+- Keep unrelated desktop feature expansion out; split further stories during review
+  if the host work needs them.
+
+**Verification:** JVM desktop build and a launched-app walkthrough with pointer,
+keyboard, window resize/close and sign-in/out. Record which operating systems and
+accessibility tools were actually verified.
 
 ---
 
