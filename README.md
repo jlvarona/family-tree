@@ -166,6 +166,16 @@ development only, add `--spi-theme-static-max-age=-1 --spi-theme-cache-themes=fa
 --spi-theme-cache-templates=false` to `start-dev` and reload the page after edits;
 keep production caching enabled. See [Keycloak's theme guide](https://www.keycloak.org/ui-customization/themes).
 
+Scope, platform behavior and acceptance evidence are recorded in
+[FT-123](docs/delivery-log.md#ft-123--brand-the-hosted-keycloak-sign-in-pages).
+Existing-realm deployment is tracked separately in
+[FT-124](docs/delivery-log.md#ft-124--roll-out-the-login-theme-to-an-existing-keycloak-realm),
+with device walkthroughs in [FT-125 (Android)](docs/delivery-log.md#ft-125--validate-themed-sign-in-on-android)
+and [FT-126 (iOS)](docs/delivery-log.md#ft-126--validate-themed-sign-in-on-ios).
+Those follow-ups are drafts for review. The theme has been tested in disposable
+Keycloak instances and a browser phone viewport, not in an Android Custom Tab or an
+iOS authentication sheet. No existing realm has been updated by this PR.
+
 ### Updating an existing local realm (FT-067)
 
 `--import-realm` skips a realm that already exists, so a Keycloak started before

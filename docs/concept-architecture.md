@@ -1,6 +1,6 @@
 # Family Tree SaaS — Concept & Architecture
 
-Last updated: 2026-11-18 · Live version: https://claude.ai/artifact/UEGgKDMKLry47RfF9imFtZ
+Last updated: 2026-12-03 · Live version: https://claude.ai/artifact/UEGgKDMKLry47RfF9imFtZ
 
 ## Vision
 
@@ -218,6 +218,7 @@ Launch is free and invitation-only; trees are private, with no linking between f
 | Photo location metadata (FT-008) | Always removed in FT-008. The concept's owner opt-in to keep location ("unless the owner opts in") is deferred until a story defines who may see a kept location |
 | Auth provider | Keycloak, self-hosted, run via docker-compose for local dev and deployed alongside the server in production; OIDC discovery keeps the integration provider-agnostic if this changes later |
 | Hosted sign-in appearance (FT-123) | User requested Keycloak page customization, 2026-12-03. Match the existing app palette and support English/Spanish in a `family-tree` login theme inheriting `keycloak.v2`; keep Keycloak's maintained forms, validation and scripts. The same theme appears in web sign-in, Android Custom Tabs and the iOS authentication sheet. Credentials remain with Keycloak; the app's authorization-code + PKCE flow stays as implemented. No registration, recovery, MFA or session policy changes. Existing realms opt in through their theme/localization settings; the repository's fresh realm import selects the theme |
+| Login theme delivery and validation | FT-123 supplies the theme, fresh-realm wiring, instructions and disposable-instance/browser verification. Existing-realm rollout (FT-124) and actual Android/iOS walkthroughs (FT-125/FT-126) are separate draft stories in the delivery log; none is implied by the theme's completion. Native browser/sheet controls and cancellation remain the existing FT-020/FT-021 behavior. Native-app locale synchronization and a redesigned native welcome screen are outside this change |
 | API tokens (FT-067) | The API accepts only access tokens (`typ` = `Bearer`) whose `aud` contains the resource-server client ID (`family-tree-server`, set with `OIDC_AUDIENCE`), with a signature from the issuer's JWKS, the configured issuer and an `exp` that hasn't passed. Keycloak adds the audience to the browser client's access tokens through an audience mapper; ID and refresh tokens are rejected |
 | Account identity (FT-003) | An account is identified by the access token's verified issuer and subject, unique as a pair and immutable once bound; the first request from a new identity creates its account atomically. Email is mutable profile data: not unique, refreshed from the token, and never used to find, link or transfer an account. Accounts created before FT-003 stay unbound until an operator binds them from an authoritative mapping (`resolve_legacy_account`, README "Resolving legacy accounts") |
 | Persistence library | Exposed (JetBrains' Kotlin SQL library); Flyway for migrations |

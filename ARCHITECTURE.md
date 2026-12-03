@@ -136,6 +136,11 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
   theme and select it in realm settings (README). Web, Android Custom Tabs and iOS
   `ASWebAuthenticationSession` see the same hosted pages. Credential entry, validation
   and authentication remain in Keycloak; no client token/session behavior changes.
+  The platform contract and verification boundary are in
+  [FT-123](docs/delivery-log.md#ft-123--brand-the-hosted-keycloak-sign-in-pages);
+  existing-realm rollout and actual Android/iOS walkthroughs are separate draft
+  stories FT-124–FT-126, not completed by browser viewport testing. The theme's
+  language picker does not add native-app locale synchronization.
 
 - Compose Multiplatform everywhere; web via Wasm (JS fallback target exists).
 - **Web is desktop-first**: full-width tree canvas, side panel for the selected person, mini-map, keyboard navigation. Mobile layouts are separate, not stretched.

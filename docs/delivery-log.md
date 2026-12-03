@@ -33,6 +33,13 @@ Status: **Done** (story complete; awaiting the user's review) on
   covers English/Spanish, a 360 px phone viewport and the password visibility toggle;
   the theme also renders on a separate disposable Keycloak 26.7.1. The existing
   Keycloak belonging to another project was not modified. No schema change.
+- **Documentation review (2026-12-03, PR #42):** expanded FT-123 below into a full
+  user story with acceptance criteria and evidence. FT-124 (existing-realm rollout),
+  FT-125 (Android validation) and FT-126 (iOS validation) are separate draft stories
+  for review, not completed deployment/device work. README and architecture link to
+  these boundaries; a browser viewport check is not an Android or iOS device test.
+  Documentation-only follow-up: verified unique story IDs, status-board totals and
+  all seven new story links; `git diff --check` passed. Application code is unchanged.
 
 ---
 
@@ -2986,7 +2993,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (46)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (4)**
+**Done (46)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (7)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3060,6 +3067,9 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Draft |
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Draft |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
+| — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
+| — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
+| — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Draft |
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -3296,6 +3306,12 @@ desktop/shared build repair.
 - **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.
   `Done · P3` — *Take photo* on Android and iOS profile photos, shrunk to 2048 px on the
   device, never kept (2026-12-02 FT-023 entry).
+- **FT-125 Validate themed sign-in on Android.** `Draft · P2` — actual Custom Tab,
+  keyboard/accessibility and callback/cancellation walkthrough. [Full acceptance criteria](#ft-125--validate-themed-sign-in-on-android)
+  are grouped with the login-theme stories below.
+- **FT-126 Validate themed sign-in on iOS.** `Draft · P2` — Mac build and actual
+  authentication-sheet, keyboard/VoiceOver and callback/dismissal walkthrough.
+  [Full acceptance criteria](#ft-126--validate-themed-sign-in-on-ios) are grouped below.
 
 ### E4 — Phase 4: Billing and import
 
@@ -3322,12 +3338,141 @@ desktop/shared build repair.
 
 ### E7 — Hardening & housekeeping
 
-- **FT-123 Brand the hosted Keycloak sign-in pages.** `Done · P2` — user requested
-  customization (2026-12-03). A responsive `family-tree` theme inherits `keycloak.v2`,
-  matches the app palette, and provides English/Spanish copy and local brand assets.
-  Fresh realm import and Compose wiring, existing-realm setup/rollback instructions,
-  and live PKCE, locale, asset and invalid-password checks. The hosted theme is shared
-  by web, Android and iOS sign-in; no credential or session policy changes.
+#### FT-123 — Brand the hosted Keycloak sign-in pages
+
+`Done · P2 · E7` · **Requested:** 2026-12-03 · **Review:** [PR #42](https://github.com/jlvarona/family-tree/pull/42).
+
+**User story.** As a person signing in to Family Tree, I see a recognizable,
+readable sign-in page in English or Spanish on a phone or computer, with credentials
+handled by the existing Keycloak sign-in flow.
+
+**Acceptance criteria:**
+
+1. Provide the `family-tree` login theme under `ops/keycloak/themes`, inheriting
+   `keycloak.v2` forms and authentication scripts. Customize CSS, local brand assets,
+   messages and the supported footer extension; do not copy the login form templates.
+2. Match the shared client's green-and-cream palette. Include a tree mark/favicon,
+   responsive layout, readable input text, password visibility control and visible
+   keyboard focus. At 360 CSS px wide, the form fits without horizontal scrolling.
+3. Supply English and Spanish brand/title/footer messages. Fresh realms support
+   `en` and `es`, default to English, and expose Keycloak's language picker. An OIDC
+   `ui_locales` hint can request a supported language. Do not claim that the native
+   app automatically supplies its selected language; that integration is unchanged.
+4. Mount the theme read-only in local Compose and select it in fresh realm imports.
+   Explain installation and theme/localization selection for existing realms, local
+   cache settings, upgrade checks and rollback in the README. Installing the theme
+   must not require replacing existing users, databases or realm settings.
+5. Preserve authorization code + PKCE, callback handling, token storage and API
+   audience enforcement. Do not change enabled authentication methods, session
+   policy, email delivery, registration, recovery or MFA settings.
+6. Document what is shared and what differs between platforms, plus the evidence
+   actually collected. Track deployment and device validation separately.
+
+**Platform contract:**
+
+| Platform | Page presentation and navigation | What this story changes |
+| --- | --- | --- |
+| Web | Keycloak page in the browser; the existing callback returns to the app | Hosted page styling, copy and language picker |
+| Android | Keycloak page in a Custom Tab; closing it or using Back follows FT-020's cancellation handling; a successful callback returns to the app | The same hosted theme; browser controls and native navigation remain with Android |
+| iOS | Keycloak page in `ASWebAuthenticationSession`; dismissing the sheet follows FT-021's cancellation handling; a successful callback returns to the app | The same hosted theme; system sheet controls remain with iOS |
+| JVM desktop | The signed-in shared client is still a draft under FT-119 | No desktop host or native sign-in screen is delivered here |
+
+**Verification and completion boundary:** four live `KeycloakBrowserTokenTest`
+tests passed on disposable Keycloak 26.0/PostgreSQL: localized headings/assets,
+invalid-password validation, successful PKCE sign-in/access-token API acceptance,
+and rejection of ID/no-audience tokens. Browser checks covered English/Spanish,
+a 360 px viewport and password visibility; rendering was also checked on disposable
+Keycloak 26.7.1. Compose validation and `git diff --check` passed. These checks do
+not prove an Android Custom Tab or an iOS sheet on a device. Optional recovery,
+registration and MFA flows were inherited but not enabled or exercised. PR review
+is still required; deployment and device verification are FT-124–FT-126.
+
+**Out of scope:** a native credential form, a redesigned native welcome screen,
+admin/account-console themes, app-driven locale synchronization and changes to
+authentication policy. No schema migration.
+
+#### FT-124 — Roll out the login theme to an existing Keycloak realm
+
+`Draft · P2 · E7` · **Depends on:** FT-123 review/merge and selection of the target deployment.
+
+**User story.** As the operator, I can enable the reviewed theme in the existing
+Family Tree realm and roll back its appearance while preserving accounts and sign-in.
+
+**Acceptance criteria:**
+
+1. Record the chosen environment, Keycloak version, deployment owner and current
+   login theme/localization settings. Identify how the deployment persists its data;
+   do not overwrite or reimport the realm. Only the chosen Family Tree realm changes.
+2. Install the reviewed theme as a persistent read-only mount or image asset using
+   that deployment's configuration. Select `family-tree`, enable `en`/`es` and set
+   the agreed default. Keep production theme caching enabled.
+3. From a fresh web sign-in, check both languages, keyboard navigation, password
+   visibility, invalid credentials, successful return to the app and cancellation.
+   Exercise every optional authentication flow already enabled in that environment
+   (for example recovery or MFA); mark disabled flows explicitly as not applicable.
+   Do not enable new methods just for the rollout.
+4. Check rollback to the recorded previous theme/settings without replacing realm
+   data, then restore the intended configuration. Record the deployed commit/version,
+   checks and rollback result in the delivery log. Reference FT-125/FT-126 for device
+   results; do not imply cross-platform release validation before those pass.
+
+**Verification:** deployment configuration review and recorded before/after smoke
+checks, including rollback. **Current evidence:** instructions exist; no existing
+realm has been changed. This draft does not authorize deployment to an unspecified
+environment.
+
+#### FT-125 — Validate themed sign-in on Android
+
+`Draft · P2 · E3` · **Depends on:** FT-123, existing FT-020 client, and a reachable test realm with the theme installed.
+
+**User story.** As an Android user, I can read and use the branded page in the
+Custom Tab, return to Family Tree after sign-in, or cancel without getting stuck.
+
+**Acceptance criteria:**
+
+1. Start sign-in from an Android build against the themed test realm. Record the
+   Android version, device/emulator, browser provider, app build and theme commit.
+2. Check English and Spanish, including longer labels, the language picker, password
+   visibility, the on-screen keyboard, scrolling, font enlargement and TalkBack
+   reading order/labels. The browser's security/address controls remain usable.
+3. Complete sign-in and verify the callback returns to the existing app session.
+   Check invalid-password feedback, retry, Custom Tab close and system Back: cancel
+   returns to a usable signed-out screen and another sign-in works. Repeat the
+   existing activity-recreation/return scenario from FT-020 without changing its
+   session-storage contract.
+4. Record screenshots and results without passwords/tokens. File focused follow-up
+   stories for failures; no native credential form or new authentication policy is
+   part of this validation story.
+
+**Verification:** a recorded Android walkthrough; the FT-123 browser viewport check
+alone is insufficient. **Current evidence:** not run on Android for this theme.
+
+#### FT-126 — Validate themed sign-in on iOS
+
+`Draft · P2 · E3` · **Depends on:** FT-123, a runnable FT-021 build on a Mac, and a reachable test realm with the theme installed.
+
+**User story.** As an iOS user, I can use the branded page in the system sign-in
+sheet, return to Family Tree after sign-in, or dismiss the sheet and try again.
+
+**Acceptance criteria:**
+
+1. Build/run on a supported iOS simulator or device using a Mac. Record iOS version,
+   device/simulator, app build, theme commit and any unresolved FT-021 build issues.
+2. Check English and Spanish, safe-area and keyboard layout, scrolling, enlarged
+   text, password visibility and VoiceOver order/labels in `ASWebAuthenticationSession`.
+   The system-controlled sheet and dismissal controls remain available.
+3. Complete sign-in and verify the existing callback returns to the app. Check
+   invalid-password feedback and retry, dismiss the sheet with Cancel, then start
+   sign-in again. Check return from background during sign-in against FT-021's
+   existing behavior. Preserve Keychain storage and session handling.
+4. Record screenshots/results without credentials or tokens and file focused
+   follow-ups for failures. Do not mark a Windows/browser preview as iOS verification.
+
+**Verification:** a recorded iOS walkthrough after the Mac build succeeds.
+**Current evidence:** not built or tested on iOS for this theme; Mac verification
+remains a dependency, as documented for FT-021.
+
+#### Other hardening stories
 
 - **FT-060 Keep private data out of routine server logs.** `Done · P2`.
   Set the root level in `server/src/main/resources/logback.xml` to `INFO`. Keep
