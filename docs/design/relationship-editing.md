@@ -1,0 +1,281 @@
+# Relationship editing contract (E8, Milestone A)
+
+FT-110's deliverable: how a person adds, edits and removes a family relationship by
+working from the people they recognize. It is the contract FT-113, FT-114, FT-115,
+FT-116–FT-118 and FT-120 build to, and its scenarios are FT-121's release checks.
+Planning only: nothing here changes the implemented app, API or schema until those
+stories ship.
+
+- **Prototype:** [`docs/prototypes/relationship-editing/index.html`](../prototypes/relationship-editing/index.html)
+  (open it in a browser; also published as a private page for review). It simulates
+  everything in the page: no server, invented people.
+- **Epic and stories:** [E8 in the delivery log](../delivery-log.md#e8--intuitive-relationship-editing-draft).
+- **Decisions:** [decisions table](../concept-architecture.md), "Relationship editing contract (FT-110)".
+
+## 1. Decisions (user, 2026-12-02)
+
+| Topic | Decision |
+| --- | --- |
+| Partner vocabulary | Types **Marriage / Partnership / Unknown**. Whether the relationship **ended** is its own choice (*Not ended, or not known* / *Ended*), so a known ending with an unknown date can be recorded. When ended: an optional end date and **How it ended**: Unknown (default) / Divorce / Separation / Death of a partner. An end date never implies a reason, and no date is ever invented. Existing `DIVORCED` unions become Marriage + ended + Divorce through a new migration, keeping their end date as stored, including none (see §9). Revised after the PR #38 review: replaces "end reason shown only with an end date" and the *Not recorded* option. |
+| Child's relationship | **No default**: the person must choose. Labels **Biological / Adopted / Step / Foster** (ES: *Biológica / Adopción / Hijastro/a / Acogida*), replacing today's "Birth". In Milestone A it is one value for the child's link to the family, labelled as applying to both parents. |
+| Prototype | Committed to the repo and published as a private page. |
+| Approval scope | FT-110 approved and ordered #17; the other Milestone A stories stay Draft until this contract is reviewed. |
+
+## 2. Entry points
+
+All of these open the **same editor** (one state machine, FT-114):
+
+| Entry point | Where | Editor opens with |
+| --- | --- | --- |
+| **Connect to…** | Toolbar and selected-person panel/sheet | The source; then choose the second person on the tree or by search |
+| Connection **handle ●** (pointer devices) | On the selected card | Drag onto a person: both people. Drag onto a couple's dot: *Add a child to that family*. Drag onto empty canvas: a menu *New person as [name]'s Partner / Child / Parent* |
+| Handle click or Enter | Same | Same as Connect to… (the non-drag path) |
+| **Add partner / Add parent / Add child / Add sibling** | Selected-person panel (tree) and person page | The source and the relationship category; the second person still to choose |
+| **Add a child** | Family details | The family preselected |
+| Select an existing line or dot | Tree | Family or child-link details (FT-120), not the editor |
+
+Dragging is never required: every drag has a tap/click and keyboard equivalent.
+One-finger scroll and two-finger zoom stay navigation gestures on touch devices.
+
+## 3. The editor
+
+Fields appear only for the chosen category. The second person is filled by **Pick on
+tree**, **Search the tree…** (includes people not on the current view) or **New
+person…** (the existing duplicate check runs while typing).
+
+### 3.1 Explicit direction
+
+For two people chosen by Connect or drag, the first question is always:
+
+> How are **Ana** and **Sofía** related?
+> ○ Partners · ○ **Ana** is a parent of **Sofía** · ○ **Sofía** is a parent of **Ana**
+
+Nothing is preselected. Drag direction, screen position, age, name and sex never
+decide parenthood. The shortcuts already name the direction (*Add parent* means the
+chosen person is the parent).
+
+### 3.2 Partnership
+
+| Field | EN | ES | Rules |
+| --- | --- | --- | --- |
+| Type (required) | Relationship: Marriage / Partnership / Unknown | Relación: Matrimonio / Pareja / Desconocida | No default |
+| Start date | Start date | Fecha de inicio | Optional; exact or approximate (`1998`, `abt 1890`, `12 Mar 2004`) parsed by `:core` |
+| Ended (required) | Has this relationship ended? Not ended, or not known / Ended | ¿Ha terminado esta relación? No ha terminado o no se sabe / Terminó | No default when creating. When editing: *Ended* if the record has an end date **or** an end reason |
+| End date | End date | Fecha de fin | Shown when *Ended*; optional ("Leave the date empty if it isn't known.") |
+| How it ended | How it ended: Unknown / Divorce / Separation / Death of a partner | Cómo terminó: Desconocido / Divorcio / Separación / Fallecimiento | Shown when *Ended*, with or without a date; default *Unknown* |
+
+Stored as: ended = an end date or an end reason is present. *Ended* with nothing else
+filled saves the reason **Unknown**, so no date is invented. Clearing the end date
+keeps *Ended* and the reason. Choosing *Not ended* on a record that had an end says
+"Saving removes the end date and how it ended." before Save, and then clears both. A
+record migrated as a date-less divorce shows *Ended · Divorce* with an empty date and
+reads "1993–?" on the tree.
+
+If the couple already has partnerships, the editor lists them ("Ana and Luis already
+have: Marriage · 1998–2012. Saving adds another partnership.") with a way to open
+them. Repeated partnerships stay separate records.
+
+### 3.3 Parenthood
+
+| Field | Rules |
+| --- | --- |
+| Child and parent | Named from the direction question or the shortcut |
+| Other parent (required choice) | Listed first: the parent's existing partners, each with type and dates. Then **Someone else…** (search), **Pick on tree**, **New person…**, and **Unspecified** ("Only Ana is known"). Unspecified never creates a placeholder person. |
+| Which family? | Asked only when the chosen pair has several families; never picked silently |
+| New family note | When the pair has no family yet: "A new family will be recorded for Ana and Pedro. Its relationship type stays unknown until you add it." No marriage is inferred from parenthood. |
+| Relationship to this family (required) | Biological / Adopted / Step / Foster, no default; "Applies to both parents in this family." (Milestone B: one per parent) |
+
+A child can belong to several families (birth, adoptive, foster); the editor never
+merges them.
+
+### 3.4 Sibling shortcut
+
+*Add sibling* is not a relationship type; it records a parent/family link.
+
+1. "Which parents do **Sofía** and **Diego** share?" ○ Both parents · ○ One parent (half-siblings). No default.
+2. **Both:** the sibling's family (asked when there are several).
+3. **One:** the shared parent (from the sibling's parents), then the other parent with
+   the same chooser as 3.3 (a different person, a new person, or Unspecified). The
+   pair's existing family is reused, or a new one is recorded. Choosing the sibling's
+   own other parent says "That is Sofía's own family, so they are full siblings."
+4. A sibling with no recorded parents: "Sofía has no recorded parents yet. Add a
+   parent for Sofía first." with **Add parent**.
+
+Example: Sofía is a child of Ana + Luis; her half-brother Diego born to Ana + Pedro is
+linked to Ana + Pedro (or Ana alone when Unspecified), never to Ana + Luis.
+
+### 3.5 Validation (shared `:core` rules)
+
+| Rule | Behaviour | Message (EN) |
+| --- | --- | --- |
+| Same person twice | Blocks Save | Choose two different people. |
+| Same person in both parent slots | Blocks Save, whatever the entry point (direct, from a family, *Add sibling*) | Ana is already chosen as a parent. |
+| Cycle | Blocks Save | Ana can't be Sofía's child: Ana is already Sofía's parent or ancestor. |
+| Duplicate child link | Blocks Save, offers **View relationship** | Sofía is already a child of this family. |
+| More than two biological parents across the child's families | Warns; Save needs **This is correct**. Applies to new links **and** to changing an existing link's relationship, computed on the graph after the change and counting distinct people | Sofía would have more than two biological parents. |
+
+Choosers prevent most of these up front: search, *Pick on tree*, the partner list and
+duplicate suggestions never offer someone already in the draft (the starting person,
+the chosen parent, the child, the other parent, or a family's partners). Tapping such a
+person on the tree says "Choose two different people." and keeps choosing. The
+`resolve` checks above still apply as a safety net.
+| Missing required choice | Save stays focusable (`aria-disabled`); pressing it marks the missing choices | Complete the marked choices to save. |
+
+### 3.6 Preview and save states
+
+- **Preview:** a dashed line on the tree (not stored) and a plain summary before Save,
+  e.g. "You are saving: Diego as the biological child of a new family of Ana and Pedro."
+- **Applied:** the editor closes, the new family is selected, the tree keeps its
+  scroll position, "Saved." is announced.
+- **Submitted for approval** (single-operation proposal): "Submitted for approval. It
+  appears on the tree after the branch owner approves it." Nothing is drawn as saved.
+- **Refused (needs approval and a new family, until FT-122):** "This needs a new family
+  and an approval, which can't be sent together yet. Ask the tree owner to record the
+  family first. Nothing was saved."
+- **Offline:** Save explains "You're offline. Saving needs a connection; this draft
+  stays here until you close it." with **Try again**. Nothing is queued or sent on
+  reconnect.
+- **Conflict (`409`):** "Someone changed this family while you were editing. Your
+  choices are kept." with **Load the latest and review**.
+- **Person created inside the flow** is a separate, immediate write: "Pedro was added to
+  the tree. Creating the person saves them now. Cancelling the relationship keeps
+  them in the tree."
+- **Every write follows the same rules**, checked with the current connection and
+  access at the moment it is sent: saving a relationship, creating a person inside the
+  flow, and both removals. Offline, creating a person says "You're offline. Creating a
+  person needs a connection; what you typed stays here." and a removal keeps its
+  confirmation open with "You're offline. Removing needs a connection." Losing edit
+  access closes any open editor or confirmation; nothing writes after it. The server
+  remains the authority; these rules keep the app from offering what it can't do.
+
+### 3.7 What is sent (sketch for FT-113)
+
+Every create carries a `requestId` made once per confirmation and reused on retries.
+
+| Save | Request |
+| --- | --- |
+| Partnership | `POST /trees/{t}/unions` `{partner1Id, partner2Id, type, startDate, endDate, endReason, requestId}` |
+| Child to an existing family | `POST /trees/{t}/unions/{u}/children` `{childId, relation, requestId}` |
+| Child with a new family | `POST /trees/{t}/unions/with-child` `{partner1Id, partner2Id?, type: UNKNOWN, childId, relation, requestId}` (one transaction) |
+| Edit partnership | `PUT /trees/{t}/unions/{u}?version=` (existing route, plus `endReason`) |
+| Change child's relationship | `PUT …/unions/{u}/children/{child}` (existing route) |
+| Remove a child from a family / a partnership | existing `DELETE` routes with `version` |
+
+Route names are illustrative; FT-113 fixes them.
+
+## 4. Inspect, edit, remove (FT-120)
+
+Selecting a couple's dot or line opens **family details**: partners, type, dates and
+end reason, children with their relationship, and **Edit partnership**, **Add a
+child**, **Remove partnership**; each child has **Change** and **Remove from
+family**. Selecting a child's line opens the same details with that child marked.
+Non-biological child lines are dashed and labelled (not colour alone).
+
+- **Remove from family:** "Remove Sofía from Ana and Luis's family? Sofía stays in the
+  tree; only this link is removed."
+- **Remove partnership** with children: blocked. "This family still has children:
+  Sofía. Remove them from the family first, or keep it." Nothing cascades.
+- No removal deletes a person. Viewers see the details read-only.
+- Removals follow §3.6: offline keeps the confirmation and changes nothing; losing edit
+  access while a confirmation is open closes it.
+- Changing a child's relationship runs the same validation as creating it (§3.5),
+  including the biological-parent warning.
+
+## 5. Presentation by surface
+
+| Surface | Start | Editor | Notes |
+| --- | --- | --- | --- |
+| Web, desktop | Handle drag, Connect to…, keyboard | Anchored next to the people where it fits, else centered dialog | Escape and browser Back unwind (§6) |
+| Tablet | Tap path; handle drag with a pointer | Centered dialog, family still visible | Same unwinding |
+| Android phone | Tap path | Bottom sheet; search and new person full height | System and predictive Back unwind |
+| iPhone | Tap path | Sheet; search and new person full height | Swipe-down closes only the sheet; edge-swipe follows Back |
+| Web on a phone | Tap path | Sheet like the native phones | Browser Back unwinds; no native gestures assumed |
+
+## 6. Back, Cancel and dismissal (state transitions)
+
+One unwinding order on every platform. "Back" is the browser Back button, Android
+system or predictive Back, the iOS edge swipe, the in-editor ← button, and Escape.
+
+| Current state | Back / Escape / edge swipe | Swipe sheet down (iOS) | Cancel / ✕ / scrim |
+| --- | --- | --- | --- |
+| Drop-on-empty menu open | Close the menu | Close the menu | Close the menu |
+| Discard confirmation showing | Keep editing (draft intact) | Keep editing | — |
+| Editor: search or new-person view | Return to the editor, draft intact | Same | — (← returns) |
+| Editor, unchanged | Close; if it came from choosing the second person, return to choosing | Close | Close the whole flow, select the source |
+| Editor, changed | Ask "Discard this relationship? Nothing has been saved." | Same question | Same question |
+| Family details confirmation | Close the confirmation | Close | Close |
+| Choosing the second person (banner) | Cancel choosing (back into the editor if it was opened from there) | — | Banner **Cancel** does the same |
+| Something selected | Deselect | Nothing (never navigates the tree) | — |
+| Nothing open | Escape: nothing. Back: leave the tree (normal app navigation) | Nothing | — |
+
+- After a confirmed discard from Back, the flow returns to choosing the second person
+  when the editor came from there; from Cancel it leaves the flow.
+- Saving never happens on Back, Forward, swipe, reload, window close or app stop.
+  Browser Forward never replays a save.
+- Drafts live in memory for the session: they survive rotation and resizing, are
+  dropped on sign-out, tree change or session end, and are never written to storage.
+  Web may warn on reload; process death may lose a draft and never submits it.
+- Focus returns to the card that started the flow; screen readers hear the target
+  prompt, errors and the applied/queued result through a live region.
+
+## 7. Walkthrough scenarios (FT-121 release checks)
+
+The prototype lists the same scenarios with steps. Reset the tree between them.
+
+| # | Scenario | Expected result |
+| --- | --- | --- |
+| S1 | Partnership with dates, no child (Carlos + Elena, found by search) | Partnership saved; no child needed |
+| S2 | Biological child of two parents (Ana + Luis, new person Mateo) | Mateo in Ana and Luis's family; Luis listed first as Ana's partner |
+| S3 | One known parent (Pedro, Unspecified) | One-parent family; no invented person |
+| S4 | Adoptive family alongside the birth family (Sofía + Elena) | Two families for Sofía; adoptive link dashed and labelled; no biological-parent warning |
+| S5 | Foster family | Foster link dashed and labelled |
+| S6 | Repeated partnership (Ana + Luis again, 2015) | Existing partnership listed; second family saved; a child then asks *Which family?* |
+| S7 | Person off this view (Tomás as Luis's parent) | Found by search, brought onto the tree |
+| S8 | Create a missing person; duplicate check ("Ped…") | Pedro Gómez suggested; the draft survives search and new-person views |
+| S9 | Full sibling (Inés, Both parents) | Joins Ana and Luis's family |
+| S10 | Half-sibling (Diego: One parent, Ana; other parent Pedro) | New Ana + Pedro family, not Ana + Luis |
+| S11 | Both drag directions | Same named direction question both times |
+| S12 | Drop on a couple's dot | *Add a child to Ana and Luis's family*, family preselected |
+| S13 | Drop on empty canvas | New person, then the editor with both people filled |
+| S14 | Duplicate connection | Refused with *View relationship* |
+| S15 | Cycle | Refused |
+| S16 | Contributor outside the branch | Partnership: *Submitted for approval*, not drawn. Child with a new family: refused clearly |
+| S17 | Offline | Draft kept; *Try again* saves once online; nothing sent automatically |
+| S18 | Dirty dismissal and nested return | Discard question on Back/Escape/swipe; search Back keeps the draft |
+| S19 | Inspect, edit and remove | Edit how it ended; removing a partnership with children blocked; removing a child names the consequence; no person deleted. Offline removal keeps the confirmation and changes nothing; switching to Viewer closes it |
+| S20 | Viewer | Read-only details; no edit actions or handles |
+| S21 | Conflict | Draft kept; *Load the latest and review* |
+| S22 | A known ending with an unknown date (Luis + Rosa, migrated divorce without a date) | *Ended · Divorce* shown with an empty date; clearing Ana and Luis's end date keeps the divorce; *Ended* with nothing filled saves reason Unknown |
+
+Also checked against the prototype's logic (no scenario of their own): the same adult
+in both parent slots is refused (direct and half-sibling); choosers leave out people
+already chosen; offline person creation changes nothing; changing an adoptive link to
+biological warns for a third biological parent.
+
+Milestone B adds: mixed parent types (biological to Ana, step to Luis), the legacy
+family-level values, and editing one parent's type without changing the other's.
+
+## 8. Accessibility checklist (every surface)
+
+- Every action reachable without dragging; handles are buttons (click or Enter = Connect to…).
+- Cards, couple dots and child lines are focusable with names such as
+  "Ana and Luis's family: Marriage · 1998–2012" and "Sofía: Adopted, Elena's family".
+- Required groups are fieldsets with legends; missing choices are marked in text.
+- Status (draft, queued, error) never relies on colour alone.
+- Live region announcements for target prompts, errors and results.
+- English and Spanish labels, without truncating the direction sentences.
+
+## 9. Follow-ups for the dependent stories
+
+1. **Partner vocabulary migration.** Types Marriage / Partnership / Unknown plus a
+   nullable `end_reason` (UNKNOWN, DIVORCE, SEPARATION, DEATH). Existing `DIVORCED`
+   becomes Marriage + `end_reason = DIVORCE`, keeping `end_date` exactly as stored
+   (often none); `MARRIED`/`PARTNERS`/`UNKNOWN` map one to one with no reason. "Ended"
+   is derived (an end date or an end reason), so no extra column is needed. Recommended
+   home: FT-113, which already touches union writes; it can be split out at approval.
+2. **Relationship label rename.** "Birth" becomes "Biological" in the UI only;
+   the stored `BIRTH` value stays (no migration).
+3. **New family from parenthood** is recorded with type Unknown (FT-113's one-step save).
+4. **Prototype-only simplifications** that implementation must not copy: hand-placed
+   card positions (the app keeps automatic layout), every contributor save treated as
+   outside the branch, and the simulated conflict.

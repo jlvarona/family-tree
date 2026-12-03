@@ -9,6 +9,72 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — FT-110 Relationship editing contract and prototype
+
+Status: **Done** (story complete; approved by the user for merge) on
+`claude/FT-110-relationship-editing-contract`. Planning only: no application, API,
+database or platform behavior changed.
+
+- **Decided by the user** (the recommendations; decisions table, "Relationship editing
+  contract (FT-110)"):
+  - partner types Marriage / Partnership / Unknown plus an optional end reason;
+  - the child's relationship has no default and is labelled Biological / Adopted / Step / Foster;
+  - the prototype lives in the repo and as a private published page;
+  - only FT-110 approved now (ordered #17, ahead of FT-030); the other Milestone A
+    stories stay Draft until the contract is reviewed.
+- **Contract:** [`docs/design/relationship-editing.md`](design/relationship-editing.md).
+  It covers:
+  - entry points;
+  - the editor's fields and EN/ES labels;
+  - the explicit direction question;
+  - the other-parent chooser and the *Add sibling* both/one flow;
+  - validation messages;
+  - preview and save states (applied, submitted for approval, refused, offline, conflict);
+  - a request sketch for FT-113;
+  - family details and removal (FT-120);
+  - presentation per surface;
+  - one Back/Cancel/dismissal state-transition table for every platform;
+  - an accessibility checklist;
+  - walkthrough scenarios S1–S22 for FT-121;
+  - follow-ups, including the partner vocabulary migration, recommended for FT-113.
+- **Prototype:** `docs/prototypes/relationship-editing/index.html`, also published as a
+  private page (https://claude.ai/artifact/9UZowzJAEnVdhgc9i1hPX9).
+  - One self-contained page styled with the app's palette.
+  - A device switcher (web desktop, tablet, Android phone, iPhone) with each platform's
+    Back controls.
+  - Simulated access (owner, contributor outside the branch, viewer), offline and a conflict.
+  - EN/ES labels, the scenario list with steps, and a log of the requests the app would send.
+- **Board:** FT-110 `In progress` at #17; FT-030 onward moved down one place (#18–#31).
+- **Verification:**
+  - The prototype's script passes `node --check`.
+  - A Node harness drives its own `resolve`/`save`/`back` logic with a stubbed DOM.
+    33 checks pass, covering S1–S4, S6, S9, S10, S12, S14–S17, S19, S21, the
+    biological-parent warning, the parentless-sibling block and the Back unwinding order.
+  - The visual and interactive review is the user's walkthrough of the published page.
+- **PR #38 review fixes** (all four accepted; contract and prototype updated, page
+  republished at the same link):
+  - *The same adult in both parent slots.* Choosers (search, *Pick on tree*, the
+    partner list, duplicate suggestions) leave out everyone already in the draft.
+    `resolve` also refuses a repeated parent ("Ana is already chosen as a parent."),
+    whatever the entry point.
+  - *Offline and access on every change.* Person creation inside the flow and both
+    removals go through the same guard as relationship save, using the current
+    connection and access. Offline keeps the typed person or the open confirmation,
+    with a clear message. Switching to Viewer closes confirmations, and confirming
+    anyway is refused.
+  - *The biological-parent warning on edits.* One calculation (distinct biological
+    parents after the change) serves new links and changed links; FT-120 checks it.
+  - *A known ending with an unknown date.* Whether a relationship ended is now its own
+    choice; when ended, the end date is optional and the reason defaults to Unknown
+    (the separate *Not recorded* option is gone, user decision). The reason shows
+    without a date. Migrated `DIVORCED` records keep their end date as stored,
+    including none. New scenario S22; the base tree gains a date-less legacy divorce
+    (Luis + Rosa).
+  - Verification: 13 new harness checks, 12 of which failed before the fixes (the
+    13th, clearing a known end date, passed only because the reason was kept while
+    hidden). With the original 33 updated for the required "ended" question, all
+    46 pass.
+
 ## 2026-12-02 — E8 visual relationship editing: epic and stories drafted
 
 Status: **Draft — awaiting the user's story review.** Planning only; no application,
@@ -2692,7 +2758,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (42)** · **In progress (0)** · **To do (14)** · **Blocked (0)** · **Draft (13)**
+**Done (43)** · **In progress (0)** · **To do (14)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2738,21 +2804,21 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-021 | iOS Compose screens | E3 | P3 | Done |
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
-| 17 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 18 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
-| 19 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 20 | FT-040 | Comments | E5 | P3 | To do |
-| 21 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
-| 22 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
-| 23 | FT-051 | Memory prompts | E6 | P3 | To do |
-| 24 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
-| 25 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
-| 26 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 27 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
-| 28 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
-| 29 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 30 | FT-018 | Depth control for side views | E2 | P3 | To do |
-| — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Draft |
+| — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
+| 18 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
+| 19 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
+| 20 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 21 | FT-040 | Comments | E5 | P3 | To do |
+| 22 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
+| 23 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
+| 24 | FT-051 | Memory prompts | E6 | P3 | To do |
+| 25 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
+| 26 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
+| 27 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 28 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
+| 29 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
+| 30 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 31 | FT-018 | Depth control for side views | E2 | P3 | To do |
 | — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Draft |
 | — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Draft |
 | — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Draft |
@@ -2979,10 +3045,10 @@ desktop/shared build repair.
   latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
   adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
   entry).
-- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #28` — the defense-in-depth
+- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #29` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
-- **FT-018 Depth control for side views.** `To do · P3 · #30` — a "generations up" control
+- **FT-018 Depth control for side views.** `To do · P3 · #31` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -3005,25 +3071,25 @@ desktop/shared build repair.
 ### E4 — Phase 4: Billing and import
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #17`
-- **FT-031 GEDCOM 7 import.** `To do · P3 · #18`
-- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #19`
+  `To do · P3 · #18`
+- **FT-031 GEDCOM 7 import.** `To do · P3 · #19`
+- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #20`
 
 ### E5 — Phase 5: Collaboration depth
 
-- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #20`
+- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #21`
 - **FT-041 Live presence / WebSocket-pushed updates**, so collaborators see each
-  other's edits without refreshing. `To do · P3 · #21`
+  other's edits without refreshing. `To do · P3 · #22`
 
 ### E6 — Phase 6: Delight
 
-- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #22`
+- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #23`
 - **FT-051 Memory prompts** — text and voice answers added to a person's bio.
-  `To do · P3 · #23`
-- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #24`
-- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #25`
-- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #26`
-- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #27`
+  `To do · P3 · #24`
+- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #25`
+- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #26`
+- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #27`
+- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #28`
 
 ### E7 — Hardening & housekeeping
 
@@ -3034,7 +3100,7 @@ desktop/shared build repair.
   status without bearer tokens, request bodies, or SQL bind values containing
   names, dates, locations, or notes.
 - **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
-  `To do · P3 · #29` — once something actually needs to query into them (deferred
+  `To do · P3 · #30` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 - **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
   decision (decisions table, "Source types (FT-062)"): the original seven stay, and
@@ -3169,7 +3235,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110–FT-121 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 is `Done` (2026-12-02); FT-111–FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -3361,7 +3427,7 @@ This dependency order does not reschedule existing stories.
 
 #### FT-110 — Prototype and agree the relationship editing contract
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** existing E1/E2/E3 behavior and the user's review.
+`Done · P2 · E8 (Milestone A)` · **Depends on:** existing E1/E2/E3 behavior and the user's review (approved 2026-12-02).
 
 **User story.** As someone building a tree, I can understand how to add a partner,
 parent, or child by working from the people I recognize, without knowing what a
@@ -3392,6 +3458,10 @@ database union is.
 
 **Verification:** user walkthrough of the example tasks, plus keyboard-only and
 screen-reader navigation review. Retain the approved examples as release scenarios.
+
+**Delivered for review (2026-12-02):** the contract in
+[`docs/design/relationship-editing.md`](design/relationship-editing.md) and the
+prototype in `docs/prototypes/relationship-editing/` (see the FT-110 session entry).
 
 #### FT-111 — Model each parent's relationship to a child
 
@@ -3746,8 +3816,9 @@ from its line or a person's relationships list without deleting the people.
   relationship lists and screen-reader/keyboard navigation on every platform.
 
 **Verification:** shared/service tests for editing the child's relationship (and, in
-Milestone B, changing one parent's type without changing the other's), unlink without
-person deletion, dependency refusal, stale
+Milestone B, changing one parent's type without changing the other's), the
+biological-parent warning when an edit makes a link biological (same rule as creating
+it), unlink without person deletion, dependency refusal, stale
 versions, repeated families, private subjects, queued edits, and revert.
 
 #### FT-121 — Relationship workflow walkthrough, per milestone
