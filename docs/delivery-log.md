@@ -58,6 +58,17 @@ Status: **Done** (story complete; awaiting the user's review) on
     review* reads the tree again and keeps every choice.
   - A late answer for another draft, tree or session is dropped.
   - The API client gains `updateUnion` and `updateChild` (existing routes).
+- **Review fixes (PR #41):**
+  - Replacing the parent (*Add parent*, or Connect to… after the direction) asks for the
+    other parent and the family again, and Connect to… asks the direction again; choices
+    made for the previous parent are never sent.
+  - *Load the latest and review* reads through the cache-aware load: an answer from the
+    mobile offline copy (or none) changes nothing on screen and keeps the conflict open
+    with "You're offline. Loading the latest version needs a connection…"
+    (`EditorError.CHANGED_OFFLINE`); only a server answer resolves it.
+  - One flow at a time: while a draft is open (also while picking on the tree) the
+    toolbar keeps only the views, and Merge, the proposals and the activity don't open;
+    an open pane keeps the editor from opening. Back always unwinds what is shown.
 - **UI** (`ui/RelationshipEditorView.kt`): one pane over the tree screen or the person
   page, fieldsets with legends, missing choices marked in text, live-region results;
   the toolbar's *Link child* became *Connect to…* (from the selected person), and the
@@ -68,7 +79,12 @@ Status: **Done** (story complete; awaiting the user's review) on
   tests for saving, queuing, missing choices, request-ID retries and confirmed retries,
   drafts across sessions, an outstanding save when leaving the tree, server refusals,
   Back and discard, picking on the tree, creating a person (and offline), conflicts and
-  the person page. The old *Link child* tests were replaced by these.
+  the person page. The old *Link child* tests were replaced by these. Review fixes add a
+  replaced-parent reducer test, one-flow-at-a-time and Back precedence, and an
+  `OfflineControllerTest` for reviewing a conflict offline with the real offline cache.
+- **Verified after the review fixes:** `./gradlew :core:jvmTest :app:shared:jvmTest
+  :app:shared:testAndroidHostTest :app:shared:wasmJsTest :app:shared:compileKotlinJs`
+  passed: core 123, shared JVM 291, Android host 288, Wasm browser 270.
 - **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
   :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug` passed: core 123, shared JVM 288,
   Android host 286, Wasm browser 268; JS compile and the Android debug build. Not run: the iOS build (no Mac) or a manual check in the running

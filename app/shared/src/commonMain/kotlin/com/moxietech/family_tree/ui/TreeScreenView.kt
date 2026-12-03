@@ -178,9 +178,11 @@ private fun TreeContent(
             onEdit = controller::clearFormError,
         )
         null -> Column(Modifier.fillMaxSize()) {
-            Toolbar(screen, graph, viewer, canEdit, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller)
+            // FT-114 (PR #41 review): while picking on the tree only the views and the banner
+            // stay, so no other flow opens behind the draft and Back unwinds what is shown.
+            Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null)
             if (editor != null) PickOnTreeBanner(editor, controller)
-            screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
+            if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 SelectedPersonPanel(
@@ -193,8 +195,8 @@ private fun TreeContent(
                     onOpen = { controller.navigate(Route.Person(screen.treeId, it)) },
                     onCenter = controller::centerOn,
                     onSide = controller::showSideOf,
-                    onMerge = if (viewer.canWrite && graph.people.size >= 2) ({ controller.startMerge(it) }) else null,
-                    onRelationship = if (canEdit) openEditor else null,
+                    onMerge = if (viewer.canWrite && graph.people.size >= 2 && editor == null) ({ controller.startMerge(it) }) else null,
+                    onRelationship = if (canEdit && editor == null) openEditor else null,
                     modifier = modifier,
                 )
             }
@@ -233,6 +235,7 @@ private fun Toolbar(
     onDialog: (TreeDialog) -> Unit,
     openEditor: (EditorStart) -> Unit,
     controller: FamilyTreeController,
+    picking: Boolean = false,
 ) {
     val margin = screenPadding()
     if (LocalCompact.current) {
@@ -251,7 +254,7 @@ private fun Toolbar(
                 RootPicker(screen, graph, label, controller)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
+                if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
             }
         }
     } else {
@@ -264,7 +267,7 @@ private fun Toolbar(
             Spacer(Modifier.width(12.dp))
             RootPicker(screen, graph, label, controller)
             Spacer(Modifier.width(12.dp))
-            ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
+            if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
         }
     }
 }

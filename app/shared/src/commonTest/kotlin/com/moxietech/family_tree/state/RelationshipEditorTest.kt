@@ -162,6 +162,33 @@ class RelationshipEditorTest {
     }
 
     @Test
+    fun replacingTheParentAsksForTheOtherParentAndFamilyAgain() {
+        // PR #41 review: Luis, then Rosa as the other parent; Luis corrected to Pedro.
+        val draft = open(EditorStart.Shortcut("mateo", RelationshipKind.PARENT))
+            .with(choose(PersonSlot.SECOND, "luis"), EditorAction.SetOtherParent(OtherParent.Person("rosa")), EditorAction.SetRelation(ChildRelation.ADOPTED))
+        assertNotNull(draft.check().plan)
+        val corrected = draft.with(EditorAction.OpenSearch(PersonSlot.SECOND), choose(PersonSlot.SECOND, "pedro"))
+        assertEquals("pedro", corrected.second)
+        assertNull(corrected.otherParent, "Rosa was chosen for Luis")
+        assertNull(corrected.check().plan)
+        assertEquals(setOf(Missing.OTHER_PARENT), corrected.check().missing)
+        assertEquals(ChildRelation.ADOPTED, corrected.relation, "the relationship to the family stays")
+
+        // Connect to…: the direction was answered about the previous person.
+        val connected = open(EditorStart.Connect("mateo", "luis")).with(EditorAction.ChooseKind(RelationshipKind.PARENT), EditorAction.SetOtherParent(OtherParent.Unspecified))
+        val other = connected.with(choose(PersonSlot.SECOND, "pedro"))
+        assertNull(other.kind)
+        assertNull(other.otherParent)
+        assertTrue(Missing.DIRECTION in other.check().missing)
+
+        // Add child: a corrected child keeps the other parent (the parent didn't change).
+        val child = open(EditorStart.Shortcut("ana", RelationshipKind.CHILD))
+            .with(choose(PersonSlot.SECOND, "mateo"), EditorAction.SetOtherParent(OtherParent.Person("luis")))
+            .with(choose(PersonSlot.SECOND, "diego"))
+        assertEquals(OtherParent.Person("luis"), child.otherParent)
+    }
+
+    @Test
     fun refusalsBlockSaveAndNameTheProblem() {
         fun childOf(parent: String, child: String, other: OtherParent = OtherParent.Unspecified) =
             open(EditorStart.Shortcut(parent, RelationshipKind.CHILD))

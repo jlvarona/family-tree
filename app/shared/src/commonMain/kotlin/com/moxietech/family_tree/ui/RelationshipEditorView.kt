@@ -76,6 +76,7 @@ import family_tree.app.shared.generated.resources.editor_end_date_hint
 import family_tree.app.shared.generated.resources.editor_ended
 import family_tree.app.shared.generated.resources.editor_ended_question
 import family_tree.app.shared.generated.resources.editor_error_changed
+import family_tree.app.shared.generated.resources.editor_error_changed_offline
 import family_tree.app.shared.generated.resources.editor_error_needs_approval
 import family_tree.app.shared.generated.resources.editor_error_offline
 import family_tree.app.shared.generated.resources.editor_error_offline_person
@@ -304,7 +305,8 @@ private fun EditorForm(
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(editorErrorMessage(error, draft)), color = MaterialTheme.colorScheme.error)
             when (error) {
-                EditorError.CHANGED -> OutlinedButton(onClick = controller::reloadForReview) { Text(stringResource(Res.string.editor_load_latest)) }
+                EditorError.CHANGED, EditorError.CHANGED_OFFLINE ->
+                    OutlinedButton(onClick = controller::reloadForReview) { Text(stringResource(Res.string.editor_load_latest)) }
                 EditorError.OFFLINE -> OutlinedButton(onClick = { controller.saveRelationship() }) { Text(stringResource(Res.string.retry)) }
                 else -> Unit
             }
@@ -678,6 +680,7 @@ internal fun editorErrorMessage(error: EditorError, draft: RelationshipDraft): S
     EditorError.DUPLICATE_LINK -> Res.string.editor_problem_duplicate_short
     EditorError.NEEDS_APPROVAL_COMBINED -> Res.string.editor_error_needs_approval
     EditorError.CHANGED -> Res.string.editor_error_changed
+    EditorError.CHANGED_OFFLINE -> Res.string.editor_error_changed_offline
     EditorError.OFFLINE -> if (draft.view is EditorView.NewPerson) Res.string.editor_error_offline_person else Res.string.editor_error_offline
     EditorError.FORBIDDEN -> Res.string.error_forbidden
     EditorError.NOT_FOUND -> Res.string.error_not_found

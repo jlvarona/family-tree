@@ -818,6 +818,37 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun noOtherPaneOpensBehindADraftSoBackUnwindsWhatIsShown() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid", "other"), unionOf("u1", "mum", "dad"))
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        controller.edit(EditorAction.SetRelation(ChildRelation.BIRTH), EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+
+        // PR #41 review: Merge, the proposals and the activity can't open while picking on the tree.
+        controller.startMerge("kid", "other")
+        controller.openProposals()
+        controller.openActivity()
+        val screen = controller.state.value.treeScreen!!
+        assertNull(screen.merge)
+        assertNull(screen.proposals)
+        assertNull(screen.activity)
+
+        // Back unwinds the editor that is shown: picking, then the discard question (a changed draft).
+        assertTrue(controller.closeTopPane())
+        assertEquals(EditorView.Form, controller.state.value.editor?.view)
+        assertTrue(controller.closeTopPane())
+        assertEquals(EditorView.ConfirmDiscard, controller.state.value.editor?.view)
+        controller.discardRelationshipDraft()
+
+        // And the other way round: an open merge keeps the editor from opening behind it.
+        controller.startMerge("kid", "other")
+        runCurrent()
+        assertNotNull(controller.state.value.treeScreen!!.merge)
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        assertNull(controller.state.value.editor)
+    }
+
+    @Test
     fun aPersonCreatedInTheEditorFillsTheChoiceAndStaysIfTheRelationshipIsCancelled() = runTest {
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))

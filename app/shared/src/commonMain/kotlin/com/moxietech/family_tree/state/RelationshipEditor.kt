@@ -113,6 +113,12 @@ enum class EditorError {
     /** A `409` the editor can't explain: someone changed the family meanwhile. */
     CHANGED,
 
+    /**
+     * *Load the latest and review* couldn't reach the server (on mobile it may only have the
+     * offline copy): nothing changed on screen and the conflict is still open.
+     */
+    CHANGED_OFFLINE,
+
     /** Offline or the server unreachable; nothing was saved and nothing is sent later. */
     OFFLINE,
     FORBIDDEN,
@@ -440,7 +446,7 @@ object RelationshipEditor {
             is EditorAction.ChoosePerson -> {
                 if (action.personId in inDraft(draft)) return draft.copy(error = EditorError.PICKED_SAME_PERSON)
                 val filled = when (action.slot) {
-                    PersonSlot.SECOND -> if (draft.editing != null) draft else draft.copy(second = action.personId)
+                    PersonSlot.SECOND -> if (draft.editing != null) draft else replaceSecond(draft, action.personId)
                     PersonSlot.OTHER_PARENT -> draft.copy(otherParent = OtherParent.Person(action.personId), familyId = null)
                 }
                 edited(filled.copy(view = EditorView.Form))
@@ -461,6 +467,22 @@ object RelationshipEditor {
             null -> null
         }
         return normalize(draft.copy(editing = editing, sent = null, error = null, serverWarnsBiologicalParents = false), graph)
+    }
+
+    /**
+     * PR #41 review: a new second person keeps only the choices that still describe this
+     * relationship. When the second person is the parent (*Add parent*), the other parent
+     * and the family were chosen for the previous parent, so they are asked again; in
+     * Connect to… the direction was answered about someone else, so it is asked again too.
+     * The relationship to the family and the partnership fields stay.
+     */
+    private fun replaceSecond(draft: RelationshipDraft, personId: String): RelationshipDraft {
+        if (draft.second == null || draft.second == personId) return draft.copy(second = personId)
+        return when {
+            draft.askDirection -> draft.copy(second = personId, kind = null, otherParent = null, familyId = null)
+            draft.kind == RelationshipKind.PARENT -> draft.copy(second = personId, otherParent = null, familyId = null)
+            else -> draft.copy(second = personId)
+        }
     }
 
     /** Drops choices the tree no longer offers (a family that doesn't match, a shared parent who isn't one). */

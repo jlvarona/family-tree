@@ -303,6 +303,9 @@ class FamilyTreeController(
         val current = _state.value
         if (current.editor != null) return
         val treeId = routeTreeId() ?: return
+        // A merge, the proposals or the activity pane on screen is closed first (one flow at a time).
+        val panes = current.treeScreen?.takeIf { current.route is Route.Tree }
+        if (panes != null && (panes.merge != null || panes.proposals != null || panes.activity != null)) return
         if (!canEditRelationships()) return
         val graph = editorGraph(treeId) ?: return
         val draft = RelationshipEditor.open(nextInstance++, treeId, start, graph) ?: return
@@ -490,16 +493,26 @@ class FamilyTreeController(
      */
     fun reloadForReview() {
         val draft = _state.value.editor ?: return
-        if (draft.error != EditorError.CHANGED || draft.saving) return
+        if (draft.saving || (draft.error != EditorError.CHANGED && draft.error != EditorError.CHANGED_OFFLINE)) return
         updateEditor(draft.id) { it.copy(error = null, saving = true) }
         inSession { owner ->
-            val graph = try {
-                sortedGraph(api.graph(draft.treeId).also { requireRoute(it.treeId, draft.treeId) })
-            } catch (e: ApiException) {
-                if (isCurrent(owner)) updateEditor(draft.id) { it.copy(saving = false, error = editorErrorFor(e)) }
+            // PR #41 review: through the cache-aware load, so an answer from the mobile offline
+            // copy is recognized as such and never taken for the latest version.
+            val result = load { sortedGraph(api.graph(draft.treeId).also { requireRoute(it.treeId, draft.treeId) }) }
+            if (!isCurrent(owner)) return@inSession
+            val graph = (result as? Loadable.Ready)?.takeIf { it.savedAt == null }?.value
+            if (graph == null) {
+                // Offline (a saved copy, or nothing reachable): nothing on screen changes and the
+                // conflict stays open, with the choices kept, until the server answers.
+                val failure = (result as? Loadable.Failed)?.failure
+                val error = if (failure == null || failure == ApiFailure.UNAVAILABLE) {
+                    EditorError.CHANGED_OFFLINE
+                } else {
+                    editorErrorFor(ApiException(failure))
+                }
+                updateEditor(draft.id) { it.copy(saving = false, error = error) }
                 return@inSession
             }
-            if (!isCurrent(owner)) return@inSession
             _state.value.treeScreen?.takeIf { it.treeId == draft.treeId }?.let { screen ->
                 updateTreeScreen(screen.instance) { it.copy(graph = Loadable.Ready(graph)) }
             }
@@ -719,6 +732,9 @@ class FamilyTreeController(
      */
     fun startMerge(firstId: String? = null, secondId: String? = null) {
         val screen = _state.value.treeScreen ?: return
+        // FT-114 (PR #41 review): one flow at a time; a relationship draft (also while picking
+        // on the tree) is finished or discarded first, so Back always unwinds what is shown.
+        if (_state.value.editor != null) return
         if (viewerFor(screen)?.canWrite != true) return
         val merge = MergeState(id = nextInstance++).withPeople(firstId, secondId)
         updateTreeScreen(screen.instance) { it.copy(merge = merge, activity = null) }
@@ -1348,6 +1364,9 @@ class FamilyTreeController(
      */
     fun openProposals() {
         val screen = _state.value.treeScreen ?: return
+        // FT-114 (PR #41 review): one flow at a time; a relationship draft (also while picking
+        // on the tree) is finished or discarded first, so Back always unwinds what is shown.
+        if (_state.value.editor != null) return
         if (!canUseProposals(screen)) return
         val panel = ProposalsState(id = nextInstance++)
         updateTreeScreen(screen.instance) { it.copy(proposals = panel, merge = null, activity = null) }
@@ -1485,6 +1504,9 @@ class FamilyTreeController(
      */
     fun openActivity() {
         val screen = _state.value.treeScreen ?: return
+        // FT-114 (PR #41 review): one flow at a time; a relationship draft (also while picking
+        // on the tree) is finished or discarded first, so Back always unwinds what is shown.
+        if (_state.value.editor != null) return
         if (!canUseActivity(screen, viewerFor(screen))) return
         val panel = ActivityState(id = nextInstance++)
         updateTreeScreen(screen.instance) { it.copy(activity = panel, proposals = null, merge = null) }

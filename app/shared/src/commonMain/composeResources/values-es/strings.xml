@@ -418,4 +418,5 @@
     <string name="notice_relationship_queued">Enviado para su aprobación. Aparecerá en el árbol cuando lo apruebe quien administra la rama.</string>
     <string name="editor_problem_cycle_short">Este hijo o hija ya es padre, madre o antepasado de uno de estos padres.</string>
     <string name="editor_problem_duplicate_short">Esta persona ya es hija de esta familia.</string>
+    <string name="editor_error_changed_offline">Sin conexión. Cargar la última versión necesita conexión; tus opciones se mantienen.</string>
 </resources>

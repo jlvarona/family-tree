@@ -21,6 +21,14 @@ import com.moxietech.family_tree.client.FamilyTreeApi
 import com.moxietech.family_tree.domain.CitationTarget
 import com.moxietech.family_tree.graph
 import com.moxietech.family_tree.navigation.Route
+import com.moxietech.family_tree.api.UnionDto
+import com.moxietech.family_tree.api.UpdateUnionRequest
+import com.moxietech.family_tree.client.WriteResult
+import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.state.EditorAction
+import com.moxietech.family_tree.state.EditorError
+import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.union
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
 import com.moxietech.family_tree.state.PhotoKey
@@ -70,7 +78,20 @@ class OfflineControllerTest {
         var reachable = true
         var graphGate: CompletableDeferred<TreeGraphDto>? = null
         var capabilitiesGate: CompletableDeferred<TreeCapabilitiesDto>? = null
-        val bundle = graph(listOf("p1", "p2"))
+        var bundle = graph(listOf("p1", "p2"))
+
+        /** FT-114: the versions each partnership update was sent with; the first [updateConflicts] are `409`s. */
+        val updateVersions = mutableListOf<Long>()
+        var updateConflicts = 0
+
+        override suspend fun updateUnion(treeId: String, unionId: String, request: UpdateUnionRequest): WriteResult<UnionDto> = online {
+            updateVersions += request.version
+            if (updateConflicts > 0) {
+                updateConflicts--
+                throw ApiException(ApiFailure.CONFLICT)
+            }
+            WriteResult.Applied(bundle.unions.single { it.id == unionId })
+        }
 
         private fun <T> online(value: () -> T): T = if (reachable) value() else throw unavailable
 
@@ -114,6 +135,37 @@ class OfflineControllerTest {
 
     private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer()) =
         FamilyTreeController(session, CachingFamilyTreeApi(server, cache), FakeBridge(), scope, transfer = transfer, offline = cache)
+
+    @Test
+    fun reviewingAConflictOfflineKeepsTheConflictAndNeverTakesTheSavedCopyForTheLatest() = runTest {
+        val server = Server()
+        server.bundle = graph(listOf("p1", "p2"), union("u1", "p1", "p2").copy(version = 3))
+        val controller = setup().controller(server)
+        controller.start()
+        controller.navigate(Route.Tree(TREE_ID))
+        controller.openRelationshipEditor(EditorStart.EditPartnership("u1"))
+        controller.editRelationship(EditorAction.SetType(UnionType.PARTNERS))
+        server.updateConflicts = 1
+        controller.saveRelationship()
+        assertEquals(EditorError.CHANGED, controller.state.value.editor?.error)
+
+        // PR #41 review: offline, the only answer is the saved copy (still version 3).
+        server.reachable = false
+        server.bundle = graph(listOf("p1", "p2"), union("u1", "p1", "p2").copy(version = 4))
+        controller.reloadForReview()
+        assertEquals(EditorError.CHANGED_OFFLINE, controller.state.value.editor?.error, "the conflict stays open")
+        assertNull((controller.state.value.treeScreen?.graph as Loadable.Ready).savedAt, "the screen still shows what the server sent")
+        assertNull(controller.state.value.offlineSince)
+
+        // Online again: the latest version is read, the choices are kept and the save uses it.
+        server.reachable = true
+        controller.reloadForReview()
+        assertNull(controller.state.value.editor?.error)
+        assertEquals(UnionType.PARTNERS, controller.state.value.editor?.partnership?.type)
+        controller.saveRelationship()
+        assertEquals(listOf(3L, 4L), server.updateVersions)
+        assertNull(controller.state.value.editor)
+    }
 
     @Test
     fun savedDataIsShownOfflineWithItsDateAndForgottenOnSignOut() = runTest {
