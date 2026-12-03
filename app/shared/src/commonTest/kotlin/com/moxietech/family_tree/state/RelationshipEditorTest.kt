@@ -1,0 +1,273 @@
+package com.moxietech.family_tree.state
+
+import com.moxietech.family_tree.api.GedcomDateDto
+import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.api.UnionChildDto
+import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.domain.UnionEndReason
+import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.graph
+import com.moxietech.family_tree.person
+import com.moxietech.family_tree.union
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+/**
+ * FT-114: the editor's rules for the FT-110 scenarios (contract §3, §7), without I/O.
+ *
+ *   gp                  ->  ana (birth)                 (family G, one parent)
+ *   ana + luis          ->  sofia (birth)               (family AL)
+ *   luis + rosa                                          (family LR, a divorce without a date)
+ *   carlos, elena, pedro, mateo, diego, ines, tomas      (no relationships)
+ *   secret                                               (a private placeholder)
+ */
+class RelationshipEditorTest {
+
+    private val base: TreeGraphDto = graph(
+        listOf("gp", "ana", "luis", "sofia", "rosa", "carlos", "elena", "pedro", "mateo", "diego", "ines", "tomas"),
+        union("G", "gp", null, "ana"),
+        union("AL", "ana", "luis", "sofia"),
+        union("LR", "luis", "rosa", type = "DIVORCED"),
+    ).let { g -> g.copy(people = g.people + person("secret").copy(redacted = true, givenNames = "Private")) }
+
+    private fun open(start: EditorStart, graph: TreeGraphDto = base) = assertNotNull(RelationshipEditor.open(1, "t", start, graph))
+
+    private fun RelationshipDraft.with(vararg actions: EditorAction, graph: TreeGraphDto = base): RelationshipDraft =
+        actions.fold(this) { draft, action -> RelationshipEditor.reduce(draft, action, graph) }
+
+    private fun RelationshipDraft.check(graph: TreeGraphDto = base) = RelationshipEditor.check(this, graph)
+
+    private fun choose(slot: PersonSlot, id: String) = EditorAction.ChoosePerson(slot, id)
+
+    // --- Partnerships (§3.2) -------------------------------------------------------------------------
+
+    @Test
+    fun s1PartnershipWithDatesAsksTheDirectionFirstAndNeedsNoChild() {
+        val draft = open(EditorStart.Connect("carlos"))
+        assertEquals(setOf(Missing.DIRECTION, Missing.SECOND), draft.check().missing)
+
+        val partners = draft.with(choose(PersonSlot.SECOND, "elena"), EditorAction.ChooseKind(RelationshipKind.PARTNERS))
+        assertEquals(setOf(Missing.TYPE, Missing.ENDED), partners.check().missing, "no type and no ending are assumed")
+
+        val ready = partners.with(EditorAction.SetType(UnionType.MARRIED), EditorAction.SetStartDate(" 1998 "), EditorAction.SetEnded(false))
+        assertEquals(SavePlan.Partnership("carlos", "elena", UnionType.MARRIED, "1998", null, null), ready.check().plan)
+        assertEquals(EditorSummary.NewPartnership("carlos", "elena", UnionType.MARRIED), ready.check().summary)
+    }
+
+    @Test
+    fun anEndingIsRecordedWithoutInventingADate() {
+        val draft = open(EditorStart.Shortcut("carlos", RelationshipKind.PARTNERS))
+            .with(choose(PersonSlot.SECOND, "elena"), EditorAction.SetType(UnionType.PARTNERS), EditorAction.SetEnded(true))
+        // Ended with nothing else filled: reason Unknown, no date.
+        assertEquals(SavePlan.Partnership("carlos", "elena", UnionType.PARTNERS, null, null, UnionEndReason.UNKNOWN), draft.check().plan)
+
+        val divorced = draft.with(EditorAction.SetEndReason(UnionEndReason.DIVORCE), EditorAction.SetEndDate("2012"))
+        assertEquals(SavePlan.Partnership("carlos", "elena", UnionType.PARTNERS, null, "2012", UnionEndReason.DIVORCE), divorced.check().plan)
+
+        // Not ended: the end date typed before and the reason are not sent.
+        val notEnded = divorced.with(EditorAction.SetEnded(false))
+        assertEquals(SavePlan.Partnership("carlos", "elena", UnionType.PARTNERS, null, null, null), notEnded.check().plan)
+
+        val backwards = divorced.with(EditorAction.SetStartDate("2015"))
+        assertEquals(EditorProblem.DATE_ORDER, backwards.check().problem)
+        assertNull(backwards.check().plan)
+    }
+
+    @Test
+    fun s6ARepeatedPartnershipListsTheExistingOne() {
+        val draft = open(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS)).with(choose(PersonSlot.SECOND, "luis"))
+        assertEquals(listOf("AL"), draft.check().existingPartnerships.map { it.id })
+    }
+
+    @Test
+    fun s22EditingAMigratedDivorceWithoutADate() {
+        val draft = open(EditorStart.EditPartnership("LR"))
+        assertEquals(PartnershipFields(UnionType.MARRIED, "", ended = true, endDate = "", endReason = UnionEndReason.DIVORCE), draft.partnership)
+        val version = base.unions.single { it.id == "LR" }.version
+        assertEquals(
+            SavePlan.UpdatePartnership("LR", version, "luis", "rosa", UnionType.MARRIED, null, null, UnionEndReason.DIVORCE),
+            draft.check().plan,
+        )
+        // Not ended on a record that had an end: Save clears both, after saying so.
+        val cleared = draft.with(EditorAction.SetEnded(false))
+        assertTrue(cleared.check().clearsEnd)
+        assertEquals(
+            SavePlan.UpdatePartnership("LR", version, "luis", "rosa", UnionType.MARRIED, null, null, null),
+            cleared.check().plan,
+        )
+    }
+
+    @Test
+    fun clearingAnEndDateKeepsTheEndingAndItsReason() {
+        val dated = base.copy(
+            unions = base.unions.map {
+                if (it.id == "AL") it.copy(endDate = GedcomDateDto("2012", "2012-01-01", "2012-12-31"), endReason = "DIVORCE") else it
+            },
+        )
+        val draft = open(EditorStart.EditPartnership("AL"), dated).with(EditorAction.SetEndDate(""), graph = dated)
+        val plan = draft.check(dated).plan as SavePlan.UpdatePartnership
+        assertNull(plan.endDate)
+        assertEquals(UnionEndReason.DIVORCE, plan.endReason)
+        assertFalse(draft.check(dated).clearsEnd)
+    }
+
+    // --- Parenthood (§3.3) ---------------------------------------------------------------------------
+
+    @Test
+    fun s2AChildOfTwoParentsListsThePartnerFirstAndReusesTheirFamily() {
+        val draft = open(EditorStart.Shortcut("ana", RelationshipKind.CHILD)).with(choose(PersonSlot.SECOND, "mateo"))
+        assertEquals(listOf("luis"), RelationshipEditor.partnerChoices(draft, base, "ana"))
+        assertEquals(setOf(Missing.OTHER_PARENT, Missing.RELATION), draft.check().missing, "the relationship has no default")
+
+        val ready = draft.with(EditorAction.SetOtherParent(OtherParent.Person("luis")), EditorAction.SetRelation(ChildRelation.BIRTH))
+        assertEquals(SavePlan.LinkChild("AL", "mateo", ChildRelation.BIRTH, confirm = false), ready.check().plan)
+        assertEquals(EditorSummary.Child("mateo", ChildRelation.BIRTH, listOf("ana", "luis"), newFamily = false), ready.check().summary)
+    }
+
+    @Test
+    fun s3OneKnownParentRecordsAOneParentFamilyWithoutAPlaceholder() {
+        val ready = open(EditorStart.Shortcut("pedro", RelationshipKind.CHILD))
+            .with(choose(PersonSlot.SECOND, "mateo"), EditorAction.SetOtherParent(OtherParent.Unspecified), EditorAction.SetRelation(ChildRelation.BIRTH))
+        assertTrue(ready.check().newFamily)
+        assertEquals(SavePlan.NewFamilyWithChild("pedro", null, "mateo", ChildRelation.BIRTH, confirm = false), ready.check().plan)
+        assertEquals(EditorSummary.Child("mateo", ChildRelation.BIRTH, listOf("pedro"), newFamily = true), ready.check().summary)
+    }
+
+    @Test
+    fun s6SeveralFamiliesOfThePairNeedAnExplicitChoice() {
+        val twice = base.copy(unions = base.unions + union("AL2", "luis", "ana"))
+        val draft = open(EditorStart.Shortcut("ana", RelationshipKind.CHILD), twice)
+            .with(choose(PersonSlot.SECOND, "mateo"), EditorAction.SetOtherParent(OtherParent.Person("luis")), EditorAction.SetRelation(ChildRelation.BIRTH), graph = twice)
+        assertEquals(setOf(Missing.FAMILY), draft.check(twice).missing)
+        assertEquals(listOf("AL", "AL2"), draft.check(twice).familyOptions.map { it.id })
+        val chosen = draft.with(EditorAction.SetFamily("AL2"), graph = twice)
+        assertEquals(SavePlan.LinkChild("AL2", "mateo", ChildRelation.BIRTH, confirm = false), chosen.check(twice).plan)
+    }
+
+    @Test
+    fun theDirectionIsNamedAndSwappingTakesBackTheOtherParent() {
+        val asked = open(EditorStart.Connect("ana", "mateo"))
+        // "Ana is a parent of Mateo": Mateo is Ana's child.
+        val child = asked.with(EditorAction.ChooseKind(RelationshipKind.CHILD), EditorAction.SetOtherParent(OtherParent.Person("luis")))
+        assertEquals("ana", child.check().parent)
+        assertEquals("mateo", child.check().child)
+        val swapped = child.with(EditorAction.Swap)
+        assertEquals(RelationshipKind.PARENT, swapped.kind)
+        assertEquals("mateo", swapped.check().parent)
+        assertNull(swapped.otherParent, "the other parent belonged to the previous parent")
+    }
+
+    @Test
+    fun refusalsBlockSaveAndNameTheProblem() {
+        fun childOf(parent: String, child: String, other: OtherParent = OtherParent.Unspecified) =
+            open(EditorStart.Shortcut(parent, RelationshipKind.CHILD))
+                .with(choose(PersonSlot.SECOND, child), EditorAction.SetOtherParent(other), EditorAction.SetRelation(ChildRelation.ADOPTED))
+        // S15: Ana is Sofía's parent, so Ana can't be Sofía's child.
+        assertEquals(EditorProblem.CYCLE, childOf("sofia", "ana").check().problem)
+        // S14: Sofía is already in Ana and Luis's family.
+        val duplicate = childOf("ana", "sofia", OtherParent.Person("luis")).check()
+        assertEquals(EditorProblem.DUPLICATE_LINK, duplicate.problem)
+        assertEquals("AL", duplicate.duplicateFamily)
+        // The same adult in both parent slots.
+        val draft = open(EditorStart.Shortcut("pedro", RelationshipKind.CHILD)).with(choose(PersonSlot.SECOND, "mateo"))
+        val twice = draft.copy(otherParent = OtherParent.Person("pedro"))
+        assertEquals(EditorProblem.PARENT_TWICE, twice.check().problem)
+        listOf(childOf("sofia", "ana"), duplicate.let { childOf("ana", "sofia", OtherParent.Person("luis")) }, twice).forEach { assertNull(it.check().plan) }
+    }
+
+    @Test
+    fun aThirdBiologicalParentWarnsUntilConfirmedAndAnAdoptiveFamilyDoesNot() {
+        // S4: an adoptive family alongside the birth family.
+        val adopted = open(EditorStart.Shortcut("sofia", RelationshipKind.PARENT))
+            .with(choose(PersonSlot.SECOND, "elena"), EditorAction.SetOtherParent(OtherParent.Unspecified), EditorAction.SetRelation(ChildRelation.ADOPTED))
+        assertFalse(adopted.check().warnsBiologicalParents)
+        assertEquals(SavePlan.NewFamilyWithChild("elena", null, "sofia", ChildRelation.ADOPTED, confirm = false), adopted.check().plan)
+
+        val biological = adopted.with(EditorAction.SetRelation(ChildRelation.BIRTH))
+        assertTrue(biological.check().warnsBiologicalParents)
+        val confirmed = biological.copy(confirmBiologicalParents = true)
+        assertEquals(SavePlan.NewFamilyWithChild("elena", null, "sofia", ChildRelation.BIRTH, confirm = true), confirmed.check().plan)
+        // Any change takes the confirmation back.
+        assertFalse(confirmed.with(EditorAction.SetRelation(ChildRelation.BIRTH)).confirmBiologicalParents)
+    }
+
+    @Test
+    fun changingAnAdoptiveLinkToBiologicalWarnsToo() {
+        val adoptive = base.copy(unions = base.unions + union("E", "elena", null).copy(children = listOf(UnionChildDto("sofia", "ADOPTED", 7))))
+        val draft = open(EditorStart.EditChildLink("E", "sofia"), adoptive)
+        assertEquals(ChildRelation.ADOPTED, draft.relation)
+        val biological = draft.with(EditorAction.SetRelation(ChildRelation.BIRTH), graph = adoptive)
+        assertTrue(biological.check(adoptive).warnsBiologicalParents)
+        assertEquals(SavePlan.UpdateChildRelation("E", "sofia", 7, ChildRelation.BIRTH, confirm = false), biological.check(adoptive).plan)
+    }
+
+    // --- Siblings (§3.4) -----------------------------------------------------------------------------
+
+    @Test
+    fun s9AFullSiblingJoinsTheSiblingsFamily() {
+        val draft = open(EditorStart.Shortcut("sofia", RelationshipKind.SIBLING))
+            .with(choose(PersonSlot.SECOND, "ines"), EditorAction.SetShared(SharedParents.BOTH), EditorAction.SetRelation(ChildRelation.BIRTH))
+        assertEquals(SavePlan.LinkChild("AL", "ines", ChildRelation.BIRTH, confirm = false), draft.check().plan)
+    }
+
+    @Test
+    fun s10AHalfSiblingNeverJoinsTheFamilyWithTheOtherSecondParent() {
+        val draft = open(EditorStart.Shortcut("sofia", RelationshipKind.SIBLING))
+            .with(choose(PersonSlot.SECOND, "diego"), EditorAction.SetShared(SharedParents.ONE))
+        assertEquals(setOf(Missing.SHARED_PARENT, Missing.RELATION), draft.check().missing, "no parent is assumed")
+        assertEquals(listOf("ana", "luis"), draft.check().siblingParents)
+
+        val withPedro = draft.with(
+            EditorAction.SetSharedParent("ana"),
+            EditorAction.SetOtherParent(OtherParent.Person("pedro")),
+            EditorAction.SetRelation(ChildRelation.BIRTH),
+        )
+        assertEquals(SavePlan.NewFamilyWithChild("ana", "pedro", "diego", ChildRelation.BIRTH, confirm = false), withPedro.check().plan)
+        // Unspecified: Ana alone, still not Ana + Luis.
+        val alone = withPedro.with(EditorAction.SetOtherParent(OtherParent.Unspecified))
+        assertEquals(SavePlan.NewFamilyWithChild("ana", null, "diego", ChildRelation.BIRTH, confirm = false), alone.check().plan)
+        // Choosing Sofía's own other parent: they are full siblings, in Sofía's family.
+        val luis = withPedro.with(EditorAction.SetOtherParent(OtherParent.Person("luis")))
+        assertTrue(luis.check().ownFamily)
+        assertEquals(SavePlan.LinkChild("AL", "diego", ChildRelation.BIRTH, confirm = false), luis.check().plan)
+    }
+
+    @Test
+    fun aSiblingWithNoRecordedParentsAsksForAParentFirst() {
+        val draft = open(EditorStart.Shortcut("carlos", RelationshipKind.SIBLING))
+        assertEquals(EditorProblem.NO_PARENTS, draft.check().problem)
+        assertNull(draft.check().plan)
+    }
+
+    // --- Choosers ------------------------------------------------------------------------------------
+
+    @Test
+    fun choosersLeaveOutPeopleInTheDraftAndPrivatePlaceholders() {
+        val draft = open(EditorStart.Shortcut("ana", RelationshipKind.CHILD)).with(choose(PersonSlot.SECOND, "mateo"))
+        val everyone = RelationshipEditor.searchResults(draft, base, "").map { it.id }
+        assertFalse("ana" in everyone || "mateo" in everyone || "secret" in everyone)
+        assertEquals(listOf("tomas"), RelationshipEditor.searchResults(draft, base, " TOM ").map { it.id })
+        // Choosing someone already in the draft is refused and keeps the draft.
+        val again = draft.with(choose(PersonSlot.OTHER_PARENT, "mateo"))
+        assertEquals(EditorError.PICKED_SAME_PERSON, again.error)
+        assertNull(again.otherParent)
+    }
+
+    @Test
+    fun s8TheNewPersonFormSuggestsPeopleAlreadyInTheTree() {
+        val withPedro = base.copy(people = base.people.map { if (it.id == "pedro") it.copy(givenNames = "Pedro", surnamePaternal = "Gómez") else it })
+        val draft = open(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS), withPedro).with(EditorAction.OpenNewPerson(PersonSlot.SECOND), graph = withPedro)
+        val suggestions = RelationshipEditor.duplicateSuggestions(draft, withPedro, NewPersonFields(givenNames = "Pedro", surnamePaternal = "Gomez"))
+        assertEquals("pedro", suggestions.first().personId)
+        assertEquals(emptyList(), RelationshipEditor.duplicateSuggestions(draft, withPedro, NewPersonFields(givenNames = " ")))
+        // The search and new-person views keep the draft and what was typed.
+        val typed = draft.with(EditorAction.SetNewPerson(NewPersonFields(givenNames = "Ped")), graph = withPedro)
+        val back = typed.copy(view = EditorView.Form).with(EditorAction.OpenNewPerson(PersonSlot.SECOND), graph = withPedro)
+        assertEquals("Ped", (back.view as EditorView.NewPerson).fields.givenNames)
+        assertEquals(RelationshipKind.PARTNERS, back.kind)
+    }
+}

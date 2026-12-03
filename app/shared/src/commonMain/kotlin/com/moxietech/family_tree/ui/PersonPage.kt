@@ -171,6 +171,13 @@ import family_tree.app.shared.generated.resources.surname_paternal
 import family_tree.app.shared.generated.resources.timeline
 import family_tree.app.shared.generated.resources.timeline_empty
 import family_tree.app.shared.generated.resources.timeline_private
+import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.state.Notice
+import family_tree.app.shared.generated.resources.dismiss
+import family_tree.app.shared.generated.resources.notice_relationship_queued
+import family_tree.app.shared.generated.resources.notice_relationship_saved
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -229,7 +236,17 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         events.valueOrNull?.let { PersonProfile.timeline(person, it, viewer) }
     }
     val facts = remember(timeline) { timeline?.let(PersonProfile::lifeFacts) ?: LifeFacts(null, null, null) }
-    val photos = controller.state.collectAsState().value.photos
+    val appState = controller.state.collectAsState().value
+    val photos = appState.photos
+    // FT-114: the relationship editor opens on this page (no *Pick on tree* here).
+    val editor = appState.editor?.takeIf { it.treeId == screen.treeId }
+    val graphValue = screen.graph.valueOrNull
+    if (editor != null && graphValue != null) {
+        val privateLabel = stringResource(Res.string.private_person)
+        RelationshipEditorPane(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
+        return
+    }
+    val canEdit = FamilyTreeController.canEditFromPage(screen, viewer)
     val sources = remember(person, viewer, events, screen.graph, screen.sources, screen.citations) {
         PersonSources.view(person, viewer, events, screen.graph, screen.sources, screen.citations)
     }
@@ -262,13 +279,21 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
+                screen.notice?.let { PageNotice(it, controller) }
                 HeaderCard(header, facts, wide, photo, photoControls, onShowInTree = controller::showInTree)
                 val story: @Composable () -> Unit = { StorySection(header) }
                 val timelineSection: @Composable () -> Unit = {
                     TimelineSection(header, events, timeline, sources, scans, onRetry = controller::retry)
                 }
                 val family: @Composable () -> Unit = {
-                    FamilySection(screen.graph, person, viewer, onOpen = controller::openPerson, onRetry = controller::retry)
+                    FamilySection(
+                        screen.graph,
+                        person,
+                        viewer,
+                        onOpen = controller::openPerson,
+                        onRetry = controller::retry,
+                        onRelationship = if (canEdit) controller::openRelationshipEditor else null,
+                    )
                 }
                 val sourcesSection: @Composable () -> Unit = { SourcesSection(sources, scans, onRetry = controller::retry) }
                 if (wide) {
@@ -290,6 +315,24 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
                 }
             }
         }
+    }
+}
+
+/** FT-114: the result of a relationship saved from this page. */
+@Composable
+private fun PageNotice(notice: Notice, controller: FamilyTreeController) {
+    val text = when (notice) {
+        Notice.RelationshipSaved -> Res.string.notice_relationship_saved
+        Notice.RelationshipQueued -> Res.string.notice_relationship_queued
+        else -> return
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium)
+            .padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(stringResource(text), color = Palette.accent, modifier = Modifier.weight(1f))
+        TextButton(onClick = controller::dismissPersonNotice) { Text(stringResource(Res.string.dismiss)) }
     }
 }
 
@@ -711,6 +754,7 @@ private fun FamilySection(
     viewer: Viewer,
     onOpen: (String) -> Unit,
     onRetry: () -> Unit,
+    onRelationship: ((EditorStart) -> Unit)?,
 ) {
     SectionCard(Res.string.family, small = true) {
         when (graph) {
@@ -725,6 +769,8 @@ private fun FamilySection(
                     RelativeGroup(Res.string.partners, links.partners, onOpen)
                     RelativeGroup(Res.string.children, links.children, onOpen)
                 }
+                // FT-114: the same shortcuts as the tree's selected-person panel.
+                if (onRelationship != null) RelationshipShortcuts(person.id, onRelationship)
             }
         }
     }

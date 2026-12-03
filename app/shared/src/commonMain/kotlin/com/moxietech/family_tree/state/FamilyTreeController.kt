@@ -8,7 +8,11 @@ import com.moxietech.family_tree.proposals.ProposalOperation
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.ApiErrorCodes
+import com.moxietech.family_tree.api.CreateUnionRequest
 import com.moxietech.family_tree.api.CreateUnionWithChildRequest
+import com.moxietech.family_tree.api.UpdateUnionChildRequest
+import com.moxietech.family_tree.api.UpdateUnionRequest
+import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.api.MergePeopleRequest
 import com.moxietech.family_tree.api.MergePeopleResponse
 import com.moxietech.family_tree.api.PersonDto
@@ -116,6 +120,8 @@ class FamilyTreeController(
      * in its history instead.
      */
     fun closeTopPane(): Boolean {
+        // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
+        if (_state.value.editor != null) return editorBack()
         val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return false
         return when {
             screen.merge != null -> true.also { cancelMerge() }
@@ -178,7 +184,16 @@ class FamilyTreeController(
         }
     }
 
-    fun selectPerson(personId: String?) = updateTreeScreen(null) { it.copy(selectedPersonId = personId) }
+    fun selectPerson(personId: String?) {
+        // FT-114: while the editor waits for *Pick on tree*, a tapped card fills its slot instead.
+        val draft = _state.value.editor
+        val picking = draft?.view as? EditorView.PickOnTree
+        if (draft != null && picking != null) {
+            if (personId != null) pickOnTree(draft, picking, personId)
+            return
+        }
+        updateTreeScreen(null) { it.copy(selectedPersonId = personId) }
+    }
 
     fun showView(view: TreeViewKind) {
         val screen = _state.value.treeScreen ?: return
@@ -277,85 +292,335 @@ class FamilyTreeController(
         }
     }
 
+    // --- FT-114: the relationship editor -------------------------------------------------
+
     /**
-     * Links a child through the union the user chose: an existing union of exactly these
-     * parents, or a new one of the chosen type. FT-113: a new union and the link are saved
-     * in one step (`createUnionWithChild`), so a failure leaves no union behind, and every
-     * create carries a request ID made once per confirmation and reused while the user
-     * retries that same link, so a retry after a lost response never saves it twice.
+     * Opens the shared relationship editor (FT-110 contract §2) over the tree screen or a
+     * person page, when this account may edit relationships there. One draft at a time; it
+     * lives in [AppState.editor] until saved, discarded, the tree is left or the session ends.
      */
-    fun linkChild(input: LinkChildInput, onLinked: () -> Unit) {
-        val screen = _state.value.treeScreen ?: return
-        val graph = screen.graph.valueOrNull ?: return
-        val parentId = input.parentId ?: return formError(FormError.PARENT_REQUIRED)
-        val childId = input.childId ?: return formError(FormError.CHILD_REQUIRED)
-        val otherId = input.otherParentId
-        if (otherId == parentId) return formError(FormError.SAME_PARENT_TWICE)
-        if (childId == parentId || childId == otherId) return formError(FormError.CHILD_IS_PARENT)
-        val choice = input.union ?: return formError(FormError.UNION_REQUIRED)
-        if (choice is UnionChoice.Existing && unionsForParents(graph, parentId, otherId).none { it.id == choice.unionId }) {
-            return formError(FormError.UNION_REQUIRED)
+    fun openRelationshipEditor(start: EditorStart) {
+        val current = _state.value
+        if (current.editor != null) return
+        val treeId = routeTreeId() ?: return
+        if (!canEditRelationships()) return
+        val graph = editorGraph(treeId) ?: return
+        val draft = RelationshipEditor.open(nextInstance++, treeId, start, graph) ?: return
+        _state.update { it.copy(editor = draft) }
+    }
+
+    /** A change the user made in the editor; ignored while it saves. */
+    fun editRelationship(action: EditorAction) {
+        val draft = _state.value.editor ?: return
+        if (draft.saving || (draft.view as? EditorView.NewPerson)?.saving == true) return
+        val graph = editorGraph(draft.treeId) ?: return
+        // Picking on the tree is offered on the tree screen only.
+        if (action is EditorAction.OpenPickOnTree && _state.value.route !is Route.Tree) return
+        updateEditor(draft.id) { RelationshipEditor.reduce(it, action, graph) }
+    }
+
+    /**
+     * Back, Escape or the editor's ← (§6): a nested view (search, new person, picking on the
+     * tree, the discard question) returns to the editor with the draft intact; the editor
+     * itself closes when nothing changed and asks before discarding otherwise. Nothing is
+     * ever saved on Back. True when the editor was open.
+     */
+    fun editorBack(): Boolean {
+        val draft = _state.value.editor ?: return false
+        val next: RelationshipDraft? = when (val view = draft.view) {
+            is EditorView.NewPerson -> if (view.saving) draft else draft.copy(view = EditorView.Form, error = null)
+            is EditorView.Search, is EditorView.PickOnTree, EditorView.ConfirmDiscard -> draft.copy(view = EditorView.Form, error = null)
+            EditorView.Form -> closeOrAsk(draft)
         }
-        val (sent, requestId) = linkRequestFor(input)
-        submit { owner, version ->
-            fun done(notice: Notice) {
-                if (linkRequest?.second == requestId) linkRequest = null
-                updateScreen(owner, screen.instance) { it.copy(notice = notice) }
-                if (formIsCurrent(owner, version)) onLinked()
+        _state.update { if (it.editor?.id == draft.id) it.copy(editor = next) else it }
+        return true
+    }
+
+    /** Cancel or ✕: leaves the flow, asking first when something changed. */
+    fun cancelRelationshipEditor() {
+        val draft = _state.value.editor ?: return
+        if (draft.view != EditorView.Form) {
+            editorBack()
+            return
+        }
+        _state.update { if (it.editor?.id == draft.id) it.copy(editor = closeOrAsk(draft)) else it }
+    }
+
+    /**
+     * Leaves this draft for another flow (*Add parent* offered when a sibling has no recorded
+     * parents). Nothing was saved, so nothing is lost but the draft's own choices.
+     */
+    fun discardAndOpen(start: EditorStart) {
+        val draft = _state.value.editor ?: return
+        if (draft.saving) return
+        _state.update { if (it.editor?.id == draft.id) it.copy(editor = null) else it }
+        openRelationshipEditor(start)
+    }
+
+    /** "Discard": the draft is dropped; nothing was saved. */
+    fun discardRelationshipDraft() {
+        _state.update { if (it.editor?.view == EditorView.ConfirmDiscard) it.copy(editor = null) else it }
+    }
+
+    private fun closeOrAsk(draft: RelationshipDraft): RelationshipDraft? = when {
+        draft.saving -> draft
+        draft.changed -> draft.copy(view = EditorView.ConfirmDiscard, error = null)
+        else -> null
+    }
+
+    /**
+     * Saves the draft once nothing is missing, nothing blocks it and a third biological
+     * parent is confirmed ([confirm]: *This is correct*). Creates carry a request ID made
+     * once per save and reused while the same save is sent again (FT-113), so a retry after
+     * a lost response never saves twice; the draft, and so the ID and any confirmation,
+     * never outlives the session. A late answer for another draft or session is dropped.
+     */
+    fun saveRelationship(confirm: Boolean = false) {
+        val current = _state.value.editor ?: return
+        if (current.saving || current.view != EditorView.Form) return
+        val graph = editorGraph(current.treeId) ?: return
+        if (!canEditRelationships()) {
+            closeEditor(current.id)
+            return
+        }
+        val draft = if (confirm) current.copy(confirmBiologicalParents = true) else current
+        val check = RelationshipEditor.check(draft, graph)
+        val plan = check.plan
+        val needsConfirmation = (check.warnsBiologicalParents || draft.serverWarnsBiologicalParents) && !draft.confirmBiologicalParents
+        if (plan == null || needsConfirmation) {
+            updateEditor(draft.id) { it.copy(showMissing = true, error = if (check.missing.isNotEmpty()) EditorError.MISSING else null) }
+            return
+        }
+        val requestId = draft.sent?.takeIf { it.plan == plan }?.requestId ?: newRequestId()
+        val sending = draft.copy(saving = true, error = null, showMissing = true, sent = SentSave(plan, requestId))
+        _state.update { if (it.editor?.id == draft.id) it.copy(editor = sending) else it }
+        inSession { owner ->
+            val result = try {
+                send(sending.treeId, plan, requestId)
+            } catch (e: ApiException) {
+                if (isCurrent(owner)) updateEditor(sending.id) { failedSave(it, e) }
+                return@inSession
             }
-            try {
-                when (choice) {
-                    is UnionChoice.Existing -> {
-                        val request = AddUnionChildRequest(childId, sent.relation.name, requestId, sent.confirmBiologicalParents)
-                        when (api.addChild(screen.treeId, choice.unionId, request)) {
-                            is WriteResult.Applied -> if (isCurrent(owner)) done(Notice.ChildLinked)
-                            // FT-014: outside the caller's branches the link may be queued for review.
-                            is WriteResult.Queued -> if (isCurrent(owner)) done(Notice.ChangeQueued(QueuedChange.CHILD_LINK))
-                        }
-                    }
-                    is UnionChoice.New -> {
-                        api.createUnionWithChild(
-                            screen.treeId,
-                            CreateUnionWithChildRequest(
-                                partner1Id = parentId,
-                                partner2Id = otherId,
-                                type = choice.type.name,
-                                childId = childId,
-                                relation = sent.relation.name,
-                                requestId = requestId,
-                                confirmBiologicalParents = sent.confirmBiologicalParents,
-                            ),
-                        )
-                        if (isCurrent(owner)) done(Notice.ChildLinked)
+            if (!isCurrent(owner)) return@inSession
+            finishEditor(sending, if (result is WriteResult.Queued) Notice.RelationshipQueued else Notice.RelationshipSaved)
+        }
+    }
+
+    private suspend fun send(treeId: String, plan: SavePlan, requestId: String): WriteResult<UnionDto> = when (plan) {
+        is SavePlan.Partnership -> api.createUnion(
+            treeId,
+            CreateUnionRequest(
+                partner1Id = plan.partner1,
+                partner2Id = plan.partner2,
+                type = plan.type.name,
+                startDate = plan.startDate,
+                endDate = plan.endDate,
+                endReason = plan.endReason?.name,
+                requestId = requestId,
+            ),
+        )
+        is SavePlan.LinkChild -> api.addChild(
+            treeId,
+            plan.unionId,
+            AddUnionChildRequest(plan.child, plan.relation.name, requestId, plan.confirm),
+        )
+        // §3.3: a family recorded from parenthood has an unknown type; never queued (FT-113).
+        is SavePlan.NewFamilyWithChild -> WriteResult.Applied(
+            api.createUnionWithChild(
+                treeId,
+                CreateUnionWithChildRequest(
+                    partner1Id = plan.partner1,
+                    partner2Id = plan.partner2,
+                    type = UnionType.UNKNOWN.name,
+                    childId = plan.child,
+                    relation = plan.relation.name,
+                    requestId = requestId,
+                    confirmBiologicalParents = plan.confirm,
+                ),
+            ),
+        )
+        is SavePlan.UpdatePartnership -> api.updateUnion(
+            treeId,
+            plan.unionId,
+            UpdateUnionRequest(
+                partner1Id = plan.partner1,
+                partner2Id = plan.partner2,
+                type = plan.type.name,
+                startDate = plan.startDate,
+                endDate = plan.endDate,
+                version = plan.version,
+                endReason = plan.endReason?.name,
+            ),
+        )
+        is SavePlan.UpdateChildRelation -> api.updateChild(
+            treeId,
+            plan.unionId,
+            plan.child,
+            UpdateUnionChildRequest(plan.relation.name, plan.version, plan.confirm),
+        )
+    }
+
+    private fun failedSave(draft: RelationshipDraft, e: ApiException): RelationshipDraft {
+        val done = draft.copy(saving = false)
+        return if (e.code == ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS) {
+            done.copy(serverWarnsBiologicalParents = true, confirmBiologicalParents = false, error = null)
+        } else {
+            done.copy(error = editorErrorFor(e))
+        }
+    }
+
+    /** Applied or queued: the editor closes and the screen it was over says so and reloads. */
+    private fun finishEditor(draft: RelationshipDraft, notice: Notice) {
+        if (_state.value.editor?.id != draft.id) return
+        _state.update { it.copy(editor = null) }
+        val route = _state.value.route
+        _state.value.treeScreen?.takeIf { it.treeId == draft.treeId }?.let { screen ->
+            if (route is Route.Tree) updateTreeScreen(screen.instance) { it.copy(notice = notice) }
+            refreshTree(screen.instance)
+        }
+        _state.value.personScreen?.takeIf { it.treeId == draft.treeId && isOnRoute(route, it) }?.let { page ->
+            updatePersonScreen(page.instance) { it.copy(notice = notice) }
+            loadPersonFamily(page.instance)
+        }
+    }
+
+    /**
+     * "Load the latest and review" after a conflict: the tree is read again, the draft keeps
+     * every choice and now edits the record as it is ([RelationshipEditor.rebase]).
+     */
+    fun reloadForReview() {
+        val draft = _state.value.editor ?: return
+        if (draft.error != EditorError.CHANGED || draft.saving) return
+        updateEditor(draft.id) { it.copy(error = null, saving = true) }
+        inSession { owner ->
+            val graph = try {
+                sortedGraph(api.graph(draft.treeId).also { requireRoute(it.treeId, draft.treeId) })
+            } catch (e: ApiException) {
+                if (isCurrent(owner)) updateEditor(draft.id) { it.copy(saving = false, error = editorErrorFor(e)) }
+                return@inSession
+            }
+            if (!isCurrent(owner)) return@inSession
+            _state.value.treeScreen?.takeIf { it.treeId == draft.treeId }?.let { screen ->
+                updateTreeScreen(screen.instance) { it.copy(graph = Loadable.Ready(graph)) }
+            }
+            _state.value.personScreen?.takeIf { it.treeId == draft.treeId }?.let { page ->
+                updatePersonScreen(page.instance) { it.copy(graph = Loadable.Ready(graph)) }
+            }
+            updateEditor(draft.id) { RelationshipEditor.rebase(it.copy(saving = false), graph) }
+        }
+    }
+
+    /**
+     * *New person…* inside the editor: a separate write that saves the person at once (§3.6),
+     * then fills the slot and returns to the draft. A failure keeps what was typed; nothing is
+     * queued or sent later.
+     */
+    fun createPersonInEditor() {
+        val draft = _state.value.editor ?: return
+        val view = draft.view as? EditorView.NewPerson ?: return
+        if (view.saving) return
+        if (!canEditRelationships()) {
+            closeEditor(draft.id)
+            return
+        }
+        val fields = view.fields
+        if (Validation.validatePersonName(fields.givenNames).isNotEmpty()) {
+            updateEditor(draft.id) { it.copy(error = EditorError.NAME_REQUIRED) }
+            return
+        }
+        updateEditor(draft.id) { it.copy(view = view.copy(saving = true), error = null) }
+        inSession { owner ->
+            val response = try {
+                api.createPerson(
+                    draft.treeId,
+                    CreatePersonRequest(
+                        givenNames = fields.givenNames.trim(),
+                        surnamePaternal = fields.surnamePaternal.trim().ifEmpty { null },
+                        surnameMaternal = fields.surnameMaternal.trim().ifEmpty { null },
+                        sex = fields.sex.name,
+                        isLiving = fields.isLiving,
+                    ),
+                )
+            } catch (e: ApiException) {
+                if (isCurrent(owner)) {
+                    updateEditor(draft.id) { current ->
+                        val nested = current.view as? EditorView.NewPerson
+                        current.copy(view = nested?.copy(saving = false) ?: current.view, error = editorErrorFor(e))
                     }
                 }
-            } catch (e: ApiException) {
-                if (formIsCurrent(owner, version)) formError(formErrorFor(e))
+                return@inSession
             }
-            if (isCurrent(owner)) refreshTree(screen.instance)
+            if (!isCurrent(owner)) return@inSession
+            val created = response.person
+            updateEditor(draft.id) { current ->
+                val graph = editorGraph(current.treeId)?.let { it.copy(people = it.people + created) } ?: return@updateEditor current
+                RelationshipEditor.reduce(current.copy(view = EditorView.Form), EditorAction.ChoosePerson(view.slot, created.id), graph).copy(
+                    createdPeople = current.createdPeople + created.id,
+                    newPerson = NewPersonFields(),
+                    possibleDuplicates = response.possibleDuplicates.map { it.person.id },
+                )
+            }
+            refreshEditorScreens(draft.treeId)
         }
     }
 
-    /**
-     * FT-113: the link the user last confirmed and its request ID. Pressing Save again on the
-     * same values reuses the ID (a retry); any change, including confirming a third biological
-     * parent, is a new confirmation with a new ID. Dropped once the link is saved or queued,
-     * and when the session ends or another account signs in ([resetSession]).
-     */
-    private var linkRequest: Pair<LinkChildInput, String>? = null
-
-    /**
-     * The submission to send for [input] and its request ID. A plain Save of the values the
-     * user already confirmed with *This is correct* retries that confirmed submission (its
-     * confirmation and ID), so a save whose response was lost is replayed, never saved
-     * again (PR #40 review). Changing any value starts a new one without the confirmation.
-     */
-    private fun linkRequestFor(input: LinkChildInput): Pair<LinkChildInput, String> {
-        linkRequest?.let { (previous, id) ->
-            if (previous == input || previous == input.copy(confirmBiologicalParents = true)) return previous to id
+    /** Picking on the tree (§3, *Pick on tree*): a private placeholder or someone already chosen is refused. */
+    private fun pickOnTree(draft: RelationshipDraft, view: EditorView.PickOnTree, personId: String) {
+        val graph = editorGraph(draft.treeId) ?: return
+        val person = graph.people.firstOrNull { it.id == personId } ?: return
+        updateEditor(draft.id) {
+            if (person.redacted) it.copy(error = EditorError.PICKED_PRIVATE) else RelationshipEditor.reduce(it, EditorAction.ChoosePerson(view.slot, personId), graph)
         }
-        return (input to newRequestId()).also { linkRequest = it }
     }
+
+    /** Whether this account may add or change relationships on the screen shown now (UI only; the server decides). */
+    fun canEditRelationships(): Boolean {
+        val current = _state.value
+        val account = current.account.valueOrNull ?: return false
+        return when (val route = current.route) {
+            is Route.Tree -> current.treeScreen?.takeIf { it.treeId == route.treeId }?.let { screen ->
+                viewerFor(screen)?.let { canEditGraph(screen, it) }
+            } ?: false
+            is Route.Person -> current.personScreen?.takeIf { isOnRoute(route, it) }?.let { page ->
+                page.tree.valueOrNull?.let { canEditFromPage(page, Viewer(it, account)) }
+            } ?: false
+            else -> false
+        }
+    }
+
+    fun dismissPersonNotice() {
+        val page = _state.value.personScreen ?: return
+        updatePersonScreen(page.instance) { it.copy(notice = null) }
+    }
+
+    private fun routeTreeId(): String? = when (val route = _state.value.route) {
+        is Route.Tree -> route.treeId
+        is Route.Person -> route.treeId
+        else -> null
+    }
+
+    /** The tree the editor checks against: the screen on the current route, for the draft's tree. */
+    private fun editorGraph(treeId: String): TreeGraphDto? {
+        val current = _state.value
+        return when (val route = current.route) {
+            is Route.Tree -> current.treeScreen?.takeIf { it.treeId == treeId && route.treeId == treeId }?.graph?.valueOrNull
+            is Route.Person -> current.personScreen?.takeIf { it.treeId == treeId && isOnRoute(route, it) }?.graph?.valueOrNull
+            else -> null
+        }
+    }
+
+    private fun refreshEditorScreens(treeId: String) {
+        val route = _state.value.route
+        _state.value.treeScreen?.takeIf { it.treeId == treeId }?.let { refreshTree(it.instance) }
+        _state.value.personScreen?.takeIf { it.treeId == treeId && isOnRoute(route, it) }?.let { loadPersonFamily(it.instance) }
+    }
+
+    private fun updateEditor(id: Long, change: (RelationshipDraft) -> RelationshipDraft) = _state.update { state ->
+        val draft = state.editor
+        if (draft == null || draft.id != id) state else state.copy(editor = change(draft))
+    }
+
+    private fun closeEditor(id: Long) = _state.update { if (it.editor?.id == id) it.copy(editor = null) else it }
 
     // --- FT-011: accepting an invitation link ---------------------------------------------
 
@@ -1003,7 +1268,16 @@ class FamilyTreeController(
         cancelCitationWork()
         // FT-011: the invitation lives only as long as its join page.
         if (route !is Route.JoinTree) dropInvitation()
-        _state.update { it.copy(route = route, form = FormState(), joinScreen = null) }
+        // FT-114: a draft belongs to its tree; leaving the tree drops it (nothing was saved).
+        val routeTree = when (route) {
+            is Route.Tree -> route.treeId
+            is Route.Person -> route.treeId
+            else -> null
+        }
+        _state.update { state ->
+            val editor = state.editor?.takeIf { routeTree != null && Route.sameId(it.treeId, routeTree) }
+            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor)
+        }
         if (_state.value.auth !is AuthState.SignedIn) return
         when (route) {
             is Route.JoinTree -> {
@@ -1059,6 +1333,8 @@ class FamilyTreeController(
         inSession { owner ->
             val capabilities = load { api.capabilities(screen.treeId).also { requireRoute(it.treeId, screen.treeId) } }
             updateScreen(owner, instance) { it.copy(capabilities = capabilities) }
+            // FT-114 (§3.6): losing edit access closes an open relationship editor; nothing writes after it.
+            if (isCurrent(owner) && capabilities.valueOrNull?.canEdit == false) dropEditorOf(screen.treeId)
         }
         refreshTree(instance)
     }
@@ -1423,6 +1699,7 @@ class FamilyTreeController(
                 return@inSession
             }
             updatePersonScreen(instance) { it.copy(tree = tree, person = person) }
+            loadPersonCapabilities(instance)
             loadPersonFamily(instance)
             loadPersonTimeline(instance)
             loadPageCitations(instance)
@@ -1430,6 +1707,19 @@ class FamilyTreeController(
             (person as? Loadable.Ready)?.value?.profileMediaId?.let { loadPhoto(target.treeId, it, keepOffline = true) }
         }
     }
+
+    /** FT-114: whether the page offers the relationship shortcuts (the server authorizes every write). */
+    private fun loadPersonCapabilities(instance: Long) {
+        val target = currentPersonScreen(instance) ?: return
+        inSession { owner ->
+            val capabilities = load { api.capabilities(target.treeId).also { requireRoute(it.treeId, target.treeId) } }
+            if (!isCurrent(owner)) return@inSession
+            updatePersonScreen(instance) { it.copy(capabilities = capabilities) }
+            if (capabilities.valueOrNull?.canEdit == false) dropEditorOf(target.treeId)
+        }
+    }
+
+    private fun dropEditorOf(treeId: String) = _state.update { if (it.editor?.treeId == treeId) it.copy(editor = null) else it }
 
     private fun loadPersonFamily(instance: Long) {
         val target = currentPersonScreen(instance) ?: return
@@ -1477,7 +1767,7 @@ class FamilyTreeController(
             try {
                 block(owner, version)
             } catch (e: ApiException) {
-                if (formIsCurrent(owner, version)) formError(formErrorFor(e))
+                if (formIsCurrent(owner, version)) formError(formErrorFor(e.failure))
             } finally {
                 if (formIsCurrent(owner, version)) _state.update { it.copy(form = it.form.copy(submitting = false)) }
             }
@@ -1526,9 +1816,6 @@ class FamilyTreeController(
         CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
 
     private fun resetSession() {
-        // FT-113 (PR #40 review): a confirmation and its request ID belong to the session
-        // that made them; a later session (or another account) confirms for itself.
-        linkRequest = null
         cancelCitationWork()
         sessionScope.cancel()
         sessionScope = newSessionScope()
@@ -1612,6 +1899,9 @@ class FamilyTreeController(
          */
         fun canEditGraph(screen: TreeScreen, viewer: Viewer): Boolean = screen.capabilities.valueOrNull?.canEdit ?: viewer.canWrite
 
+        /** FT-114: [canEditGraph] for a person page's relationship shortcuts. */
+        fun canEditFromPage(page: PersonScreen, viewer: Viewer): Boolean = page.capabilities.valueOrNull?.canEdit ?: viewer.canWrite
+
         /** FT-014: whether a proposal is approved field by field (an update), not as a whole record. */
         fun isPerField(proposal: ChangeProposalDto): Boolean =
             ProposalOperation.entries.firstOrNull { it.name == proposal.operation }?.isPerField ?: false
@@ -1641,25 +1931,30 @@ class FamilyTreeController(
             ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER -> JoinError.SERVER
         }
 
-        /** FT-113: the server's error code first, when it names something the form explains. */
-        internal fun formErrorFor(e: ApiException): FormError = when (e.code) {
-            ApiErrorCodes.NEEDS_APPROVAL_COMBINED -> FormError.NEEDS_APPROVAL_COMBINED
-            ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS -> FormError.TOO_MANY_BIOLOGICAL_PARENTS
-            ApiErrorCodes.RELATIONSHIP_CYCLE -> FormError.RELATIONSHIP_CYCLE
-            ApiErrorCodes.SAME_PERSON -> FormError.SAME_PERSON
-            ApiErrorCodes.DUPLICATE_CHILD_LINK -> FormError.ALREADY_LINKED
-            else -> formErrorFor(e.failure)
+        /** FT-114: the server's error code first, when it names something the editor explains. */
+        internal fun editorErrorFor(e: ApiException): EditorError = when (e.code) {
+            ApiErrorCodes.NEEDS_APPROVAL_COMBINED -> EditorError.NEEDS_APPROVAL_COMBINED
+            ApiErrorCodes.RELATIONSHIP_CYCLE -> EditorError.CYCLE
+            ApiErrorCodes.SAME_PERSON -> EditorError.SAME_PERSON
+            ApiErrorCodes.DUPLICATE_CHILD_LINK -> EditorError.DUPLICATE_LINK
+            else -> when (e.failure) {
+                ApiFailure.CONFLICT -> EditorError.CHANGED
+                ApiFailure.FORBIDDEN -> EditorError.FORBIDDEN
+                ApiFailure.NOT_FOUND -> EditorError.NOT_FOUND
+                ApiFailure.INVALID -> EditorError.INVALID
+                ApiFailure.UNAVAILABLE -> EditorError.OFFLINE
+                ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER -> EditorError.SERVER
+            }
         }
 
-        /** FT-113: a new request ID, made once per confirmation. */
+        /** FT-113: a new request ID, made once per save. */
         @OptIn(ExperimentalUuidApi::class)
         internal fun newRequestId(): String = Uuid.random().toString()
 
         internal fun formErrorFor(failure: ApiFailure): FormError = when (failure) {
-            ApiFailure.CONFLICT -> FormError.ALREADY_LINKED
+            ApiFailure.CONFLICT, ApiFailure.INVALID -> FormError.INVALID
             ApiFailure.FORBIDDEN -> FormError.FORBIDDEN
             ApiFailure.NOT_FOUND -> FormError.NOT_FOUND
-            ApiFailure.INVALID -> FormError.INVALID
             ApiFailure.UNAVAILABLE -> FormError.UNAVAILABLE
             ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER -> FormError.SERVER
         }

@@ -30,6 +30,8 @@ import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
+import com.moxietech.family_tree.api.UpdateUnionChildRequest
+import com.moxietech.family_tree.api.UpdateUnionRequest
 import com.moxietech.family_tree.auth.AccessTokenSource
 import com.moxietech.family_tree.domain.CitationTarget
 import com.moxietech.family_tree.auth.TokenResult
@@ -136,6 +138,15 @@ interface FamilyTreeApi {
      * `403` with `ApiErrorCodes.NEEDS_APPROVAL_COMBINED`.
      */
     suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto
+
+    /**
+     * FT-114: a partnership's type, dates and ending at the version last read
+     * (`PUT …/unions/{unionId}`); [WriteResult.Queued] when queued for review.
+     */
+    suspend fun updateUnion(treeId: String, unionId: String, request: UpdateUnionRequest): WriteResult<UnionDto>
+
+    /** FT-114: how a child belongs to a family (`PUT …/unions/{unionId}/children/{childId}`). */
+    suspend fun updateChild(treeId: String, unionId: String, childId: String, request: UpdateUnionChildRequest): WriteResult<UnionDto>
 
     /**
      * Merges two records of one person (FT-007, owner only). A `409` means either
@@ -294,6 +305,25 @@ class HttpFamilyTreeApi(
         "/trees/${seg(treeId)}/unions/with-child",
         CreateUnionWithChildRequest.serializer(),
         request,
+        UnionDto.serializer(),
+    )
+
+    override suspend fun updateUnion(treeId: String, unionId: String, request: UpdateUnionRequest): WriteResult<UnionDto> = decodeWrite(
+        send(HttpMethod.Put, "/trees/${seg(treeId)}/unions/${seg(unionId)}", json.encodeToString(UpdateUnionRequest.serializer(), request)),
+        UnionDto.serializer(),
+    )
+
+    override suspend fun updateChild(
+        treeId: String,
+        unionId: String,
+        childId: String,
+        request: UpdateUnionChildRequest,
+    ): WriteResult<UnionDto> = decodeWrite(
+        send(
+            HttpMethod.Put,
+            "/trees/${seg(treeId)}/unions/${seg(unionId)}/children/${seg(childId)}",
+            json.encodeToString(UpdateUnionChildRequest.serializer(), request),
+        ),
         UnionDto.serializer(),
     )
 

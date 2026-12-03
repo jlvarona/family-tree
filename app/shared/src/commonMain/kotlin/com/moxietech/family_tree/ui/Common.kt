@@ -42,22 +42,12 @@ import family_tree.app.shared.generated.resources.error_invalid
 import family_tree.app.shared.generated.resources.error_not_found
 import family_tree.app.shared.generated.resources.error_server
 import family_tree.app.shared.generated.resources.error_unavailable
-import family_tree.app.shared.generated.resources.form_already_linked
-import family_tree.app.shared.generated.resources.form_child_is_parent
-import family_tree.app.shared.generated.resources.form_child_required
 import family_tree.app.shared.generated.resources.form_name_required
-import family_tree.app.shared.generated.resources.form_parent_required
-import family_tree.app.shared.generated.resources.form_same_parent
-import family_tree.app.shared.generated.resources.form_union_required
 import family_tree.app.shared.generated.resources.union_married
 import family_tree.app.shared.generated.resources.union_ended
 import family_tree.app.shared.generated.resources.union_ended_death
 import family_tree.app.shared.generated.resources.union_ended_divorce
 import family_tree.app.shared.generated.resources.union_ended_separation
-import family_tree.app.shared.generated.resources.form_same_person
-import family_tree.app.shared.generated.resources.form_relationship_cycle
-import family_tree.app.shared.generated.resources.form_too_many_biological_parents
-import family_tree.app.shared.generated.resources.form_needs_approval_combined
 import family_tree.app.shared.generated.resources.union_partners
 import family_tree.app.shared.generated.resources.union_unknown
 import family_tree.app.shared.generated.resources.loading
@@ -108,16 +98,6 @@ internal fun failureMessage(failure: ApiFailure): StringResource = when (failure
 
 internal fun formErrorMessage(error: FormError): StringResource = when (error) {
     FormError.NAME_REQUIRED -> Res.string.form_name_required
-    FormError.PARENT_REQUIRED -> Res.string.form_parent_required
-    FormError.CHILD_REQUIRED -> Res.string.form_child_required
-    FormError.UNION_REQUIRED -> Res.string.form_union_required
-    FormError.SAME_PARENT_TWICE -> Res.string.form_same_parent
-    FormError.CHILD_IS_PARENT -> Res.string.form_child_is_parent
-    FormError.ALREADY_LINKED -> Res.string.form_already_linked
-    FormError.SAME_PERSON -> Res.string.form_same_person
-    FormError.RELATIONSHIP_CYCLE -> Res.string.form_relationship_cycle
-    FormError.TOO_MANY_BIOLOGICAL_PARENTS -> Res.string.form_too_many_biological_parents
-    FormError.NEEDS_APPROVAL_COMBINED -> Res.string.form_needs_approval_combined
     FormError.FORBIDDEN -> Res.string.error_forbidden
     FormError.NOT_FOUND -> Res.string.error_not_found
     FormError.INVALID -> Res.string.error_invalid
