@@ -1,0 +1,260 @@
+/* FT-123: the shared client's Palette, with local system fonts and no remote assets.
+   Keep the inherited keycloak.v2 templates and scripts for every authentication flow. */
+:root,
+.pf-v5-theme-dark {
+  color-scheme: light;
+  --ft-accent: #2f5d50;
+  --ft-accent-hover: #24493e;
+  --ft-background: #f6f6f3;
+  --ft-surface: #fff;
+  --ft-text: #1e2421;
+  --ft-muted: #5b635f;
+  --ft-border: #d9dcd7;
+  --ft-subtle: #eceeea;
+  --pf-v5-global--primary-color--100: var(--ft-accent);
+  --pf-v5-global--primary-color--200: var(--ft-accent-hover);
+  --pf-v5-global--link--Color: var(--ft-accent);
+  --pf-v5-global--link--Color--hover: var(--ft-accent-hover);
+  --pf-v5-global--Color--100: var(--ft-text);
+  --pf-v5-global--Color--200: var(--ft-muted);
+  --pf-v5-global--BackgroundColor--100: var(--ft-surface);
+  --pf-v5-global--BackgroundColor--200: var(--ft-background);
+  --pf-v5-global--FontFamily--text: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --pf-v5-global--FontFamily--heading: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html.login-pf,
+html.login-pf body,
+#keycloak-bg {
+  margin: 0;
+  min-height: 100%;
+  background: var(--ft-background);
+  color: var(--ft-text);
+  font-family: var(--pf-v5-global--FontFamily--text);
+}
+
+.pf-v5-c-login {
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 48px 24px;
+  background: var(--ft-background);
+}
+
+.pf-v5-c-login__container {
+  grid-template-columns: minmax(0, 29rem);
+  gap: 24px;
+  width: 100%;
+  max-width: 29rem;
+  margin: auto;
+}
+
+#kc-header {
+  margin: 0;
+  padding: 0;
+}
+
+#kc-header-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 27px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -.02em;
+  text-transform: none;
+  color: var(--ft-text) !important; /* The inherited header color is !important. */
+}
+
+#kc-header-wrapper::before {
+  content: "";
+  flex: 0 0 48px;
+  width: 48px;
+  height: 48px;
+  background: url("../img/family-tree.svg") center / contain no-repeat;
+}
+
+.pf-v5-c-login__main {
+  overflow-wrap: anywhere;
+  border: 1px solid var(--ft-border);
+  border-radius: 20px;
+  background: var(--ft-surface);
+  color: var(--ft-text);
+  box-shadow: 0 8px 32px rgb(30 36 33 / 5%);
+}
+
+.pf-v5-c-login__main-header,
+.pf-v5-c-login__main-body,
+.pf-v5-c-login__main-footer {
+  padding-inline: 32px;
+}
+
+.pf-v5-c-login__main-header {
+  border-top: 0; /* Later Keycloak 26 releases add a blue header border. */
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  padding-top: 32px;
+  padding-bottom: 24px;
+}
+
+#kc-page-title {
+  color: var(--ft-text);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.pf-v5-c-login__main-body {
+  padding-bottom: 24px;
+}
+
+.pf-v5-c-login__main-footer {
+  padding-bottom: 24px;
+  border-radius: 0 0 20px 20px;
+  background: var(--ft-surface);
+}
+
+.pf-v5-c-form {
+  gap: 20px;
+}
+
+.pf-v5-c-form__label {
+  color: var(--ft-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.pf-v5-c-form-control {
+  border: 1px solid var(--ft-border);
+  border-radius: 10px;
+  background: var(--ft-surface);
+  color: var(--ft-text);
+}
+
+.pf-v5-c-form-control::before {
+  border: 0;
+}
+
+.pf-v5-c-form-control::after,
+.pf-v5-c-form-control:focus-within::after {
+  border: 0;
+  border-radius: 10px;
+}
+
+.pf-v5-c-form-control:focus-within {
+  outline: 2px solid var(--ft-accent);
+  outline-offset: 2px;
+}
+
+.pf-v5-c-form-control.pf-m-error {
+  border-color: #b13828;
+}
+
+.pf-v5-c-form-control > input,
+.pf-v5-c-form-control > select,
+.pf-v5-c-form-control > textarea {
+  min-height: 46px;
+  padding: 11px 12px;
+  background: transparent;
+  color: var(--ft-text);
+  font-size: 16px;
+}
+
+.pf-v5-c-button.pf-m-primary,
+.pf-v5-c-button.pf-m-secondary {
+  min-height: 48px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  background: var(--ft-accent);
+  color: #fff;
+}
+
+.pf-v5-c-button.pf-m-primary:hover {
+  background: var(--ft-accent-hover);
+}
+
+.pf-v5-c-button.pf-m-secondary {
+  color: var(--ft-accent);
+}
+
+.pf-v5-c-button.pf-m-control {
+  min-width: 44px;
+  min-height: 46px;
+  border-radius: 8px;
+  background: var(--ft-subtle);
+  color: var(--ft-accent);
+}
+
+a {
+  color: var(--ft-accent);
+}
+
+a:hover {
+  color: var(--ft-accent-hover);
+  text-decoration: underline;
+}
+
+:focus-visible {
+  outline: 2px solid var(--ft-accent);
+  outline-offset: 3px;
+}
+
+.pf-v5-c-form-control > :focus {
+  outline: none; /* The wrapper supplies a visible focus ring for the whole control. */
+}
+
+#login-select-toggle {
+  max-width: 8rem;
+  font-size: 14px;
+}
+
+.pf-v5-c-login__main-header-utilities .pf-v5-c-form-control > select {
+  min-height: 40px;
+  padding-block: 8px;
+}
+
+.family-tree-footer {
+  color: var(--ft-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.family-tree-footer p {
+  margin: 0;
+}
+
+@media (max-width: 480px) {
+  .pf-v5-c-login {
+    padding: 28px 16px;
+  }
+
+  .pf-v5-c-login__container {
+    gap: 20px;
+  }
+
+  #kc-header-wrapper {
+    font-size: 24px;
+  }
+
+  .pf-v5-c-login__main-header,
+  .pf-v5-c-login__main-body,
+  .pf-v5-c-login__main-footer {
+    padding-inline: 24px;
+  }
+
+  .pf-v5-c-login__main-header {
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: 24px;
+  }
+
+  .pf-v5-c-login__main-header-utilities {
+    justify-self: start;
+  }
+}

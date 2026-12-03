@@ -129,6 +129,14 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
 
 ## Clients
 
+- **Hosted authentication pages (FT-123):** `ops/keycloak/themes/family-tree` inherits
+  Keycloak's `keycloak.v2` login templates and scripts, adding local CSS, a mark/favicon,
+  English/Spanish messages and a footer. Docker Compose mounts it read-only; fresh
+  realm imports select it and enable both locales. Existing deployments install the
+  theme and select it in realm settings (README). Web, Android Custom Tabs and iOS
+  `ASWebAuthenticationSession` see the same hosted pages. Credential entry, validation
+  and authentication remain in Keycloak; no client token/session behavior changes.
+
 - Compose Multiplatform everywhere; web via Wasm (JS fallback target exists).
 - **Web is desktop-first**: full-width tree canvas, side panel for the selected person, mini-map, keyboard navigation. Mobile layouts are separate, not stretched.
 - Tree layout engine in `:app:shared` commonMain: computes positions for any branch view; drawn on a Canvas with pan/zoom and lazy loading by generation.

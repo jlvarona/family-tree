@@ -75,6 +75,9 @@ class KeycloakBrowserTokenTest {
             kc.withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             kc.withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
             kc.withCopyFileToContainer(MountableFile.forHostPath(realm.absolutePath), "/opt/keycloak/data/import/realm-export.json")
+            // FT-123: exercise the actual themed form in the authorization-code flow.
+            val theme = File(realm.parentFile, "themes/family-tree")
+            kc.withCopyFileToContainer(MountableFile.forHostPath(theme.absolutePath), "/opt/keycloak/themes/family-tree")
             kc.withExposedPorts(8080)
             kc.waitingFor(
                 Wait.forHttp("/realms/$REALM/.well-known/openid-configuration")
@@ -109,6 +112,40 @@ class KeycloakBrowserTokenTest {
     private val http: HttpClient = HttpClient.newBuilder()
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
+
+    @Test
+    fun `the theme renders both languages and serves its local assets`() {
+        for ((locale, title) in mapOf("en" to "Sign in to your family tree", "es" to "Inicia sesión en tu árbol familiar")) {
+            val page = openLogin("a".repeat(43), "theme-check", locale)
+            assertEquals(200, page.statusCode())
+            assertTrue(title in page.body(), "localized heading for $locale")
+            assertTrue("family-tree-footer" in page.body(), "custom footer")
+            assertTrue("id=\"password\"" in page.body(), "inherited password form")
+            for (asset in listOf("css/family-tree.css", "img/favicon.ico")) {
+                val url = Regex("""(?:href|src)="([^"]+/$asset)"""").find(page.body())
+                    ?.groupValues?.get(1) ?: error("Missing $asset")
+                val response = http.send(HttpRequest.newBuilder(URI(issuer).resolve(url)).GET().build(), HttpResponse.BodyHandlers.ofByteArray())
+                assertEquals(200, response.statusCode(), asset)
+                assertTrue(response.body().isNotEmpty(), asset)
+            }
+            if (locale == "en") assertTrue("A private place for your family&#39;s stories." in page.body(), "escaped footer copy")
+        }
+    }
+
+    @Test
+    fun `invalid credentials retain the themed form and Keycloak validation`() {
+        val page = openLogin("a".repeat(43), "invalid-password")
+        val response = postForm(
+            loginAction(page),
+            mapOf("username" to USERNAME, "password" to "incorrect-test-password", "credentialId" to ""),
+            loginCookies(page),
+        )
+        assertEquals(200, response.statusCode())
+        assertTrue("Invalid username or password." in response.body())
+        assertTrue("aria-invalid=\"true\"" in response.body())
+        assertTrue("css/family-tree.css" in response.body())
+        assertTrue("id=\"kc-form-login\"" in response.body())
+    }
 
     @Test
     fun `the browser client's access token reaches the API and its ID token does not`() {
@@ -159,36 +196,13 @@ class KeycloakBrowserTokenTest {
         val verifier = base64Url(ByteArray(32).also { SecureRandom().nextBytes(it) })
         val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         val state = base64Url(ByteArray(12).also { SecureRandom().nextBytes(it) })
-        val authorize = "$issuer/protocol/openid-connect/auth?" + form(
-            mapOf(
-                "client_id" to CLIENT_ID, "response_type" to "code", "scope" to "openid",
-                "redirect_uri" to REDIRECT_URI, "state" to state,
-                "code_challenge" to challenge, "code_challenge_method" to "S256",
-            ),
-        )
-        val loginPage = http.send(HttpRequest.newBuilder(URI(authorize)).GET().build(), HttpResponse.BodyHandlers.ofString())
+        val loginPage = openLogin(challenge, state)
         assertEquals(200, loginPage.statusCode(), "login page")
-        val action = Regex("""<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"""").find(loginPage.body())
-            ?.groupValues?.get(1)?.replace("&amp;", "&")
-            ?: error("Keycloak login form not found")
-
-        // Forward the login page's session cookies to the form POST, as a browser would.
-        // Only to the same origin: the form must post back to this Keycloak.
-        val issuerUri = URI(issuer)
-        val actionUri = URI(action)
-        assertEquals(
-            Triple(issuerUri.scheme, issuerUri.host, issuerUri.port),
-            Triple(actionUri.scheme, actionUri.host, actionUri.port),
-            "login form must post to the same origin",
-        )
-        val cookies = loginPage.headers().allValues("Set-Cookie")
-            .map { it.substringBefore(';').trim() }
-            .filter { it.isNotEmpty() }
-            .joinToString("; ")
+        assertTrue("css/family-tree.css" in loginPage.body(), "the custom theme must render")
         val login = postForm(
-            action,
+            loginAction(loginPage),
             mapOf("username" to USERNAME, "password" to PASSWORD, "credentialId" to ""),
-            cookies.ifEmpty { null },
+            loginCookies(loginPage),
         )
         assertEquals(302, login.statusCode(), "login should redirect back to the client")
         val location = URI(login.headers().firstValue("Location").orElseThrow())
@@ -209,6 +223,42 @@ class KeycloakBrowserTokenTest {
             ),
         )
     }
+
+    private fun openLogin(challenge: String, state: String, locale: String = "en"): HttpResponse<String> {
+        val authorize = "$issuer/protocol/openid-connect/auth?" + form(
+            mapOf(
+                "client_id" to CLIENT_ID, "response_type" to "code", "scope" to "openid",
+                "redirect_uri" to REDIRECT_URI, "state" to state,
+                "code_challenge" to challenge, "code_challenge_method" to "S256",
+                "ui_locales" to locale,
+            ),
+        )
+        return http.send(HttpRequest.newBuilder(URI(authorize)).GET().build(), HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun loginAction(loginPage: HttpResponse<String>): String {
+        val action = Regex("""<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"""").find(loginPage.body())
+            ?.groupValues?.get(1)?.replace("&amp;", "&")
+            ?: error("Keycloak login form not found")
+
+        // The form must post back to this Keycloak before we forward its cookies.
+        val issuerUri = URI(issuer)
+        val actionUri = URI(action)
+        assertEquals(
+            Triple(issuerUri.scheme, issuerUri.host, issuerUri.port),
+            Triple(actionUri.scheme, actionUri.host, actionUri.port),
+            "login form must post to the same origin",
+        )
+        return action
+    }
+
+    /** Forward the login page's session cookies to the form POST, as a browser would. */
+    private fun loginCookies(loginPage: HttpResponse<String>): String? =
+        loginPage.headers().allValues("Set-Cookie")
+            .map { it.substringBefore(';').trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("; ")
+            .ifEmpty { null }
 
     private fun tokenResponse(response: HttpResponse<String>): Map<String, String> {
         assertEquals(200, response.statusCode(), "token endpoint")

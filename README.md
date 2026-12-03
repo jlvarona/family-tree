@@ -123,6 +123,49 @@ The server accepts only access tokens whose `aud` contains `OIDC_AUDIENCE` (defa
 and not expired. ID tokens, refresh tokens, tokens without the API audience and tokens
 without an expiry get `401`.
 
+### Branded Keycloak pages (FT-123)
+
+The `family-tree` login theme in [`ops/keycloak/themes/family-tree`](ops/keycloak/themes/family-tree)
+uses the app's green-and-cream palette, a family-tree mark and English/Spanish copy.
+It inherits `keycloak.v2` forms and scripts. Android's Custom Tab, the iOS sign-in
+sheet and web sign-in all use the same realm theme; no app rebuild is needed. Browser
+controls remain visible on mobile. This changes the hosted pages, not the native
+welcome screen, admin console or account console.
+
+For a **fresh local realm**, Docker Compose mounts the theme read-only and the realm
+import selects it, enables English and Spanish, and defaults to English. The language
+picker can switch languages; Keycloak also accepts the OIDC `ui_locales` hint.
+
+For an **existing realm**, `--import-realm` does not update its settings:
+
+1. Install the theme directory at `/opt/keycloak/themes/family-tree` in the Keycloak
+   deployment. In Docker, add the same read-only volume as `docker-compose.yml`, or
+   package the directory in your Keycloak image. Keep the existing deployment's
+   database and configuration. Do not recreate a container with an embedded database
+   just to install the theme. If you use another project's Keycloak, update its
+   deployment rather than starting this project's service on the same port.
+2. In the admin console, select the `family-tree` realm → Realm settings → Themes →
+   Login theme → `family-tree`, then save. Leave the other theme selections alone.
+3. In Realm settings → Localization, enable internationalization, add `en` and `es`
+   as supported locales, and select `en` as the default. Set the realm display name
+   to `Family Tree` under General if desired.
+4. Open a fresh sign-in from the app. Check English, Spanish, password visibility,
+   invalid-password feedback and a successful sign-in on desktop and a phone. Existing
+   sessions may skip the login page; sign out to see it.
+
+Edit `login/resources/css/family-tree.css` for colors/layout, the two
+`login/messages/messages_*.properties` files for copy, and `login/resources/img` for
+the mark/favicon. Assets are local; the theme loads no external fonts or trackers.
+Recovery, registration and MFA pages inherit Keycloak's behavior and appear only
+when enabled in that realm; this change does not enable those features or configure
+email delivery. To roll back, select the previous login theme in Realm settings.
+
+The bundled version is Keycloak 26.0 (`keycloak.v2`, PatternFly 5). Check the theme
+and all enabled authentication flows when upgrading Keycloak. During local theme
+development only, add `--spi-theme-static-max-age=-1 --spi-theme-cache-themes=false
+--spi-theme-cache-templates=false` to `start-dev` and reload the page after edits;
+keep production caching enabled. See [Keycloak's theme guide](https://www.keycloak.org/ui-customization/themes).
+
 ### Updating an existing local realm (FT-067)
 
 `--import-realm` skips a realm that already exists, so a Keycloak started before
@@ -779,7 +822,8 @@ guard" under [Photo storage](#photo-storage)).
 
 `KeycloakBrowserTokenTest` is opt-in. It starts a disposable Keycloak 26 and Postgres
 on random ports (nothing already running is touched), imports
-`ops/keycloak/realm-export.json`, signs the dev user in to `family-tree-web` with
+`ops/keycloak/realm-export.json` and the `family-tree` theme, checks both languages,
+theme assets and invalid-password feedback, signs the dev user in to `family-tree-web` with
 authorization code + PKCE, and sends the tokens to the API: the access token gets
 `200`, the ID token and an `admin-cli` token without the API audience get `401`.
 

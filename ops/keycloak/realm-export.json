@@ -1,5 +1,10 @@
 {
   "realm": "family-tree",
+  "displayName": "Family Tree",
+  "loginTheme": "family-tree",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "es"],
+  "defaultLocale": "en",
   "enabled": true,
   "sslRequired": "none",
   "registrationAllowed": false,

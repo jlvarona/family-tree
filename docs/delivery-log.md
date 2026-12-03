@@ -9,6 +9,33 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-123 Brand the hosted Keycloak sign-in pages
+
+Status: **Done** (story complete; awaiting the user's review) on
+`codex/FT-123-keycloak-login-theme`.
+
+- Added `ops/keycloak/themes/family-tree`: the app's green-and-cream palette, a local
+  family-tree mark/favicon, responsive form styling, visible keyboard focus and
+  English/Spanish headings and footer. System fonts and local assets only.
+- Inherits `keycloak.v2` forms and authentication scripts; only the supported footer
+  extension is templated. Keycloak retains password visibility, credential validation,
+  MFA and recovery flows when enabled by the realm. No authentication policy changes.
+- Docker Compose mounts the theme read-only. A fresh realm import selects it and
+  enables English/Spanish (English default). Existing realms need installation and
+  theme/localization selection; README documents setup, editing, caching and rollback
+  without replacing existing users or realm data.
+- Platform behavior: the same hosted theme appears on web, Android Custom Tabs and
+  the iOS authentication sheet. Mobile browser controls and the native welcome screen
+  are unchanged; no client rebuild is needed to change the hosted theme.
+- Verification: the live, opt-in `KeycloakBrowserTokenTest` installs the theme in a
+  disposable Keycloak 26.0, checks both languages and theme assets, invalid-password
+  feedback, and the existing PKCE token/API audience regression cases. Browser review
+  covers English/Spanish, a 360 px phone viewport and the password visibility toggle;
+  the theme also renders on a separate disposable Keycloak 26.7.1. The existing
+  Keycloak belonging to another project was not modified. No schema change.
+
+---
+
 ## 2026-12-03 — FT-114 Shared relationship editor and person chooser
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -2959,7 +2986,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (45)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (4)**
+**Done (46)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (4)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3005,6 +3032,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-021 | iOS Compose screens | E3 | P3 | Done |
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
+| — | FT-123 | Brand the hosted Keycloak sign-in pages | E7 | P2 | Done |
 | — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
 | — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
 | — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
@@ -3293,6 +3321,13 @@ desktop/shared build repair.
 - **FT-055 Print/PDF charts and photo books.** `To do · P3 · #36`
 
 ### E7 — Hardening & housekeeping
+
+- **FT-123 Brand the hosted Keycloak sign-in pages.** `Done · P2` — user requested
+  customization (2026-12-03). A responsive `family-tree` theme inherits `keycloak.v2`,
+  matches the app palette, and provides English/Spanish copy and local brand assets.
+  Fresh realm import and Compose wiring, existing-realm setup/rollback instructions,
+  and live PKCE, locale, asset and invalid-password checks. The hosted theme is shared
+  by web, Android and iOS sign-in; no credential or session policy changes.
 
 - **FT-060 Keep private data out of routine server logs.** `Done · P2`.
   Set the root level in `server/src/main/resources/logback.xml` to `INFO`. Keep
