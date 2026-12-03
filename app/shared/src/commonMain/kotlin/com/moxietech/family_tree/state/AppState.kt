@@ -17,6 +17,7 @@ import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.merge.MergeField
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.navigation.TreeViewKind
+import com.moxietech.family_tree.tree.CanvasTarget
 
 sealed interface Loadable<out T> {
     data object Loading : Loadable<Nothing>
@@ -62,6 +63,14 @@ data class TreeScreen(
     val proposals: ProposalsState? = null,
     /** FT-016: the activity pane (owner and whole-tree admins), while open; dropped with the screen or the session. */
     val activity: ActivityState? = null,
+    /**
+     * FT-115: the highlighted family or child's line ([CanvasTarget.Family] or
+     * [CanvasTarget.ChildLink]); only highlighted, FT-120 adds its details. After a saved
+     * relationship it is the new family. Kept beside [selectedPersonId].
+     */
+    val selectedFamily: CanvasTarget? = null,
+    /** FT-115: a drop on empty canvas from this person: *New person as [name]'s partner / child / parent*. */
+    val dropMenu: String? = null,
 )
 
 /**

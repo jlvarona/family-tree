@@ -41,6 +41,8 @@ import com.moxietech.family_tree.merge.MergeSide
 import com.moxietech.family_tree.merge.PersonMerge
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.navigation.TreeViewKind
+import com.moxietech.family_tree.tree.CanvasTarget
+import com.moxietech.family_tree.tree.partners
 import com.moxietech.family_tree.validation.Validation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -124,9 +126,11 @@ class FamilyTreeController(
         if (_state.value.editor != null) return editorBack()
         val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return false
         return when {
+            screen.dropMenu != null -> true.also { cancelDropMenu() }
             screen.merge != null -> true.also { cancelMerge() }
             screen.proposals != null -> true.also { closeProposals() }
             screen.activity != null -> true.also { closeActivity() }
+            screen.selectedFamily != null -> true.also { selectFamily(null) }
             screen.selectedPersonId != null -> true.also { selectPerson(null) }
             else -> false
         }
@@ -192,8 +196,73 @@ class FamilyTreeController(
             if (personId != null) pickOnTree(draft, picking, personId)
             return
         }
-        updateTreeScreen(null) { it.copy(selectedPersonId = personId) }
+        updateTreeScreen(null) { it.copy(selectedPersonId = personId, selectedFamily = null) }
     }
+
+    /**
+     * FT-115: a family or a child's line tapped or focused on the tree ([CanvasTarget.Family]
+     * or [CanvasTarget.ChildLink]; null deselects). It is only highlighted; the selected
+     * person and their panel stay (FT-120 adds the family's details). While the editor waits
+     * for the other parent picked on the tree, a family of the parent fills that choice.
+     */
+    fun selectFamily(target: CanvasTarget?) {
+        if (target is CanvasTarget.Person) return selectPerson(target.personId)
+        val draft = _state.value.editor
+        val picking = draft?.view as? EditorView.PickOnTree
+        if (draft != null && picking != null) {
+            if (target != null) pickFamilyOnTree(draft, picking, target)
+            return
+        }
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        val graph = screen.graph.valueOrNull
+        val known = when (target) {
+            null -> true
+            is CanvasTarget.Family -> graph?.unions?.any { it.id == target.unionId } == true
+            is CanvasTarget.ChildLink -> graph?.unions?.any { u -> u.id == target.unionId && u.children.any { it.childId == target.childId } } == true
+            is CanvasTarget.Person -> false
+        }
+        if (known) updateTreeScreen(screen.instance) { it.copy(selectedFamily = target) }
+    }
+
+    /**
+     * FT-115: a connection dragged from [sourceId] and dropped on [target] (null: empty canvas),
+     * resolved by `tree/TreeHitIndex`. On a person: *Connect to…* with both people. On a
+     * couple's dot, a family line or a child's line: *Add a child to that family* with
+     * [sourceId] as the child (still to choose when they are a partner of it). On empty
+     * canvas: the *New person as…* choices ([dropMenu]). The drag gesture itself is
+     * FT-116–FT-118's; nothing here depends on how the drop was made.
+     */
+    fun drop(sourceId: String, target: CanvasTarget?) {
+        val current = _state.value
+        val screen = current.treeScreen?.takeIf { current.route is Route.Tree } ?: return
+        if (current.editor != null || screen.dropMenu != null) return
+        val graph = screen.graph.valueOrNull ?: return
+        val source = graph.people.firstOrNull { it.id == sourceId } ?: return
+        if (source.redacted) return
+        when (target) {
+            null -> {
+                if (screen.merge != null || screen.proposals != null || screen.activity != null || !canEditRelationships()) return
+                updateTreeScreen(screen.instance) { it.copy(dropMenu = sourceId) }
+            }
+            is CanvasTarget.Person -> {
+                if (target.personId == sourceId) return
+                val second = graph.people.firstOrNull { it.id == target.personId }?.takeIf { !it.redacted }?.id
+                openRelationshipEditor(EditorStart.Connect(sourceId, second))
+            }
+            is CanvasTarget.Family -> openRelationshipEditor(EditorStart.AddChildTo(target.unionId, sourceId))
+            is CanvasTarget.ChildLink -> openRelationshipEditor(EditorStart.AddChildTo(target.unionId, sourceId))
+        }
+    }
+
+    /** FT-115: *New person as [name]'s partner / child / parent*, chosen from the drop menu. */
+    fun chooseNewPersonAs(kind: RelationshipKind) {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        val source = screen.dropMenu ?: return
+        updateTreeScreen(screen.instance) { it.copy(dropMenu = null) }
+        openRelationshipEditor(EditorStart.NewPersonAs(source, kind))
+    }
+
+    fun cancelDropMenu() = updateTreeScreen(null) { it.copy(dropMenu = null) }
 
     fun showView(view: TreeViewKind) {
         val screen = _state.value.treeScreen ?: return
@@ -309,7 +378,10 @@ class FamilyTreeController(
         if (!canEditRelationships()) return
         val graph = editorGraph(treeId) ?: return
         val draft = RelationshipEditor.open(nextInstance++, treeId, start, graph) ?: return
-        _state.update { it.copy(editor = draft) }
+        _state.update { state ->
+            // FT-115: the drop menu, if open, is replaced by the flow it led to.
+            state.copy(editor = draft, treeScreen = state.treeScreen?.let { if (it.dropMenu != null) it.copy(dropMenu = null) else it })
+        }
     }
 
     /** A change the user made in the editor; ignored while it saves. */
@@ -405,7 +477,9 @@ class FamilyTreeController(
                 return@inSession
             }
             if (!isCurrent(owner)) return@inSession
-            finishEditor(sending, if (result is WriteResult.Queued) Notice.RelationshipQueued else Notice.RelationshipSaved)
+            // FT-115: an applied save selects the family it recorded; a queued one draws and selects nothing.
+            val saved = (result as? WriteResult.Applied)?.value?.id?.let { CanvasTarget.Family(it) }
+            finishEditor(sending, if (result is WriteResult.Queued) Notice.RelationshipQueued else Notice.RelationshipSaved, saved)
         }
     }
 
@@ -473,12 +547,13 @@ class FamilyTreeController(
     }
 
     /** Applied or queued: the editor closes and the screen it was over says so and reloads. */
-    private fun finishEditor(draft: RelationshipDraft, notice: Notice) {
+    private fun finishEditor(draft: RelationshipDraft, notice: Notice, saved: CanvasTarget? = null) {
         if (_state.value.editor?.id != draft.id) return
         _state.update { it.copy(editor = null) }
         val route = _state.value.route
         _state.value.treeScreen?.takeIf { it.treeId == draft.treeId }?.let { screen ->
-            if (route is Route.Tree) updateTreeScreen(screen.instance) { it.copy(notice = notice) }
+            // The selected person and the viewport stay; the canvas brings the new family into view if it is hidden.
+            if (route is Route.Tree) updateTreeScreen(screen.instance) { it.copy(notice = notice, selectedFamily = saved ?: it.selectedFamily) }
             refreshTree(screen.instance)
         }
         _state.value.personScreen?.takeIf { it.treeId == draft.treeId && isOnRoute(route, it) }?.let { page ->
@@ -574,6 +649,35 @@ class FamilyTreeController(
                 )
             }
             refreshEditorScreens(draft.treeId)
+        }
+    }
+
+    /**
+     * FT-115: a family tapped while picking the other parent on the tree: a family of the
+     * chosen parent fills the other parent (its other partner, or *Unspecified* for a
+     * one-parent family) and the family together. Anything else is explained, not guessed.
+     */
+    private fun pickFamilyOnTree(draft: RelationshipDraft, view: EditorView.PickOnTree, target: CanvasTarget) {
+        val graph = editorGraph(draft.treeId) ?: return
+        val unionId = when (target) {
+            is CanvasTarget.Family -> target.unionId
+            is CanvasTarget.ChildLink -> target.unionId
+            is CanvasTarget.Person -> return pickOnTree(draft, view, target.personId)
+        }
+        val union = graph.unions.firstOrNull { it.id == unionId } ?: return
+        val parent = RelationshipEditor.check(draft, graph).parent
+        if (view.slot != PersonSlot.OTHER_PARENT) {
+            updateEditor(draft.id) { it.copy(error = EditorError.PICKED_NOT_A_PERSON) }
+            return
+        }
+        if (parent == null || parent !in union.partners()) {
+            updateEditor(draft.id) { it.copy(error = EditorError.PICKED_WRONG_FAMILY) }
+            return
+        }
+        val other = union.partners().firstOrNull { it != parent }?.let { OtherParent.Person(it) } ?: OtherParent.Unspecified
+        updateEditor(draft.id) { current ->
+            val withParent = RelationshipEditor.reduce(current, EditorAction.SetOtherParent(other), graph)
+            RelationshipEditor.reduce(withParent, EditorAction.SetFamily(union.id), graph).copy(view = EditorView.Form)
         }
     }
 
@@ -1295,7 +1399,9 @@ class FamilyTreeController(
             // returns to its form (as Back would), so Save works on the person page.
             val editor = state.editor?.takeIf { routeTree != null && Route.sameId(it.treeId, routeTree) }
                 ?.let { if (it.view is EditorView.PickOnTree && route !is Route.Tree) it.copy(view = EditorView.Form, error = null) else it }
-            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor)
+            // FT-115: the drop menu belongs to the tree screen on display.
+            val treeScreen = state.treeScreen?.let { if (it.dropMenu != null && route !is Route.Tree) it.copy(dropMenu = null) else it }
+            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen)
         }
         if (_state.value.auth !is AuthState.SignedIn) return
         when (route) {

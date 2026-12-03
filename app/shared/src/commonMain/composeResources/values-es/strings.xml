@@ -419,4 +419,17 @@
     <string name="editor_problem_cycle_short">Este hijo o hija ya es padre, madre o antepasado de uno de estos padres.</string>
     <string name="editor_problem_duplicate_short">Esta persona ya es hija de esta familia.</string>
     <string name="editor_error_changed_offline">Sin conexión. Cargar la última versión necesita conexión; tus opciones se mantienen.</string>
+    <string name="editor_title_add_child_to">Añadir un hijo o una hija a la familia de %1$s</string>
+    <string name="editor_discard_question_created">¿Descartar esta relación? %1$s ya se añadió al árbol y se queda; solo la relación no se guarda.</string>
+    <string name="editor_picked_not_a_person">Toca la tarjeta de una persona para elegirla.</string>
+    <string name="editor_picked_wrong_family">Esa familia no incluye al padre o la madre que elegiste. Toca una de sus familias o a una persona.</string>
+    <string name="editor_not_in_view">No está en esta vista: %1$s. No se dibuja ninguna línea y guardar no cambia la vista.</string>
+    <string name="draft_tag">Borrador</string>
+    <string name="family_target_label">Familia de %1$s: %2$s</string>
+    <string name="child_link_label">%1$s: %2$s, familia de %3$s</string>
+    <string name="which_family">¿A cuál te refieres?</string>
+    <string name="drop_menu_title">Añadir una persona nueva relacionada con %1$s</string>
+    <string name="drop_new_partner">Persona nueva: pareja de %1$s</string>
+    <string name="drop_new_child">Persona nueva: hijo o hija de %1$s</string>
+    <string name="drop_new_parent">Persona nueva: padre o madre de %1$s</string>
 </resources>

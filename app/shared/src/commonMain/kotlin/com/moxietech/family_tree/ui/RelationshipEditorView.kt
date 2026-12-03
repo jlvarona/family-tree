@@ -126,6 +126,11 @@ import family_tree.app.shared.generated.resources.editor_shared_parent
 import family_tree.app.shared.generated.resources.editor_shared_question
 import family_tree.app.shared.generated.resources.editor_someone_else
 import family_tree.app.shared.generated.resources.editor_start_date
+import family_tree.app.shared.generated.resources.editor_title_add_child_to
+import family_tree.app.shared.generated.resources.editor_discard_question_created
+import family_tree.app.shared.generated.resources.editor_picked_not_a_person
+import family_tree.app.shared.generated.resources.editor_picked_wrong_family
+import family_tree.app.shared.generated.resources.editor_not_in_view
 import family_tree.app.shared.generated.resources.editor_summary_child_existing
 import family_tree.app.shared.generated.resources.editor_summary_child_new
 import family_tree.app.shared.generated.resources.editor_summary_partnership
@@ -190,12 +195,14 @@ internal fun RelationshipEditorPane(
     label: (PersonDto) -> String,
     canPickOnTree: Boolean,
     controller: FamilyTreeController,
+    notInView: List<String> = emptyList(),
+    modifier: Modifier = Modifier,
 ) {
     val peopleById = remember(graph) { graph.people.associateBy { it.id } }
     val privateLabel = stringResource(Res.string.private_person)
     val name: (String?) -> String = { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
     val check = remember(draft, graph) { RelationshipEditor.check(draft, graph) }
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
+    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
         Surface(
             modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
             color = Palette.surface,
@@ -204,10 +211,10 @@ internal fun RelationshipEditorPane(
         ) {
             Column(Modifier.padding(screenPadding()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 when (val view = draft.view) {
-                    EditorView.Form, is EditorView.PickOnTree -> EditorForm(draft, graph, check, name, canPickOnTree, controller)
+                    EditorView.Form, is EditorView.PickOnTree -> EditorForm(draft, graph, check, name, canPickOnTree, controller, notInView)
                     is EditorView.Search -> SearchView(draft, graph, view, label, controller)
                     is EditorView.NewPerson -> NewPersonView(draft, graph, view, label, controller)
-                    EditorView.ConfirmDiscard -> DiscardView(controller)
+                    EditorView.ConfirmDiscard -> DiscardView(draft, name, controller)
                 }
             }
         }
@@ -238,11 +245,19 @@ private fun EditorForm(
     name: (String?) -> String,
     canPickOnTree: Boolean,
     controller: FamilyTreeController,
+    notInView: List<String>,
 ) {
     val first = name(draft.first)
     val marked = if (draft.showMissing) check.missing else emptySet()
     val act = controller::editRelationship
-    Text(title(draft, first), Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+    // FT-115: opened from a family (a drop on its dot): the family names the title.
+    val family = draft.startFamily?.let { id -> graph.unions.firstOrNull { it.id == id } }
+    val heading = if (family != null) {
+        stringResource(Res.string.editor_title_add_child_to, namesOf(listOfNotNull(family.partner1Id, family.partner2Id), name))
+    } else {
+        title(draft, first)
+    }
+    Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
 
     draft.createdPeople.forEach { Note(stringResource(Res.string.editor_person_created, name(it))) }
     if (draft.possibleDuplicates.isNotEmpty()) {
@@ -301,6 +316,8 @@ private fun EditorForm(
         }
     }
     check.summary?.let { Text(summaryText(it, name), fontWeight = FontWeight.SemiBold) }
+    // FT-115: someone in the draft isn't drawn in this view; search found them and the view stays.
+    if (notInView.isNotEmpty()) Note(stringResource(Res.string.editor_not_in_view, notInView.joinToString(", ") { name(it) }))
     draft.error?.let { error ->
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(editorErrorMessage(error, draft)), color = MaterialTheme.colorScheme.error)
@@ -587,8 +604,14 @@ private fun NewPersonView(draft: RelationshipDraft, graph: TreeGraphDto, view: E
 }
 
 @Composable
-private fun DiscardView(controller: FamilyTreeController) {
-    Text(stringResource(Res.string.editor_discard_question), style = MaterialTheme.typography.titleMedium)
+private fun DiscardView(draft: RelationshipDraft, name: (String?) -> String, controller: FamilyTreeController) {
+    // FT-115: a person created in this flow is already saved; discarding keeps them in the tree.
+    val question = if (draft.createdPeople.isEmpty()) {
+        stringResource(Res.string.editor_discard_question)
+    } else {
+        stringResource(Res.string.editor_discard_question_created, draft.createdPeople.joinToString(", ") { name(it) })
+    }
+    Text(question, style = MaterialTheme.typography.titleMedium)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         TextButton(onClick = { controller.editorBack() }) { Text(stringResource(Res.string.editor_keep_editing)) }
         Button(onClick = controller::discardRelationshipDraft) { Text(stringResource(Res.string.editor_discard)) }
@@ -624,7 +647,7 @@ private fun Note(text: String) {
 
 /** "Marriage · 1998–2012 · Ended: divorce": the type always; dates only as the server sends them. */
 @Composable
-private fun familyDetail(union: UnionDto): String {
+internal fun familyDetail(union: UnionDto): String {
     val parts = mutableListOf(stringResource(unionTypeLabel(union.type)))
     val start = union.startDate?.displayText?.takeIf { it.isNotBlank() }
     val end = union.endDate?.displayText?.takeIf { it.isNotBlank() }
@@ -634,7 +657,7 @@ private fun familyDetail(union: UnionDto): String {
 }
 
 @Composable
-private fun namesOf(ids: List<String>, name: (String?) -> String): String = when (ids.size) {
+internal fun namesOf(ids: List<String>, name: (String?) -> String): String = when (ids.size) {
     0 -> ""
     1 -> name(ids.single())
     else -> stringResource(Res.string.names_pair, name(ids[0]), name(ids[1]))
@@ -688,9 +711,11 @@ internal fun editorErrorMessage(error: EditorError, draft: RelationshipDraft): S
     EditorError.SERVER -> Res.string.error_server
     EditorError.NAME_REQUIRED -> Res.string.form_name_required
     EditorError.PICKED_PRIVATE -> Res.string.editor_picked_private
+    EditorError.PICKED_NOT_A_PERSON -> Res.string.editor_picked_not_a_person
+    EditorError.PICKED_WRONG_FAMILY -> Res.string.editor_picked_wrong_family
 }
 
-private fun relationName(relation: ChildRelation): StringResource = when (relation) {
+internal fun relationName(relation: ChildRelation): StringResource = when (relation) {
     ChildRelation.BIRTH -> Res.string.relation_birth
     ChildRelation.ADOPTED -> Res.string.relation_adopted
     ChildRelation.STEP -> Res.string.relation_step

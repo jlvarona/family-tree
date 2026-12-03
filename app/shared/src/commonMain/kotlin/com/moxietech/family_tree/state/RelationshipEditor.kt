@@ -17,6 +17,8 @@ import com.moxietech.family_tree.relationships.RelationshipGraph
 import com.moxietech.family_tree.relationships.RelationshipProblem
 import com.moxietech.family_tree.relationships.RelationshipRules
 import com.moxietech.family_tree.relationships.UnionKinds
+import com.moxietech.family_tree.tree.DraftShape
+import com.moxietech.family_tree.tree.partners
 import com.moxietech.family_tree.validation.Validation
 
 /*
@@ -134,6 +136,12 @@ enum class EditorError {
 
     /** A private placeholder was picked on the tree. */
     PICKED_PRIVATE,
+
+    /** FT-115: a family was tapped while picking a person (only the other parent can be chosen by family). */
+    PICKED_NOT_A_PERSON,
+
+    /** FT-115: a family tapped for the other parent doesn't include the parent already chosen. */
+    PICKED_WRONG_FAMILY,
 }
 
 /** One opening of the editor. [id] identifies it, so a late answer for another draft is dropped. */
@@ -175,6 +183,8 @@ data class RelationshipDraft(
     val sent: SentSave? = null,
     /** The server asked to confirm a third biological parent for the save in [sent]. */
     val serverWarnsBiologicalParents: Boolean = false,
+    /** FT-115: opened as *Add a child to this family* ([EditorStart.AddChildTo]); names the title. */
+    val startFamily: String? = null,
 )
 
 data class SentSave(val plan: SavePlan, val requestId: String)
@@ -300,6 +310,18 @@ sealed interface EditorStart {
 
     /** FT-120: change how a child belongs to a family. */
     data class EditChildLink(val unionId: String, val childId: String) : EditorStart
+
+    /**
+     * FT-115: *Add a child to Ana and Luis's family*, the family preselected: a drop on a
+     * couple's dot ([child]: the person dropped) or, with FT-120, the family's details.
+     */
+    data class AddChildTo(val unionId: String, val child: String? = null) : EditorStart
+
+    /**
+     * FT-115: a drop on empty canvas, *New person as [first]'s partner / child / parent*:
+     * the editor opens at its short person form; once that person is saved, both are filled.
+     */
+    data class NewPersonAs(val first: String, val kind: RelationshipKind) : EditorStart
 }
 
 /** The user's changes to a draft. Navigation (Back, Cancel) is handled by the controller. */
@@ -365,6 +387,26 @@ object RelationshipEditor {
             is EditorStart.Shortcut -> {
                 if (start.first !in people) return null
                 RelationshipDraft(id, treeId, start.first, kind = start.kind)
+            }
+            is EditorStart.NewPersonAs -> {
+                if (start.first !in people || start.kind == RelationshipKind.SIBLING) return null
+                RelationshipDraft(id, treeId, start.first, kind = start.kind, view = EditorView.NewPerson(PersonSlot.SECOND))
+            }
+            is EditorStart.AddChildTo -> {
+                val union = graph.unions.firstOrNull { it.id == start.unionId } ?: return null
+                val partners = union.partners()
+                // A partner of the family can't be its child: the child is then still to choose.
+                val child = start.child?.takeIf { it in people && it !in partners }
+                RelationshipDraft(
+                    id = id,
+                    treeId = treeId,
+                    first = union.partner1Id,
+                    second = child,
+                    kind = RelationshipKind.CHILD,
+                    otherParent = union.partner2Id?.let { OtherParent.Person(it) } ?: OtherParent.Unspecified,
+                    familyId = union.id,
+                    startFamily = union.id,
+                )
             }
             is EditorStart.EditPartnership -> {
                 val union = graph.unions.firstOrNull { it.id == start.unionId } ?: return null
@@ -525,6 +567,30 @@ object RelationshipEditor {
                 RelationshipKind.PARTNERS -> checkNewPartnership(draft, graph)
                 RelationshipKind.PARENT, RelationshipKind.CHILD -> checkParenthood(draft, graph, rg)
                 RelationshipKind.SIBLING -> checkSibling(draft, graph, rg)
+            }
+        }
+    }
+
+    /**
+     * FT-115: what the draft would add, for the dashed preview on the tree (§3.6), once both
+     * people are known and nothing blocks it. Edits of existing records draw nothing (the
+     * record is already on the tree); neither does a draft that is refused.
+     */
+    fun draftShape(draft: RelationshipDraft, check: RelationshipCheck): DraftShape? {
+        if (draft.editing != null || check.problem != null) return null
+        val second = draft.second ?: return null
+        return when (draft.kind) {
+            null, RelationshipKind.PARTNERS -> DraftShape.Between(draft.first, second)
+            RelationshipKind.PARENT, RelationshipKind.CHILD, RelationshipKind.SIBLING -> {
+                val child = check.child ?: return null
+                val parent = check.parent ?: return DraftShape.Between(draft.first, second)
+                val chosen = when (val plan = check.plan) {
+                    is SavePlan.LinkChild -> plan.unionId
+                    else -> check.familyOptions.singleOrNull()?.id ?: draft.familyId?.takeIf { id -> check.familyOptions.any { it.id == id } }
+                }
+                val family = chosen?.let { id -> check.familyOptions.firstOrNull { it.id == id } }
+                val parents = family?.partners() ?: listOfNotNull(parent, (draft.otherParent as? OtherParent.Person)?.id)
+                DraftShape.ChildOf(child, parents, family?.id)
             }
         }
     }

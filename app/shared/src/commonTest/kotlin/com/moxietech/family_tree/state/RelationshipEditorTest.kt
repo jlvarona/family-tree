@@ -8,6 +8,7 @@ import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.graph
 import com.moxietech.family_tree.person
+import com.moxietech.family_tree.tree.DraftShape
 import com.moxietech.family_tree.union
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -296,5 +297,69 @@ class RelationshipEditorTest {
         val back = typed.copy(view = EditorView.Form).with(EditorAction.OpenNewPerson(PersonSlot.SECOND), graph = withPedro)
         assertEquals("Ped", (back.view as EditorView.NewPerson).fields.givenNames)
         assertEquals(RelationshipKind.PARTNERS, back.kind)
+    }
+
+    // --- FT-115: starting from a family or an empty spot, and the draft's preview ----------------
+
+    @Test
+    fun aDropOnACouplesDotPreselectsTheirFamilyWithTheDroppedPersonAsChild() {
+        val draft = open(EditorStart.AddChildTo("AL", child = "mateo"))
+        assertEquals("AL", draft.startFamily)
+        assertEquals(RelationshipKind.CHILD, draft.kind)
+        assertEquals("mateo", draft.second)
+        assertEquals(OtherParent.Person("luis"), draft.otherParent)
+        assertEquals(setOf(Missing.RELATION), draft.check().missing, "only the relationship to the family is asked")
+        assertFalse(draft.changed)
+
+        val ready = draft.with(EditorAction.SetRelation(ChildRelation.ADOPTED))
+        assertEquals(SavePlan.LinkChild("AL", "mateo", ChildRelation.ADOPTED, false), ready.check().plan)
+        assertEquals(EditorSummary.Child("mateo", ChildRelation.ADOPTED, listOf("ana", "luis"), newFamily = false), ready.check().summary)
+    }
+
+    @Test
+    fun aDropOfAPartnerOnTheirOwnFamilyLeavesTheChildToChoose() {
+        val draft = open(EditorStart.AddChildTo("AL", child = "luis"))
+        assertNull(draft.second)
+        assertTrue(Missing.SECOND in draft.check().missing)
+        // A one-parent family: the other parent is Unspecified, never invented.
+        val single = open(EditorStart.AddChildTo("G"))
+        assertEquals(OtherParent.Unspecified, single.otherParent)
+        assertEquals("G", single.familyId)
+        // A family that isn't in the tree any more opens nothing.
+        assertNull(RelationshipEditor.open(1, "t", EditorStart.AddChildTo("gone"), base))
+    }
+
+    @Test
+    fun aDropOnEmptyCanvasOpensTheShortPersonFormForTheChosenRelationship() {
+        val draft = open(EditorStart.NewPersonAs("ana", RelationshipKind.PARENT))
+        assertEquals(EditorView.NewPerson(PersonSlot.SECOND), draft.view)
+        assertEquals(RelationshipKind.PARENT, draft.kind)
+        assertNull(draft.second)
+        assertNull(RelationshipEditor.open(1, "t", EditorStart.NewPersonAs("ana", RelationshipKind.SIBLING), base))
+    }
+
+    @Test
+    fun theDraftShapeFollowsWhatSaveWouldRecord() {
+        fun shape(draft: RelationshipDraft) = RelationshipEditor.draftShape(draft, draft.check())
+
+        // Nothing until both people are known; then a line between them, before the direction is chosen.
+        val connect = open(EditorStart.Connect("carlos"))
+        assertNull(shape(connect))
+        assertEquals(DraftShape.Between("carlos", "elena"), shape(connect.with(choose(PersonSlot.SECOND, "elena"))))
+
+        // A child of Ana and Luis's existing family hangs from that family.
+        val child = open(EditorStart.AddChildTo("AL", child = "mateo"))
+        assertEquals(DraftShape.ChildOf("mateo", listOf("ana", "luis"), "AL"), shape(child))
+
+        // A new family of Ana and Pedro for Diego: no family yet.
+        val half = open(EditorStart.Shortcut("ana", RelationshipKind.CHILD))
+            .with(choose(PersonSlot.SECOND, "diego"), EditorAction.SetOtherParent(OtherParent.Person("pedro")))
+        assertEquals(DraftShape.ChildOf("diego", listOf("ana", "pedro"), null), shape(half))
+
+        // Refused drafts and edits of saved records draw nothing.
+        val cycle = open(EditorStart.Shortcut("sofia", RelationshipKind.CHILD))
+            .with(choose(PersonSlot.SECOND, "ana"), EditorAction.SetOtherParent(OtherParent.Unspecified))
+        assertNull(shape(cycle))
+        assertNull(shape(open(EditorStart.EditPartnership("AL"))))
     }
 }

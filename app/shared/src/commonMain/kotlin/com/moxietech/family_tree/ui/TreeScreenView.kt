@@ -93,6 +93,15 @@ import family_tree.app.shared.generated.resources.view_side
 import com.moxietech.family_tree.state.EditorStart
 import com.moxietech.family_tree.state.EditorView
 import com.moxietech.family_tree.state.RelationshipKind
+import com.moxietech.family_tree.state.RelationshipEditor
+import com.moxietech.family_tree.tree.DraftDrawing
+import com.moxietech.family_tree.tree.DraftShapes
+import com.moxietech.family_tree.tree.TreeLayout
+import family_tree.app.shared.generated.resources.cancel
+import family_tree.app.shared.generated.resources.drop_menu_title
+import family_tree.app.shared.generated.resources.drop_new_child
+import family_tree.app.shared.generated.resources.drop_new_parent
+import family_tree.app.shared.generated.resources.drop_new_partner
 import family_tree.app.shared.generated.resources.add_child
 import family_tree.app.shared.generated.resources.add_parent
 import family_tree.app.shared.generated.resources.add_partner
@@ -113,12 +122,15 @@ private enum class TreeDialog { ADD_PERSON }
 internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppState, controller: FamilyTreeController) {
     val tree = screen.tree
     val graphState = screen.graph
+    // FT-115: zoom and scroll belong to this tree screen, so they outlast the canvas leaving the
+    // screen (the editor pane on a phone) and the reload after a save.
+    val viewport = remember(screen.instance) { TreeViewport() }
     when {
         tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry)
         graphState is Loadable.Failed -> FailurePane(graphState.failure, onRetry = controller::retry)
         tree is Loadable.Ready && graphState is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }
-            TreeContent(screen, graphState.value, viewer, state, controller)
+            TreeContent(screen, graphState.value, viewer, state, controller, viewport)
         }
         else -> LoadingPane()
     }
@@ -132,6 +144,7 @@ private fun TreeContent(
     viewer: Viewer,
     state: AppState,
     controller: FamilyTreeController,
+    viewport: TreeViewport,
 ) {
     var dialog by remember(screen.instance) { mutableStateOf<TreeDialog?>(null) }
     val peopleById = remember(graph) { graph.people.associateBy { it.id } }
@@ -158,11 +171,21 @@ private fun TreeContent(
         return
     }
     val canEdit = FamilyTreeController.canEditGraph(screen, viewer)
-    // FT-114: the relationship editor replaces the canvas, except while it waits for a person
-    // picked on the tree (a banner then explains, and a tapped card fills the choice).
     val editor = state.editor?.takeIf { it.treeId == screen.treeId }
-    if (editor != null && editor.view !is EditorView.PickOnTree) {
-        RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller)
+    val content = rememberCanvasContent(screen, graph, peopleById)
+    // FT-115: the draft's dashed preview, drawn on this view's layout (§3.6); who it can't draw is named in the editor.
+    val layout = (content as? CanvasContent.Ready)?.layout
+    val shape = remember(editor, graph) { editor?.let { RelationshipEditor.draftShape(it, RelationshipEditor.check(it, graph)) } }
+    val drawing = remember(layout, shape) { if (layout != null && shape != null) DraftShapes.draw(layout, shape) else null }
+    val notInView = drawing?.notInView.orEmpty()
+    val compact = LocalCompact.current
+    // FT-114: on a phone the relationship editor replaces the canvas, except while it waits for
+    // a person picked on the tree (a banner then explains, and a tapped card fills the choice).
+    // FT-115: on wider screens it takes the side panel's place, so the tree and the draft's
+    // preview stay in sight.
+    val editing = editor != null && editor.view !is EditorView.PickOnTree
+    if (editing && compact) {
+        RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView)
         return
     }
     val openEditor: (EditorStart) -> Unit = controller::openRelationshipEditor
@@ -181,8 +204,9 @@ private fun TreeContent(
             // FT-114 (PR #41 review): while picking on the tree only the views and the banner
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
             Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null)
-            if (editor != null) PickOnTreeBanner(editor, controller)
+            if (editor != null && !editing) PickOnTreeBanner(editor, controller)
             if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
+            if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 SelectedPersonPanel(
@@ -202,12 +226,24 @@ private fun TreeContent(
                 )
             }
             val margin = screenPadding()
-            if (LocalCompact.current) {
+            val canvas: @Composable () -> Unit = {
+                CanvasArea(
+                    content = content,
+                    screen = screen,
+                    graph = graph,
+                    peopleById = peopleById,
+                    viewer = viewer,
+                    canEdit = canEdit,
+                    controller = controller,
+                    viewport = viewport,
+                    draft = drawing,
+                    onAddPerson = { dialog = TreeDialog.ADD_PERSON },
+                )
+            }
+            if (compact) {
                 // FT-020: on a phone the canvas takes the whole width and the selected person
                 // opens in a bottom sheet; dismissing it (or Back) deselects them.
-                Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) {
-                    CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
-                }
+                Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) { canvas() }
                 if (selected != null && editor == null) {
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, containerColor = Palette.surface) {
                         panel(Modifier.fillMaxWidth())
@@ -215,11 +251,21 @@ private fun TreeContent(
                 }
             } else {
                 Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(start = margin, end = margin, bottom = margin)) {
-                        CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
-                    }
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(start = margin, end = margin, bottom = margin)) { canvas() }
                     VerticalDivider(color = Palette.border)
-                    panel(Modifier.width(340.dp).fillMaxHeight())
+                    if (editing) {
+                        RelationshipEditorPane(
+                            editor,
+                            graph,
+                            label,
+                            canPickOnTree = true,
+                            controller = controller,
+                            notInView = notInView,
+                            modifier = Modifier.width(440.dp).fillMaxHeight(),
+                        )
+                    } else {
+                        panel(Modifier.width(340.dp).fillMaxHeight())
+                    }
                 }
             }
         }
@@ -337,41 +383,30 @@ private fun ToolbarActions(
     }
 }
 
+/** FT-115: what the canvas shows for the current view, computed once for the canvas and the draft preview. */
+private sealed interface CanvasContent {
+    data object Empty : CanvasContent
+
+    data object ChooseRoot : CanvasContent
+
+    data object Loading : CanvasContent
+
+    data class Failed(val failure: com.moxietech.family_tree.client.ApiFailure) : CanvasContent
+
+    data class Ready(val slice: GraphSlice, val layout: TreeLayout) : CanvasContent
+}
+
 @Composable
-private fun CanvasArea(
-    screen: TreeScreen,
-    graph: TreeGraphDto,
-    peopleById: Map<String, PersonDto>,
-    viewer: Viewer,
-    canEdit: Boolean,
-    controller: FamilyTreeController,
-    onAddPerson: () -> Unit,
-) {
-    if (graph.people.isEmpty()) {
-        MessagePane(
-            message = if (canEdit) Res.string.tree_empty_owner else Res.string.tree_empty,
-            actionLabel = if (canEdit) Res.string.add_person else null,
-            onAction = if (canEdit) onAddPerson else null,
-        )
-        return
-    }
+private fun rememberCanvasContent(screen: TreeScreen, graph: TreeGraphDto, peopleById: Map<String, PersonDto>): CanvasContent {
+    if (graph.people.isEmpty()) return CanvasContent.Empty
     val root = screen.rootPersonId
     val slice: GraphSlice = when (screen.view) {
         TreeViewKind.FULL -> remember(graph) { TreeSlicer.full(graph) }
         else -> {
-            if (root == null || root !in peopleById) {
-                MessagePane(Res.string.choose_root_prompt)
-                return
-            }
+            if (root == null || root !in peopleById) return CanvasContent.ChooseRoot
             when (val branch = screen.branch) {
-                null, Loadable.Loading -> {
-                    LoadingPane()
-                    return
-                }
-                is Loadable.Failed -> {
-                    FailurePane(branch.failure, onRetry = controller::retry)
-                    return
-                }
+                null, Loadable.Loading -> return CanvasContent.Loading
+                is Loadable.Failed -> return CanvasContent.Failed(branch.failure)
                 is Loadable.Ready -> remember(graph, screen.view, root, branch.value) {
                     when (screen.view) {
                         TreeViewKind.ANCESTORS -> TreeSlicer.ancestors(graph, root, branch.value)
@@ -383,6 +418,46 @@ private fun CanvasArea(
         }
     }
     val layout = remember(slice) { TreeLayoutEngine.layout(slice) }
+    return remember(slice, layout) { CanvasContent.Ready(slice, layout) }
+}
+
+@Composable
+private fun CanvasArea(
+    content: CanvasContent,
+    screen: TreeScreen,
+    graph: TreeGraphDto,
+    peopleById: Map<String, PersonDto>,
+    viewer: Viewer,
+    canEdit: Boolean,
+    controller: FamilyTreeController,
+    viewport: TreeViewport,
+    draft: DraftDrawing?,
+    onAddPerson: () -> Unit,
+) {
+    val (slice, layout) = when (content) {
+        CanvasContent.Empty -> {
+            MessagePane(
+                message = if (canEdit) Res.string.tree_empty_owner else Res.string.tree_empty,
+                actionLabel = if (canEdit) Res.string.add_person else null,
+                onAction = if (canEdit) onAddPerson else null,
+            )
+            return
+        }
+        CanvasContent.ChooseRoot -> {
+            MessagePane(Res.string.choose_root_prompt)
+            return
+        }
+        CanvasContent.Loading -> {
+            LoadingPane()
+            return
+        }
+        is CanvasContent.Failed -> {
+            FailurePane(content.failure, onRetry = controller::retry)
+            return
+        }
+        is CanvasContent.Ready -> content.slice to content.layout
+    }
+    val labels = remember(graph) { FamilyLabels(graph.unions.associateBy { it.id }) }
     Column {
         if (layout.skippedLinks > 0) {
             Text(
@@ -419,10 +494,37 @@ private fun CanvasArea(
             people = peopleById,
             viewer = viewer,
             selectedId = screen.selectedPersonId,
-            rootId = root,
+            rootId = screen.rootPersonId,
             onSelect = controller::selectPerson,
             modifier = Modifier.fillMaxSize(),
+            viewport = viewport,
+            labels = labels,
+            selectedFamily = screen.selectedFamily,
+            onTarget = controller::selectFamily,
+            draft = draft,
         )
+    }
+}
+
+/**
+ * FT-115: after a drop on empty canvas, *New person as [name]'s partner / child / parent*
+ * (§2). Choosing one opens the editor at its short person form; Cancel or Back closes it.
+ */
+@Composable
+private fun DropMenuBanner(source: String, controller: FamilyTreeController) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = screenPadding()).padding(bottom = 12.dp)
+            .background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(Res.string.drop_menu_title, source), color = Palette.accent, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            OutlinedButton(onClick = { controller.chooseNewPersonAs(RelationshipKind.PARTNERS) }) { Text(stringResource(Res.string.drop_new_partner, source)) }
+            OutlinedButton(onClick = { controller.chooseNewPersonAs(RelationshipKind.CHILD) }) { Text(stringResource(Res.string.drop_new_child, source)) }
+            OutlinedButton(onClick = { controller.chooseNewPersonAs(RelationshipKind.PARENT) }) { Text(stringResource(Res.string.drop_new_parent, source)) }
+            TextButton(onClick = controller::cancelDropMenu) { Text(stringResource(Res.string.cancel)) }
+        }
     }
 }
 

@@ -18,7 +18,6 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
@@ -44,7 +43,30 @@ import androidx.compose.ui.unit.sp
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.tree.LayoutConfig
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import com.moxietech.family_tree.api.UnionDto
+import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.tree.CanvasHit
+import com.moxietech.family_tree.tree.CanvasTarget
+import com.moxietech.family_tree.tree.DraftDrawing
+import com.moxietech.family_tree.tree.PlacedChildLink
+import com.moxietech.family_tree.tree.PlacedFamily
+import com.moxietech.family_tree.tree.Segment
+import com.moxietech.family_tree.tree.TreeHitIndex
 import com.moxietech.family_tree.tree.TreeLayout
+import family_tree.app.shared.generated.resources.child_link_label
+import family_tree.app.shared.generated.resources.draft_tag
+import family_tree.app.shared.generated.resources.family_target_label
+import family_tree.app.shared.generated.resources.which_family
 import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.deceased
 import family_tree.app.shared.generated.resources.living
@@ -59,8 +81,28 @@ import kotlin.math.roundToInt
 private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
 
 /**
+ * FT-115: the tree's zoom and scroll position, kept by the screen rather than the canvas, so
+ * they survive the canvas leaving the screen (an editor pane over it) and a reload after a save.
+ */
+@Stable
+internal class TreeViewport {
+    var zoom by mutableStateOf(1f)
+    val horizontal = ScrollState(0)
+    val vertical = ScrollState(0)
+}
+
+/** What the canvas needs to name families and child lines for screen readers. */
+internal class FamilyLabels(val unions: Map<String, UnionDto>)
+
+/**
  * Draws a [TreeLayout]: connectors on a Canvas, people as clickable cards on
  * top, scrollable in both directions, with zoom buttons as in the mockup.
+ *
+ * FT-115: each family has a couple's dot and each child's line a target (focusable, named
+ * for screen readers); a tap elsewhere is resolved by [TreeHitIndex] with generous areas
+ * after zoom and scrolling, and overlapping targets ask "Which one?". [selectedFamily] is
+ * highlighted with a thicker line and a ring (not colour alone) and brought into view when
+ * it changes and is hidden; [draft] is drawn dashed with a "Draft" tag, never as saved.
  */
 @Composable
 internal fun TreeCanvas(
@@ -72,26 +114,55 @@ internal fun TreeCanvas(
     onSelect: (String) -> Unit,
     modifier: Modifier = Modifier,
     config: LayoutConfig = LayoutConfig(),
+    viewport: TreeViewport = remember { TreeViewport() },
+    labels: FamilyLabels = FamilyLabels(emptyMap()),
+    selectedFamily: CanvasTarget? = null,
+    onTarget: (CanvasTarget?) -> Unit = {},
+    draft: DraftDrawing? = null,
 ) {
-    var zoom by remember { mutableStateOf(1f) }
+    val zoom = viewport.zoom
+    val index = remember(layout, config) { TreeHitIndex(layout, config) }
+    var choices by remember(layout) { mutableStateOf<Choices?>(null) }
+    val privateLabel = stringResource(Res.string.private_person)
+    val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
+    val density = LocalDensity.current
+    BringIntoView(layout, selectedFamily, viewport, config)
     Box(
         modifier
             .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
-            .pinchToZoom(current = { zoom }, onZoom = { zoom = it }),
+            .pinchToZoom(current = { viewport.zoom }, onZoom = { viewport.zoom = it }),
     ) {
-        Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
-            Box(Modifier.scaled(layout.width, layout.height, zoom)) {
+        Box(Modifier.fillMaxSize().verticalScroll(viewport.vertical).horizontalScroll(viewport.horizontal)) {
+            Box(
+                Modifier.scaled(layout.width, layout.height, zoom)
+                    .pointerInput(index) {
+                        // Taps that no card or target took: inside the scaled content, so already in layout units (dp).
+                        detectTapGestures { offset ->
+                            val x = with(density) { offset.x.toDp().value }
+                            val y = with(density) { offset.y.toDp().value }
+                            when (val hit = index.at(x, y, viewport.zoom)) {
+                                CanvasHit.None -> onTarget(null)
+                                is CanvasHit.Single -> onTarget(hit.target)
+                                is CanvasHit.Ambiguous -> choices = Choices(x, y, hit.targets)
+                            }
+                        }
+                    },
+            ) {
+                val highlighted = remember(layout, selectedFamily) { highlightedSegments(layout, selectedFamily) }
                 Canvas(Modifier.size(layout.width.dp, layout.height.dp)) {
                     val stroke = 1.5.dp.toPx()
-                    layout.segments.forEach { s ->
-                        drawLine(
-                            color = Palette.connector,
-                            start = Offset(s.x1.dp.toPx(), s.y1.dp.toPx()),
-                            end = Offset(s.x2.dp.toPx(), s.y2.dp.toPx()),
-                            strokeWidth = stroke,
-                        )
-                    }
+                    fun line(s: Segment, color: Color, width: Float, effect: PathEffect? = null) = drawLine(
+                        color = color,
+                        start = Offset(s.x1.dp.toPx(), s.y1.dp.toPx()),
+                        end = Offset(s.x2.dp.toPx(), s.y2.dp.toPx()),
+                        strokeWidth = width,
+                        pathEffect = effect,
+                    )
+                    layout.segments.forEach { line(it, Palette.connector, stroke) }
+                    highlighted.forEach { line(it, Palette.accent, 4.dp.toPx()) }
+                    val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
+                    draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
                 }
                 layout.people.forEach { placed ->
                     val person = people[placed.personId] ?: return@forEach
@@ -105,14 +176,200 @@ internal fun TreeCanvas(
                             .size(config.cardWidth.dp, config.cardHeight.dp),
                     )
                 }
+                layout.families.forEach { family ->
+                    family.children.forEach { link ->
+                        ChildLinkTarget(link, labels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
+                    }
+                    FamilyDot(family, labels, nameOf, selected = selectedFamily == CanvasTarget.Family(family.unionId), onTarget)
+                }
+                draft?.takeIf { it.segments.isNotEmpty() }?.let { DraftTag(it) }
+                choices?.let { open ->
+                    Box(Modifier.offset(open.x.dp, open.y.dp)) {
+                        DropdownMenu(expanded = true, onDismissRequest = { choices = null }) {
+                            Text(
+                                stringResource(Res.string.which_family),
+                                fontSize = 13.sp,
+                                color = Palette.muted,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                            open.targets.forEach { target ->
+                                DropdownMenuItem(
+                                    text = { Text(targetLabel(target, labels, nameOf)) },
+                                    onClick = {
+                                        choices = null
+                                        onTarget(target)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
         ZoomControls(
             zoom = zoom,
-            onZoom = { zoom = it },
+            onZoom = { viewport.zoom = it },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
         )
     }
+}
+
+/** Overlapping targets at a tap, offered by name. */
+private class Choices(val x: Float, val y: Float, val targets: List<CanvasTarget>)
+
+/** The segments of the highlighted family (all its lines and children's lines) or child's line. */
+private fun highlightedSegments(layout: TreeLayout, target: CanvasTarget?): List<Segment> = when (target) {
+    is CanvasTarget.Family -> layout.families.filter { it.unionId == target.unionId }.flatMap { f -> f.lines + f.children.map { it.line } }
+    is CanvasTarget.ChildLink -> layout.families.flatMap { it.children }
+        .filter { it.unionId == target.unionId && it.childId == target.childId }.map { it.line }
+    else -> emptyList()
+}
+
+/**
+ * FT-115: when the selected family changes (a tap, or the family a save recorded), it is
+ * scrolled into view only if it is hidden; once it is on the layout, later reloads leave
+ * the viewport alone.
+ */
+@Composable
+private fun BringIntoView(layout: TreeLayout, selected: CanvasTarget?, viewport: TreeViewport, config: LayoutConfig) {
+    var pending by remember { mutableStateOf<CanvasTarget?>(null) }
+    LaunchedEffect(selected) { pending = selected }
+    val density = LocalDensity.current
+    LaunchedEffect(pending, layout) {
+        val target = pending ?: return@LaunchedEffect
+        val point = targetPoint(layout, target, config) ?: return@LaunchedEffect
+        pending = null
+        val zoom = viewport.zoom
+        val x = with(density) { (point.first * zoom).dp.toPx() }.roundToInt()
+        val y = with(density) { (point.second * zoom).dp.toPx() }.roundToInt()
+        suspend fun reveal(scroll: ScrollState, at: Int) {
+            val size = scroll.viewportSize
+            if (size <= 0) return
+            if (at < scroll.value || at > scroll.value + size) scroll.animateScrollTo((at - size / 2).coerceIn(0, scroll.maxValue))
+        }
+        reveal(viewport.horizontal, x)
+        reveal(viewport.vertical, y)
+    }
+}
+
+/** Where a family (its dot) or a child's line (its middle) is, in layout units. */
+internal fun targetPoint(layout: TreeLayout, target: CanvasTarget, config: LayoutConfig = LayoutConfig()): Pair<Float, Float>? = when (target) {
+    is CanvasTarget.Family -> layout.families.firstOrNull { it.unionId == target.unionId }?.let { it.junctionX to it.junctionY }
+    is CanvasTarget.ChildLink -> layout.families.flatMap { it.children }
+        .firstOrNull { it.unionId == target.unionId && it.childId == target.childId }
+        ?.line?.let { (it.x1 + it.x2) / 2 to (it.y1 + it.y2) / 2 }
+    is CanvasTarget.Person -> layout.people.firstOrNull { it.personId == target.personId }
+        ?.let { it.x + config.cardWidth / 2 to it.y + config.cardHeight / 2 }
+}
+
+private val TARGET = TreeHitIndex.TARGET_DP.dp
+
+/** A couple's dot: drawn small, focusable and tappable over a finger-sized area, named for screen readers. */
+@Composable
+private fun FamilyDot(
+    family: PlacedFamily,
+    labels: FamilyLabels,
+    nameOf: (String) -> String,
+    selected: Boolean,
+    onTarget: (CanvasTarget?) -> Unit,
+) {
+    val description = familyLabel(family.unionId, family.partnerIds, labels, nameOf)
+    Box(
+        Modifier.offset((family.junctionX - TreeHitIndex.TARGET_DP / 2).dp, (family.junctionY - TreeHitIndex.TARGET_DP / 2).dp)
+            .size(TARGET)
+            .clickable(role = Role.Button) { onTarget(CanvasTarget.Family(family.unionId)) }
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.size(if (selected) 14.dp else 8.dp)) {
+            drawCircle(Palette.surface)
+            drawCircle(if (selected) Palette.accent else Palette.connector)
+            if (selected) drawCircle(Palette.surface, radius = size.minDimension / 4)
+        }
+    }
+}
+
+/** A child's line: an invisible finger-sized target at its middle, named "Sofía: Adopted, family of Ana and Luis". */
+@Composable
+private fun ChildLinkTarget(
+    link: PlacedChildLink,
+    labels: FamilyLabels,
+    nameOf: (String) -> String,
+    selected: Boolean,
+    onTarget: (CanvasTarget?) -> Unit,
+) {
+    val description = childLinkLabel(link.unionId, link.childId, link.relation, labels, nameOf)
+    val s = link.line
+    val height = minOf(TreeHitIndex.TARGET_DP, kotlin.math.abs(s.y2 - s.y1))
+    if (height <= 0f) return
+    val midY = (s.y1 + s.y2) / 2
+    Box(
+        Modifier.offset((s.x1 - TreeHitIndex.TARGET_DP / 2).dp, (midY - height / 2).dp)
+            .size(TARGET, height.dp)
+            .clickable(role = Role.Button) { onTarget(CanvasTarget.ChildLink(link.unionId, link.childId)) }
+            .semantics {
+                contentDescription = description
+                this.selected = selected
+            },
+    )
+}
+
+/** The "Draft" tag on a draft's dashed line: text, so the state doesn't rely on colour or dashes alone. */
+@Composable
+private fun DraftTag(drawing: DraftDrawing) {
+    val text = stringResource(Res.string.draft_tag)
+    Text(
+        text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = Palette.accent,
+        modifier = Modifier
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    // Centred on the line's middle.
+                    placeable.place(drawing.labelX.dp.roundToPx() - placeable.width / 2, drawing.labelY.dp.roundToPx() - placeable.height / 2)
+                }
+            }
+            .background(Palette.surface, RoundedCornerShape(6.dp))
+            .border(BorderStroke(1.dp, Palette.accent), RoundedCornerShape(6.dp))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    )
+}
+
+@Composable
+private fun familyLabel(unionId: String, partnerIds: List<String>, labels: FamilyLabels, nameOf: (String) -> String): String {
+    val names = namesOf(partnerIds) { id -> id?.let(nameOf).orEmpty() }
+    val union = labels.unions[unionId]
+    return if (union != null) stringResource(Res.string.family_target_label, names, familyDetail(union)) else names
+}
+
+/**
+ * FT-115: a child's line names its own relation to that family only, so a child with an
+ * adoptive and a birth family is never described as having one type for both parents.
+ */
+@Composable
+private fun childLinkLabel(unionId: String, childId: String, relation: String, labels: FamilyLabels, nameOf: (String) -> String): String {
+    val union = labels.unions[unionId]
+    val parents = namesOf(listOfNotNull(union?.partner1Id, union?.partner2Id)) { id -> id?.let(nameOf).orEmpty() }
+    val kind = ChildRelation.entries.firstOrNull { it.name == relation }?.let { stringResource(relationName(it)) } ?: relation
+    return stringResource(Res.string.child_link_label, nameOf(childId), kind, parents)
+}
+
+@Composable
+private fun targetLabel(target: CanvasTarget, labels: FamilyLabels, nameOf: (String) -> String): String = when (target) {
+    is CanvasTarget.Person -> nameOf(target.personId)
+    is CanvasTarget.Family -> familyLabel(target.unionId, labels.unions[target.unionId]?.let { listOfNotNull(it.partner1Id, it.partner2Id) }.orEmpty(), labels, nameOf)
+    is CanvasTarget.ChildLink -> childLinkLabel(
+        target.unionId,
+        target.childId,
+        labels.unions[target.unionId]?.children?.firstOrNull { it.childId == target.childId }?.relation.orEmpty(),
+        labels,
+        nameOf,
+    )
 }
 
 /**

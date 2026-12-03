@@ -419,4 +419,17 @@
     <string name="editor_problem_cycle_short">This child is already a parent or ancestor of one of these parents.</string>
     <string name="editor_problem_duplicate_short">This person is already a child of this family.</string>
     <string name="editor_error_changed_offline">You’re offline. Loading the latest version needs a connection; your choices are kept.</string>
+    <string name="editor_title_add_child_to">Add a child to the family of %1$s</string>
+    <string name="editor_discard_question_created">Discard this relationship? %1$s was already added to the tree and stays there; only the relationship isn’t saved.</string>
+    <string name="editor_picked_not_a_person">Tap a person’s card to choose them.</string>
+    <string name="editor_picked_wrong_family">That family doesn’t include the parent you chose. Tap one of their families, or a person.</string>
+    <string name="editor_not_in_view">Not in this view: %1$s. No line is drawn, and saving doesn’t change the view.</string>
+    <string name="draft_tag">Draft</string>
+    <string name="family_target_label">Family of %1$s: %2$s</string>
+    <string name="child_link_label">%1$s: %2$s, family of %3$s</string>
+    <string name="which_family">Which one did you mean?</string>
+    <string name="drop_menu_title">Add a new person connected to %1$s</string>
+    <string name="drop_new_partner">New person as %1$s’s partner</string>
+    <string name="drop_new_child">New person as %1$s’s child</string>
+    <string name="drop_new_parent">New person as %1$s’s parent</string>
 </resources>
