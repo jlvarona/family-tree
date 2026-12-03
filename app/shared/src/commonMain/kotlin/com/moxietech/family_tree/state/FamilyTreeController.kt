@@ -339,7 +339,8 @@ class FamilyTreeController(
     /**
      * FT-113: the link the user last confirmed and its request ID. Pressing Save again on the
      * same values reuses the ID (a retry); any change, including confirming a third biological
-     * parent, is a new confirmation with a new ID. Dropped once the link is saved or queued.
+     * parent, is a new confirmation with a new ID. Dropped once the link is saved or queued,
+     * and when the session ends or another account signs in ([resetSession]).
      */
     private var linkRequest: Pair<LinkChildInput, String>? = null
 
@@ -1525,6 +1526,9 @@ class FamilyTreeController(
         CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
 
     private fun resetSession() {
+        // FT-113 (PR #40 review): a confirmation and its request ID belong to the session
+        // that made them; a later session (or another account) confirms for itself.
+        linkRequest = null
         cancelCitationWork()
         sessionScope.cancel()
         sessionScope = newSessionScope()

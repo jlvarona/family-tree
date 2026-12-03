@@ -696,6 +696,56 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun aConfirmationIsNotCarriedIntoTheNextSession() = runTest {
+        val tooMany = ApiException(ApiFailure.CONFLICT, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
+        val controller = openTree()
+        val input = LinkChildInput("mum", null, UnionChoice.New(UnionType.UNKNOWN), "kid", ChildRelation.BIRTH)
+
+        /** Warned, confirmed, and the confirmed save's response lost: the confirmed submission. */
+        fun confirmedAndLost(): CreateUnionWithChildRequest {
+            api.withChildErrors += tooMany
+            api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+            controller.linkChild(input) {}
+            runCurrent()
+            controller.linkChild(input.copy(confirmBiologicalParents = true)) {}
+            runCurrent()
+            assertEquals(FormState(error = FormError.UNAVAILABLE), controller.state.value.form)
+            return api.withChildRequests.last()
+        }
+
+        /** The same values saved from a fresh form: asked again, with a new request. */
+        fun savedAfresh(confirmed: CreateUnionWithChildRequest) {
+            api.withChildErrors += tooMany
+            controller.linkChild(input) {}
+            runCurrent()
+            val fresh = api.withChildRequests.last()
+            assertEquals(false, fresh.confirmBiologicalParents, "this session never confirmed it")
+            assertNotEquals(confirmed.requestId, fresh.requestId)
+            assertEquals(FormState(error = FormError.TOO_MANY_BIOLOGICAL_PARENTS), controller.state.value.form)
+        }
+
+        // Signed out and back in as the same account.
+        val first = confirmedAndLost()
+        controller.signOut()
+        runCurrent()
+        signIn()
+        savedAfresh(first)
+
+        // Another account signing in on the same device.
+        val second = confirmedAndLost()
+        signIn("someone-else")
+        savedAfresh(second)
+
+        // Within one session a plain Save still retries the confirmed submission.
+        val third = confirmedAndLost()
+        controller.linkChild(input) {}
+        runCurrent()
+        val retry = api.withChildRequests.last()
+        assertEquals(true, retry.confirmBiologicalParents)
+        assertEquals(third.requestId, retry.requestId)
+    }
+
+    @Test
     fun serverRelationshipCodesBecomeTheirFormErrors() {
         fun error(code: String?, failure: ApiFailure = ApiFailure.INVALID) = FamilyTreeController.formErrorFor(ApiException(failure, code))
         assertEquals(FormError.RELATIONSHIP_CYCLE, error(ApiErrorCodes.RELATIONSHIP_CYCLE))

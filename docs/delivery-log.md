@@ -67,7 +67,8 @@ Status: **Done** (story complete; awaiting the user's review) on
   - Each confirmation has a request ID, reused when the same values are saved again.
     A plain Save of values already confirmed with **This is correct** resends that
     confirmed submission with its ID (review fix), so a retry after a lost response
-    never saves twice.
+    never saves twice. The remembered submission is dropped when the session ends or another account
+    signs in (second review), so a confirmation never carries into a later session.
   - `ApiException.code` drives the new form errors and the **This is correct** button.
   - A new union defaults to Unknown.
   - Labels read Marriage, Partnership, Unknown and "Ended: divorce" (person page,
@@ -94,7 +95,8 @@ Status: **Done** (story complete; awaiting the user's review) on
   - `UnionEndReasonMigrationTest`.
   - `:core` `RelationshipRulesTest`.
   - Controller tests: the one-step save, request ID reuse, the needs-approval and
-    confirmation flows, a plain Save after a lost confirmed save, and error codes.
+    confirmation flows, a plain Save after a lost confirmed save (and not across a
+    sign-out or an account change), and error codes.
   - An API client test.
   - Updated tests: `DIVORCED` inputs now assert `MARRIED` + `DIVORCE`; the cyclic-data
     grant test writes its cycle through the repository.
@@ -105,6 +107,8 @@ Status: **Done** (story complete; awaiting the user's review) on
   - After the review fixes: `./gradlew :server:test :core:jvmTest :app:shared:jvmTest
     :app:shared:testAndroidHostTest :app:shared:wasmJsTest` passed: 278 server tests
     (1 skipped), core 120, shared JVM 266, Android host 264, and the Wasm tests.
+  - After the second review: `./gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
+    :app:shared:wasmJsTest` passed: shared JVM 267, Android host 265 (no server changes).
   - Not run: the iOS build (no Mac) or a manual check in the running apps.
 - **Next:** FT-114, the shared relationship editor and person chooser.
 
