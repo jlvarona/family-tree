@@ -11,16 +11,73 @@
   --ft-muted: #5b635f;
   --ft-border: #d9dcd7;
   --ft-subtle: #eceeea;
+  /* Keycloak 26.0 toggles the dark class even for this deliberately light theme.
+     Pin the inherited status/neutral tokens as well as our own surfaces. */
+  --pf-v5-global--palette--black-50: #fafafa;
+  --pf-v5-global--palette--black-100: #fafafa;
+  --pf-v5-global--palette--black-200: #f0f0f0;
+  --pf-v5-global--palette--black-300: #d2d2d2;
+  --pf-v5-global--palette--black-400: #b8bbbe;
+  --pf-v5-global--palette--black-500: #8a8d90;
+  --pf-v5-global--palette--black-600: #6a6e73;
+  --pf-v5-global--palette--black-700: #4f5255;
+  --pf-v5-global--palette--black-800: #3c3f42;
+  --pf-v5-global--palette--black-900: #151515;
+  --pf-v5-global--danger-color--100: #c9190b;
+  --pf-v5-global--danger-color--200: #c9190b;
+  --pf-v5-global--success-color--100: #1e4f18;
+  --pf-v5-global--success-color--200: #1e4f18;
+  --pf-v5-global--warning-color--100: #f0ab00;
+  --pf-v5-global--warning-color--200: #795600;
+  --pf-v5-global--info-color--100: #2b9af3;
+  --pf-v5-global--info-color--200: #002952;
+  --pf-v5-global--active-color--100: var(--ft-accent);
+  --pf-v5-global--disabled-color--100: var(--ft-muted);
+  --pf-v5-global--disabled-color--200: var(--ft-border);
+  --pf-v5-global--disabled-color--300: var(--ft-subtle);
   --pf-v5-global--primary-color--100: var(--ft-accent);
   --pf-v5-global--primary-color--200: var(--ft-accent-hover);
+  --pf-v5-global--primary-color--300: var(--ft-accent);
+  --pf-v5-global--primary-color--400: #fff;
   --pf-v5-global--link--Color: var(--ft-accent);
   --pf-v5-global--link--Color--hover: var(--ft-accent-hover);
+  --pf-v5-global--link--Color--visited: var(--ft-accent);
   --pf-v5-global--Color--100: var(--ft-text);
   --pf-v5-global--Color--200: var(--ft-muted);
   --pf-v5-global--BackgroundColor--100: var(--ft-surface);
   --pf-v5-global--BackgroundColor--200: var(--ft-background);
+  --pf-v5-global--BackgroundColor--150: var(--ft-background);
+  --pf-v5-global--BackgroundColor--300: var(--ft-surface);
+  --pf-v5-global--BackgroundColor--400: var(--ft-subtle);
+  --pf-v5-global--BackgroundColor--light-100: var(--ft-surface);
+  --pf-v5-global--BackgroundColor--light-200: var(--ft-background);
+  --pf-v5-global--BackgroundColor--light-300: var(--ft-subtle);
+  --pf-v5-global--BorderColor--100: var(--ft-border);
+  --pf-v5-global--BorderColor--200: var(--ft-muted);
+  --pf-v5-global--BorderColor--300: var(--ft-subtle);
+  --pf-v5-global--BorderColor--400: var(--ft-muted);
+  --pf-v5-global--BorderColor--dark-100: var(--ft-border);
+  --pf-v5-global--BorderColor--light-100: var(--ft-border);
+  --pf-v5-global--Color--dark-100: var(--ft-text);
+  --pf-v5-global--Color--dark-200: var(--ft-muted);
+  --pf-v5-global--Color--light-100: #fff;
+  --pf-v5-global--Color--light-200: var(--ft-background);
+  --pf-v5-global--icon--Color--light: var(--ft-muted);
+  --pf-v5-global--icon--Color--dark: var(--ft-text);
   --pf-v5-global--FontFamily--text: system-ui, -apple-system, "Segoe UI", sans-serif;
   --pf-v5-global--FontFamily--heading: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.pf-v5-c-alert {
+  /* PatternFly's dark component rules otherwise choose pale status-title colors. */
+  --pf-v5-c-alert--m-danger__title--Color: var(--pf-v5-global--danger-color--200);
+  --pf-v5-c-alert--m-warning__title--Color: var(--pf-v5-global--warning-color--200);
+  --pf-v5-c-alert--m-success__title--Color: var(--pf-v5-global--success-color--200);
+  --pf-v5-c-alert--m-info__title--Color: var(--pf-v5-global--info-color--200);
+}
+
+.pf-v5-c-input-group > * + * {
+  border-inline-start: 1px solid var(--ft-border);
 }
 
 html.login-pf,
@@ -42,6 +99,8 @@ html.login-pf body,
 
 .pf-v5-c-login__container {
   grid-template-columns: minmax(0, 29rem);
+  grid-template-areas: "header" "main";
+  padding: 0; /* PatternFly adds desktop side padding for its two-column layout. */
   gap: 24px;
   width: 100%;
   max-width: 29rem;
@@ -177,6 +236,11 @@ html.login-pf body,
 
 .pf-v5-c-button.pf-m-primary:hover {
   background: var(--ft-accent-hover);
+}
+
+.pf-v5-c-button.pf-m-primary:disabled {
+  color: var(--ft-muted);
+  background: var(--ft-subtle);
 }
 
 .pf-v5-c-button.pf-m-secondary {

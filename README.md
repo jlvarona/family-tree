@@ -166,6 +166,11 @@ development only, add `--spi-theme-static-max-age=-1 --spi-theme-cache-themes=fa
 --spi-theme-cache-templates=false` to `start-dev` and reload the page after edits;
 keep production caching enabled. See [Keycloak's theme guide](https://www.keycloak.org/ui-customization/themes).
 
+The theme deliberately stays light even when the OS prefers dark. Its status colors,
+alert text/backgrounds, borders, focus and disabled states are pinned as well; setting
+CSS `color-scheme` alone does not stop Keycloak 26.0's inherited dark-mode script.
+The templates and authentication scripts remain inherited.
+
 Scope, platform behavior and acceptance evidence are recorded in
 [FT-123](docs/delivery-log.md#ft-123--brand-the-hosted-keycloak-sign-in-pages).
 Existing-realm deployment is tracked separately in
@@ -841,6 +846,31 @@ authorization code + PKCE, and sends the tokens to the API: the access token get
 ./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true
 ```
 
+For rendered theme checks, first install Chromium, then enable the browser test
+(use `gradlew.bat` on Windows):
+
+```bash
+./gradlew :server:installKeycloakTestBrowser
+./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true -PkeycloakBrowserIt=true
+```
+
+On a Linux CI runner, add `-PplaywrightWithDeps=true` to the install task to install
+Chromium's OS dependencies. Browser installation is explicit; ordinary server tests
+do not install or launch a browser. Playwright's version is in the Gradle catalog.
+To check the other supported Keycloak version, append
+`"-PkeycloakImage=quay.io/keycloak/keycloak:26.7.1"` to the test command (default: `26.0`;
+the quotes also keep PowerShell from splitting the image name).
+
+The browser matrix covers English/Spanish, 360/1280 px widths and light/dark system
+preferences. It submits invalid credentials to the inherited form, measures error
+text contrast (at least 4.5:1), checks password visibility, focus, overflow, hover and
+disabled states, and probes the loaded PatternFly danger/warning/success/info alert
+styles. Alert probes are styling fixtures, not tests of enabled recovery/MFA flows.
+The same computed component colors must be used in both color preferences.
+Screenshots of the real invalid-password pages are saved under
+`server/build/reports/keycloak-theme/<version>/`; computed contrast measurements
+are recorded in the JUnit test output. No credentials or tokens are captured.
+
 **Gradle fails with `PKIX path building failed` or can't resolve plugins?** HTTPS
 scanning in some antivirus products (AVG, Avast and others) re-signs TLS traffic with
 a root certificate that Windows trusts but Java doesn't. Tell Java to use the Windows
@@ -881,9 +911,14 @@ bash ./gradlew --no-daemon --stacktrace :core:jvmTest :server:test
 
 The workflow's token is read-only (`contents: read`), checkout doesn't keep
 credentials, and the actions are GitHub's own (`actions/checkout`,
-`actions/setup-java`) pinned to full commit SHAs. The live Keycloak test stays opt-in
-and is skipped in CI. Every database is a disposable PostgreSQL 16 container and every
+`actions/setup-java`) pinned to full commit SHAs. Every database is a disposable PostgreSQL 16 container and every
 token is signed by a key generated for that test run.
+
+The separate **Keycloak theme tests** matrix runs the live sign-in and Chromium
+checks on Keycloak `26.0` and `26.7.1` when theme, realm, authentication-test, build or
+workflow files change. It also runs on manual workflow dispatch. It uses disposable
+containers and the repository's seeded test realm; no deployed Keycloak is touched.
+Other pull requests retain the usual core/server checks without installing Chromium.
 
 The [main ruleset](https://github.com/jlvarona/family-tree/rules/27332094) requires
 **`Core and server tests`** from GitHub Actions before merging.

@@ -1,6 +1,11 @@
 package com.moxietech.family_tree.server.config
 
 import com.auth0.jwt.JWT
+import com.microsoft.playwright.Browser
+import com.microsoft.playwright.BrowserType
+import com.microsoft.playwright.Locator
+import com.microsoft.playwright.Playwright
+import com.microsoft.playwright.options.ColorScheme
 import com.moxietech.family_tree.module
 import com.zaxxer.hikari.HikariDataSource
 import io.ktor.client.request.bearerAuth
@@ -29,6 +34,7 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 import java.time.Duration
 import java.util.Base64
+import kotlin.math.pow
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -45,6 +51,9 @@ import kotlin.test.assertTrue
  * - the ID token from the same sign-in gets `401`;
  * - an access token for the same user from `admin-cli`, which has no audience
  *   mapper, gets `401`.
+ *
+ * FT-123 adds an opt-in rendered-theme matrix (`-PkeycloakBrowserIt=true`, after
+ * `:server:installKeycloakTestBrowser`). `-PkeycloakImage` selects another test image.
  */
 class KeycloakBrowserTokenTest {
 
@@ -56,7 +65,9 @@ class KeycloakBrowserTokenTest {
         private const val PASSWORD = "devpassword" // the seeded local dev user from realm-export.json
 
         /** Self-typed so Kotlin can infer Testcontainers' recursive generic. */
-        private class KeycloakContainer : GenericContainer<KeycloakContainer>("quay.io/keycloak/keycloak:26.0")
+        private class KeycloakContainer : GenericContainer<KeycloakContainer>(
+            System.getProperty("family_tree.keycloakImage", "quay.io/keycloak/keycloak:26.0"),
+        )
 
         private var keycloak: KeycloakContainer? = null
         private var postgres: PostgreSQLContainer<*>? = null
@@ -112,6 +123,122 @@ class KeycloakBrowserTokenTest {
     private val http: HttpClient = HttpClient.newBuilder()
         .followRedirects(HttpClient.Redirect.NEVER)
         .build()
+
+    /** FT-123: real CSS/media-query regression; HTTP-only tests cannot detect these failures. */
+    @Test
+    fun `the rendered theme stays readable under light and dark system preferences`() {
+        assumeTrue("Install Chromium and run with -PkeycloakIt=true -PkeycloakBrowserIt=true",
+            System.getProperty("family_tree.keycloakBrowserIt") == "true")
+        // Browser installation is explicit, so ordinary server tests never download browsers.
+        Playwright.create(Playwright.CreateOptions().setEnv(mapOf("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" to "1"))).use { playwright ->
+            playwright.chromium().launch(BrowserType.LaunchOptions().setHeadless(true)).use { browser ->
+                for (width in listOf(360, 1280)) {
+                    for (locale in listOf("en", "es")) {
+                        var darkAppearance: List<Any?>? = null
+                        for (scheme in listOf(ColorScheme.DARK, ColorScheme.LIGHT)) {
+                            browser.newContext(Browser.NewContextOptions().setViewportSize(width, 900).setColorScheme(scheme)).use { context ->
+                                val page = context.newPage()
+                                val scenario = "$locale / $scheme / $width"
+                                page.navigate(authorizeUrl("a".repeat(43), "theme-browser", locale))
+                                page.waitForFunction("dark => document.documentElement.classList.contains('pf-v5-theme-dark') === dark",
+                                    scheme == ColorScheme.DARK)
+                                assertEquals(if (locale == "en") "Sign in to your family tree" else "Inicia sesión en tu árbol familiar",
+                                    page.locator("#kc-page-title").innerText().trim(), scenario)
+                                assertEquals(true, page.evaluate("() => document.documentElement.scrollWidth <= innerWidth"), scenario)
+                                val cardWidth = page.locator(".pf-v5-c-login__main").evaluate("el => el.getBoundingClientRect().width") as Number
+                                assertTrue(cardWidth.toDouble() >= minOf(width - 32, 440), "$scenario card was squeezed to $cardWidth px")
+                                val toggle = page.locator("#kc-form-login button[type=button]")
+                                toggle.click()
+                                assertEquals("text", page.locator("#password").getAttribute("type"), scenario)
+                                toggle.click()
+                                assertEquals("password", page.locator("#password").getAttribute("type"), scenario)
+                                val button = page.locator("#kc-login")
+                                button.hover()
+                                assertReadable(button, "$scenario hovered sign-in")
+                                page.locator("#username").focus()
+                                assertEquals(true, page.locator("#username").evaluate("""el => {
+                                    const style = getComputedStyle(el.closest('.pf-v5-c-form-control'));
+                                    return style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2;
+                                }"""), "$scenario focus ring")
+                                page.locator("#username").fill("theme-test-nonexistent-user")
+                                page.locator("#password").fill("incorrect-test-password")
+                                button.click()
+                                val errors = page.locator(".pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text")
+                                errors.first().waitFor()
+                                page.waitForFunction("dark => document.documentElement.classList.contains('pf-v5-theme-dark') === dark",
+                                    scheme == ColorScheme.DARK)
+                                for (error in errors.all()) if (error.isVisible) assertReadable(error, "$scenario invalid-password message")
+                                val imageVersion = System.getProperty("family_tree.keycloakImage", "26.0").substringAfterLast(':')
+                                val screenshot = File("build/reports/keycloak-theme/$imageVersion/$locale-$scheme-$width.png")
+                                screenshot.parentFile.mkdirs()
+                                page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(screenshot.toPath()).setFullPage(true))
+
+                                // Styling probes use the inherited alert classes and actual loaded CSS.
+                                // They do not claim to exercise optional recovery/MFA authentication flows.
+                                page.evaluate("""() => {
+                                    const host = document.querySelector('.pf-v5-c-login__main-body');
+                                    for (const type of ['danger', 'warning', 'success', 'info']) {
+                                        const alert = document.createElement('div');
+                                        alert.id = 'theme-alert-' + type;
+                                        alert.className = 'pf-v5-c-alert pf-m-' + type;
+                                        const title = document.createElement('h4');
+                                        title.className = 'pf-v5-c-alert__title';
+                                        title.textContent = type + ' alert';
+                                        alert.append(title);
+                                        host.append(alert);
+                                    }
+                                }""")
+                                for (type in listOf("danger", "warning", "success", "info")) {
+                                    assertReadable(page.locator("#theme-alert-$type .pf-v5-c-alert__title"), "$scenario $type alert")
+                                }
+                                val appearance = page.evaluate("""() => {
+                                    const selectors = ['.pf-v5-c-login__main', '.pf-v5-c-helper-text__item.pf-m-error .pf-v5-c-helper-text__item-text',
+                                        '#theme-alert-danger', '#theme-alert-warning', '#theme-alert-success', '#theme-alert-info',
+                                        '#kc-login', '#kc-form-login button[type=button]', '.pf-v5-c-input-group > :last-child'];
+                                    return selectors.map(selector => {
+                                        const el = document.querySelector(selector);
+                                        const style = getComputedStyle(el);
+                                        return [style.color, style.backgroundColor, style.borderLeftColor,
+                                            getComputedStyle(el, '::after').borderBottomColor];
+                                    });
+                                }""") as List<*>
+                                if (scheme == ColorScheme.DARK) darkAppearance = appearance else {
+                                    assertEquals(darkAppearance, appearance, "$scenario light/dark component appearance")
+                                }
+                                // Check the real button's disabled appearance without sending another request.
+                                page.locator("#kc-login").evaluate("el => el.disabled = true")
+                                val disabled = page.locator("#kc-login").evaluate("el => [getComputedStyle(el).color, getComputedStyle(el).backgroundColor]") as List<*>
+                                assertEquals(listOf("rgb(91, 99, 95)", "rgb(236, 238, 234)"), disabled, "$scenario disabled button")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun assertReadable(element: Locator, scenario: String) {
+        val colors = element.evaluate("""el => {
+            let ancestor = el;
+            let background;
+            do {
+                background = getComputedStyle(ancestor).backgroundColor;
+                ancestor = ancestor.parentElement;
+            } while (ancestor && (background === 'rgba(0, 0, 0, 0)' || background === 'transparent'));
+            return [getComputedStyle(el).color, background];
+        }""") as List<*>
+        fun luminance(color: String): Double {
+            val rgb = Regex("[0-9.]+").findAll(color).map { it.value.toDouble() }.toList()
+            require(rgb.size == 3 || (rgb.size == 4 && rgb[3] == 1.0)) { "Unsupported CSS color: $color" }
+            val linear = rgb.take(3).map { it / 255 }.map { if (it <= 0.04045) it / 12.92 else ((it + 0.055) / 1.055).pow(2.4) }
+            return linear.zip(listOf(0.2126, 0.7152, 0.0722)).sumOf { (channel, weight) -> channel * weight }
+        }
+        val foreground = luminance(colors[0] as String)
+        val background = luminance(colors[1] as String)
+        val contrast = (maxOf(foreground, background) + 0.05) / (minOf(foreground, background) + 0.05)
+        println("$scenario: contrast=$contrast, colors=$colors")
+        assertTrue(contrast >= 4.5, "$scenario: contrast $contrast < 4.5:1 ($colors)")
+    }
 
     @Test
     fun `the theme renders both languages and serves its local assets`() {
@@ -225,7 +352,11 @@ class KeycloakBrowserTokenTest {
     }
 
     private fun openLogin(challenge: String, state: String, locale: String = "en"): HttpResponse<String> {
-        val authorize = "$issuer/protocol/openid-connect/auth?" + form(
+        return http.send(HttpRequest.newBuilder(URI(authorizeUrl(challenge, state, locale))).GET().build(), HttpResponse.BodyHandlers.ofString())
+    }
+
+    private fun authorizeUrl(challenge: String, state: String, locale: String) =
+        "$issuer/protocol/openid-connect/auth?" + form(
             mapOf(
                 "client_id" to CLIENT_ID, "response_type" to "code", "scope" to "openid",
                 "redirect_uri" to REDIRECT_URI, "state" to state,
@@ -233,8 +364,6 @@ class KeycloakBrowserTokenTest {
                 "ui_locales" to locale,
             ),
         )
-        return http.send(HttpRequest.newBuilder(URI(authorize)).GET().build(), HttpResponse.BodyHandlers.ofString())
-    }
 
     private fun loginAction(loginPage: HttpResponse<String>): String {
         val action = Regex("""<form[^>]*id="kc-form-login"[^>]*action="([^"]+)"""").find(loginPage.body())

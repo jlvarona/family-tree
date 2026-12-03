@@ -141,6 +141,11 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
   existing-realm rollout and actual Android/iOS walkthroughs are separate draft
   stories FT-124–FT-126, not completed by browser viewport testing. The theme's
   language picker does not add native-app locale synchronization.
+  The theme keeps a light palette under both OS color preferences, including inherited
+  status colors, alerts and control states. Opt-in Chromium checks measure rendered text
+  contrast and compare light/dark appearance on disposable Keycloak 26.0 and 26.7.1 in
+  the dedicated CI job (README commands); optional authentication flows still need the
+  deployment/platform walkthroughs.
 
 - Compose Multiplatform everywhere; web via Wasm (JS fallback target exists).
 - **Web is desktop-first**: full-width tree canvas, side panel for the selected person, mini-map, keyboard navigation. Mobile layouts are separate, not stretched.

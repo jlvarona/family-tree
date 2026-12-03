@@ -21,6 +21,8 @@ tasks.test {
     // Opt-in live check against a disposable Keycloak container (KeycloakBrowserTokenTest):
     // ./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true
     systemProperty("family_tree.keycloakIt", providers.gradleProperty("keycloakIt").getOrElse("false"))
+    systemProperty("family_tree.keycloakBrowserIt", providers.gradleProperty("keycloakBrowserIt").getOrElse("false"))
+    providers.gradleProperty("keycloakImage").orNull?.let { systemProperty("family_tree.keycloakImage", it) }
     // FT-008: the S3-compatible image used by the media round-trip tests (MediaTestStore).
     // Override with -PobjectStoreImage=<image:tag> to try another release.
     providers.gradleProperty("objectStoreImage").orNull?.let { systemProperty("family_tree.objectStoreImage", it) }
@@ -55,4 +57,15 @@ dependencies {
     testImplementation(libs.kotlin.testJunit)
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.postgresql)
+    testImplementation(libs.playwright)
+}
+
+// Install only Chromium for the opt-in theme checks; normal server tests need no browser.
+tasks.register<JavaExec>("installKeycloakTestBrowser") {
+    group = "verification"
+    description = "Install Chromium for Keycloak theme tests (add -PplaywrightWithDeps=true on Linux CI)."
+    classpath = configurations.testRuntimeClasspath.get()
+    mainClass.set("com.microsoft.playwright.CLI")
+    args("install", "chromium")
+    if (providers.gradleProperty("playwrightWithDeps").getOrElse("false").toBoolean()) args("--with-deps")
 }

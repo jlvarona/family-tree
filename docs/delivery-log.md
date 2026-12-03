@@ -40,6 +40,25 @@ Status: **Done** (story complete; awaiting the user's review) on
   these boundaries; a browser viewport check is not an Android or iOS device test.
   Documentation-only follow-up: verified unique story IDs, status-board totals and
   all seven new story links; `git diff --check` passed. Application code is unchanged.
+- **Review follow-up (2026-12-03, PR #42):** the user authorized the proposed review
+  solutions. Pinned light status/neutral colors and alert/control states even when
+  Keycloak applies its OS-driven dark class. The inherited templates/scripts remain.
+  Added an opt-in Chromium regression matrix (EN/ES, 360/1280 px, light/dark), with
+  computed text contrast, component-color parity, focus, hover, disabled, overflow
+  and password-visibility checks. Alert fixtures check styling, not optional flows.
+  A dedicated CI matrix runs the live tests on Keycloak 26.0 and 26.7.1 for relevant
+  changes or manual dispatch. Browser dependencies are in the version catalog and
+  installed explicitly; normal server tests need no browser.
+  **Verified:** the new rendered-text check fails against the original CSS at
+  **2.641:1** in dark preference. With the fix, all **5 tests pass on each version**
+  (`26.0` / `26.7.1`), including eight browser scenarios per version; actual error
+  text measures **5.789:1** on white. Reviewed phone/desktop error screenshots.
+  The desktop screenshot exposed inherited two-column side padding squeezing the
+  card; the theme now clears it and the browser test asserts a usable card width.
+  Compose configuration, whitespace, story totals/IDs and documentation links pass.
+- Rebased on merged FT-114 (PR #41), preserving both session entries and reconciling
+  the board to **Done 46 · To do 20 · Draft 7**. The delivery/validation decision now
+  names the date and user requests. FT-124–FT-126 remain unperformed draft follow-ups.
 
 ---
 
@@ -3354,6 +3373,8 @@ handled by the existing Keycloak sign-in flow.
 2. Match the shared client's green-and-cream palette. Include a tree mark/favicon,
    responsive layout, readable input text, password visibility control and visible
    keyboard focus. At 360 CSS px wide, the form fits without horizontal scrolling.
+   Keep the light palette under both OS color preferences, including errors, alerts,
+   focus/hover and disabled states. Error and alert text must meet 4.5:1 contrast.
 3. Supply English and Spanish brand/title/footer messages. Fresh realms support
    `en` and `es`, default to English, and expose Keycloak's language picker. An OIDC
    `ui_locales` hint can request a supported language. Do not claim that the native
@@ -3382,7 +3403,9 @@ tests passed on disposable Keycloak 26.0/PostgreSQL: localized headings/assets,
 invalid-password validation, successful PKCE sign-in/access-token API acceptance,
 and rejection of ID/no-audience tokens. Browser checks covered English/Spanish,
 a 360 px viewport and password visibility; rendering was also checked on disposable
-Keycloak 26.7.1. Compose validation and `git diff --check` passed. These checks do
+Keycloak 26.7.1. The review follow-up adds an automated Chromium matrix on both
+Keycloak versions for EN/ES, light/dark and 360/1280 px, and a dedicated CI job.
+Compose validation and `git diff --check` passed. These checks do
 not prove an Android Custom Tab or an iOS sheet on a device. Optional recovery,
 registration and MFA flows were inherited but not enabled or exercised. PR review
 is still required; deployment and device verification are FT-124–FT-126.
@@ -3432,7 +3455,7 @@ Custom Tab, return to Family Tree after sign-in, or cancel without getting stuck
 
 1. Start sign-in from an Android build against the themed test realm. Record the
    Android version, device/emulator, browser provider, app build and theme commit.
-2. Check English and Spanish, including longer labels, the language picker, password
+2. Check English and Spanish under light/dark system preferences, including longer labels, the language picker, password
    visibility, the on-screen keyboard, scrolling, font enlargement and TalkBack
    reading order/labels. The browser's security/address controls remain usable.
 3. Complete sign-in and verify the callback returns to the existing app session.
@@ -3458,7 +3481,7 @@ sheet, return to Family Tree after sign-in, or dismiss the sheet and try again.
 
 1. Build/run on a supported iOS simulator or device using a Mac. Record iOS version,
    device/simulator, app build, theme commit and any unresolved FT-021 build issues.
-2. Check English and Spanish, safe-area and keyboard layout, scrolling, enlarged
+2. Check English and Spanish under light/dark system preferences, safe-area and keyboard layout, scrolling, enlarged
    text, password visibility and VoiceOver order/labels in `ASWebAuthenticationSession`.
    The system-controlled sheet and dismissal controls remain available.
 3. Complete sign-in and verify the existing callback returns to the app. Check
