@@ -37,11 +37,15 @@ Status: **Done** (story complete; awaiting the user's review) on
 - **Canvas** (`ui/TreeCanvas.kt`): each couple's dot and each child's line is a focusable
   target named for screen readers ("Family of Ana and Luis: Marriage · 1998–2012",
   "Sofía: Adopted, family of Ana and Luis": each child's line names its own relation, so
-  nothing implies one type for both parents); other taps go through the hit index. The
+  nothing implies one type for both parents). These targets answer only the keyboard
+  (Enter, Space, with a focus ring) and screen readers; every tap a card doesn't take,
+  on a dot or a line too, goes through the hit index, so a repeated partnership's dots
+  or a child's overlapping lines always ask "Which one?" (review fix). The
   selected family or child's line is drawn thicker with a ring on the dot (not colour
   alone). Zoom and scroll live in `TreeViewport`, kept per tree screen, so they survive
   the editor pane and the reload after a save; a newly selected family is scrolled into
-  view only when hidden.
+  view only when hidden, on both axes at once, after the canvas has a size (review fix: the
+  first version cancelled its own scrolling).
 - **Draft preview** (`tree/DraftShapes.kt`, `RelationshipEditor.draftShape`): once both
   people are known and nothing blocks Save, the draft is drawn dashed with a "Draft" tag:
   between two people, from an existing family's dot to the child, or between the parents
@@ -66,10 +70,15 @@ Status: **Done** (story complete; awaiting the user's review) on
   `RelationshipEditorTest` (the family start, the new-person start, draft shapes);
   controller tests for each drop, the drop menu and Back, family highlighting, picking a
   family for the other parent, the saved family selected and a queued save not drawn.
+  After review, the first rendered tests (`jvmTest` `ui/TreeCanvasTest`, Compose UI test on
+  the desktop JVM; `compose-uiTest` in the catalog): a tap on a repeated partnership's dot
+  and on a child's overlapping lines asks "Which one?" and chooses nothing, the screen
+  reader's click picks the focused family, and an off-screen family is scrolled into view
+  on both axes. Three of the four fail on the first version's canvas.
 - **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
   :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
-  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 312, Android host 309, Wasm
-  browser 291; the JS compile, the Android debug build and the desktop compile. Not run: the
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 316 (312 before the review
+  fixes), Android host 309, Wasm browser 291; the JS compile, the Android debug build and the desktop compile. Not run: the
   iOS build (no Mac) or a manual check in the running apps; pointer and touch checks are
   FT-116–FT-118's, as the story says.
 - **Next:** FT-120, inspect, edit and remove existing relationships.

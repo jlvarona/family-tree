@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +54,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.tree.CanvasHit
@@ -98,9 +111,10 @@ internal class FamilyLabels(val unions: Map<String, UnionDto>)
  * Draws a [TreeLayout]: connectors on a Canvas, people as clickable cards on
  * top, scrollable in both directions, with zoom buttons as in the mockup.
  *
- * FT-115: each family has a couple's dot and each child's line a target (focusable, named
- * for screen readers); a tap elsewhere is resolved by [TreeHitIndex] with generous areas
- * after zoom and scrolling, and overlapping targets ask "Which one?". [selectedFamily] is
+ * FT-115: each family has a couple's dot and each child's line a target for the keyboard and
+ * screen readers (focusable, named); every tap that no card takes, on those targets too, is
+ * resolved by [TreeHitIndex] with generous areas after zoom and scrolling, and overlapping
+ * targets ask "Which one?". [selectedFamily] is
  * highlighted with a thicker line and a ring (not colour alone) and brought into view when
  * it changes and is hidden; [draft] is drawn dashed with a "Draft" tag, never as saved.
  */
@@ -228,7 +242,7 @@ private fun highlightedSegments(layout: TreeLayout, target: CanvasTarget?): List
 /**
  * FT-115: when the selected family changes (a tap, or the family a save recorded), it is
  * scrolled into view only if it is hidden; once it is on the layout, later reloads leave
- * the viewport alone.
+ * the viewport alone. A new selection during the scroll restarts it for the new target.
  */
 @Composable
 private fun BringIntoView(layout: TreeLayout, selected: CanvasTarget?, viewport: TreeViewport, config: LayoutConfig) {
@@ -238,17 +252,21 @@ private fun BringIntoView(layout: TreeLayout, selected: CanvasTarget?, viewport:
     LaunchedEffect(pending, layout) {
         val target = pending ?: return@LaunchedEffect
         val point = targetPoint(layout, target, config) ?: return@LaunchedEffect
-        pending = null
         val zoom = viewport.zoom
         val x = with(density) { (point.first * zoom).dp.toPx() }.roundToInt()
         val y = with(density) { (point.second * zoom).dp.toPx() }.roundToInt()
         suspend fun reveal(scroll: ScrollState, at: Int) {
-            val size = scroll.viewportSize
-            if (size <= 0) return
+            // Before the canvas is measured there is nothing to scroll: wait for its size.
+            val size = snapshotFlow { scroll.viewportSize }.first { it > 0 }
             if (at < scroll.value || at > scroll.value + size) scroll.animateScrollTo((at - size / 2).coerceIn(0, scroll.maxValue))
         }
-        reveal(viewport.horizontal, x)
-        reveal(viewport.vertical, y)
+        // Both axes together; the target is consumed only once both have finished, since
+        // clearing it (a key of this effect) earlier would cancel the running animations.
+        coroutineScope {
+            launch { reveal(viewport.horizontal, x) }
+            launch { reveal(viewport.vertical, y) }
+        }
+        pending = null
     }
 }
 
@@ -274,16 +292,14 @@ private fun FamilyDot(
     onTarget: (CanvasTarget?) -> Unit,
 ) {
     val description = familyLabel(family.unionId, family.partnerIds, labels, nameOf)
+    var focused by remember { mutableStateOf(false) }
     Box(
         Modifier.offset((family.junctionX - TreeHitIndex.TARGET_DP / 2).dp, (family.junctionY - TreeHitIndex.TARGET_DP / 2).dp)
             .size(TARGET)
-            .clickable(role = Role.Button) { onTarget(CanvasTarget.Family(family.unionId)) }
-            .semantics {
-                contentDescription = description
-                this.selected = selected
-            },
+            .keyboardTarget(description, selected, onFocus = { focused = it }) { onTarget(CanvasTarget.Family(family.unionId)) },
         contentAlignment = Alignment.Center,
     ) {
+        if (focused) FocusRing()
         Canvas(Modifier.size(if (selected) 14.dp else 8.dp)) {
             drawCircle(Palette.surface)
             drawCircle(if (selected) Palette.accent else Palette.connector)
@@ -306,15 +322,49 @@ private fun ChildLinkTarget(
     val height = minOf(TreeHitIndex.TARGET_DP, kotlin.math.abs(s.y2 - s.y1))
     if (height <= 0f) return
     val midY = (s.y1 + s.y2) / 2
+    var focused by remember { mutableStateOf(false) }
     Box(
         Modifier.offset((s.x1 - TreeHitIndex.TARGET_DP / 2).dp, (midY - height / 2).dp)
             .size(TARGET, height.dp)
-            .clickable(role = Role.Button) { onTarget(CanvasTarget.ChildLink(link.unionId, link.childId)) }
-            .semantics {
-                contentDescription = description
-                this.selected = selected
-            },
-    )
+            .keyboardTarget(description, selected, onFocus = { focused = it }) { onTarget(CanvasTarget.ChildLink(link.unionId, link.childId)) },
+    ) {
+        if (focused) FocusRing()
+    }
+}
+
+/**
+ * A family or child's-line target for the keyboard and screen readers only: focusable,
+ * activated with Enter or Space, and a named button with a click action. It takes no pointer
+ * input, so a tap falls through to the canvas, where [TreeHitIndex] resolves it and
+ * overlapping targets (a repeated partnership's dots, a child's lines from two families)
+ * ask "Which one?" instead of the topmost one taking it. Focus picks one target, so the
+ * keyboard and screen readers choose it directly by its name.
+ */
+private fun Modifier.keyboardTarget(
+    description: String,
+    selected: Boolean,
+    onFocus: (Boolean) -> Unit,
+    activate: () -> Unit,
+): Modifier = this
+    .semantics {
+        contentDescription = description
+        role = Role.Button
+        this.selected = selected
+        onClick { activate(); true }
+    }
+    .onFocusChanged { onFocus(it.isFocused) }
+    .onKeyEvent { event ->
+        val activates = event.type == KeyEventType.KeyUp &&
+            (event.key == Key.Enter || event.key == Key.NumPadEnter || event.key == Key.Spacebar)
+        if (activates) activate()
+        activates
+    }
+    .focusable()
+
+/** The keyboard focus indicator of a family or child's-line target (it has no ripple). */
+@Composable
+private fun FocusRing() {
+    Box(Modifier.fillMaxSize().border(BorderStroke(2.dp, Palette.accent), RoundedCornerShape(50)))
 }
 
 /** The "Draft" tag on a draft's dashed line: text, so the state doesn't rely on colour or dashes alone. */
