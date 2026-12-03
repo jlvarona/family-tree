@@ -15,13 +15,30 @@ data class Union(
     val startDate: GedcomDate?,
     val endDate: GedcomDate?,
     val version: Long,
-)
+    /** FT-113: how the relationship ended, when that is known or stated (see [UnionEndReason]). */
+    val endReason: UnionEndReason? = null,
+) {
+    /** FT-110: "ended" is derived: an end date or an end reason; there is no separate flag. */
+    val ended: Boolean get() = endDate != null || endReason != null
+}
 
+/**
+ * FT-113 (FT-110 contract): the partner relationship's type, shown as Marriage,
+ * Partnership and Unknown. How it ended is a separate [UnionEndReason]; the former
+ * `DIVORCED` type is a marriage with [UnionEndReason.DIVORCE] (V13, [UnionKinds]).
+ */
 enum class UnionType {
     MARRIED,
-    DIVORCED,
     PARTNERS,
     UNKNOWN,
+}
+
+/** FT-113: how a partner relationship ended. [UNKNOWN] means it ended, reason not known. */
+enum class UnionEndReason {
+    UNKNOWN,
+    DIVORCE,
+    SEPARATION,
+    DEATH,
 }
 
 data class UnionChild(

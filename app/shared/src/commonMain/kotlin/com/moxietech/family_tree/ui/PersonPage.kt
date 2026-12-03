@@ -743,7 +743,10 @@ private fun RelativeGroup(title: StringResource, links: List<RelativeLink>, onOp
 private fun RelativeRow(link: RelativeLink, onOpen: (String) -> Unit) {
     val details = buildList {
         // The union type is shown even for a private partner; dates only when present (both visible).
-        link.unionType?.let { add(stringResource(unionTypeLabel(it))) }
+        link.unionType?.let { type ->
+            add(stringResource(unionTypeLabel(type)))
+            unionEndLabel(type, link.unionEndReason)?.let { add(stringResource(it)) }
+        }
         val start = link.unionStart
         val end = link.unionEnd
         when {

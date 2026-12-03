@@ -35,6 +35,7 @@ import com.moxietech.family_tree.api.ProposalFieldDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.Sex
+import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
 import com.moxietech.family_tree.state.PersonProfile
@@ -339,6 +340,7 @@ private fun valueText(key: String, value: JsonElement, proposal: ChangeProposalD
             },
         )
         key == "type" && "UNION" in operation -> stringResource(unionTypeLabel(raw))
+        key == "endReason" -> unionEndLabel(UnionType.MARRIED.name, raw)?.let { stringResource(it) } ?: raw
         key == "type" && "EVENT" in operation -> stringResource(eventLabel(raw))
         key == "relation" -> stringResource(
             when (raw) {

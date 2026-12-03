@@ -119,9 +119,8 @@
     <string name="choose_union">Elige una unión</string>
     <string name="new_union">Nueva unión</string>
     <string name="union_type">Tipo de la nueva unión</string>
-    <string name="union_married">Casados</string>
-    <string name="union_divorced">Divorciados</string>
-    <string name="union_partners">Pareja</string>
+    <string name="union_married">Matrimonio</string>
+    <string name="union_partners">Pareja de hecho</string>
     <string name="union_unknown">Desconocida</string>
     <string name="child">Hijo/a</string>
     <string name="child_relation">Relación con los progenitores</string>
@@ -136,13 +135,16 @@
     <string name="form_parent_required">Elige un progenitor.</string>
     <string name="form_child_required">Elige un hijo/a.</string>
     <string name="form_union_required">Elige a qué unión de estos progenitores pertenece el hijo/a.</string>
-    <string name="form_union_created">La nueva unión se guardó. Vuelve a guardar para añadirle el hijo/a.</string>
+    <string name="form_same_person">Elige dos personas distintas.</string>
+    <string name="form_relationship_cycle">Este hijo/a ya es progenitor o antepasado de uno de estos progenitores.</string>
+    <string name="form_too_many_biological_parents">Este hijo/a tendría más de dos progenitores biológicos. Si es correcto, confírmalo para guardar.</string>
+    <string name="form_confirm_biological_parents">Es correcto</string>
+    <string name="form_needs_approval_combined">Una nueva familia con este hijo/a necesita aprobación y todavía no puede enviarse a revisión en un solo paso. Pide al propietario del árbol o de la rama que cree primero la familia y después vincula el hijo/a a ella.</string>
     <string name="form_same_parent">Elige dos progenitores distintos.</string>
     <string name="form_child_is_parent">Una persona no puede ser su propio hijo/a.</string>
     <string name="form_already_linked">Este hijo/a ya está vinculado a estos progenitores.</string>
     <string name="notice_duplicates">Persona añadida. Puede que ya esté en el árbol:</string>
     <string name="notice_child_linked">Hijo/a vinculado.</string>
-    <string name="notice_union_queued">La nueva unión está fuera de las ramas que puedes editar, así que se envió para su revisión al propietario del árbol o de la rama. El hijo/a no se vinculó: cuando aprueben la unión, vincúlalo a ella.</string>
     <string name="notice_child_link_queued">Este vínculo de hijo/a está fuera de las ramas que puedes editar, así que se envió para su revisión al propietario del árbol o de la rama. El árbol no cambia hasta que lo aprueben.</string>
     <string name="dismiss">Cerrar</string>
 
@@ -264,7 +266,11 @@
     <string name="proposal_op_create_citation">Añadir una cita de fuente</string>
     <string name="proposal_op_other">Otro cambio</string>
     <string name="proposal_field_record">El cambio completo</string>
-    <string name="proposal_field_union_type">Tipo de unión</string>
+    <string name="proposal_field_union_type">Tipo y cómo terminó</string>
+    <string name="union_ended">Terminó</string>
+    <string name="union_ended_divorce">Terminó: divorcio</string>
+    <string name="union_ended_separation">Terminó: separación</string>
+    <string name="union_ended_death">Terminó: fallecimiento de un miembro</string>
     <string name="proposal_field_union_dates">Fechas de inicio y fin</string>
     <string name="proposal_field_relation">Relación</string>
     <string name="proposal_field_event_subject">Persona o unión</string>

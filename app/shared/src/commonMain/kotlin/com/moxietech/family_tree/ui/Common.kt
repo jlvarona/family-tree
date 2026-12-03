@@ -32,7 +32,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.moxietech.family_tree.client.ApiFailure
+import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.relationships.UnionKinds
 import com.moxietech.family_tree.state.FormError
 import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.error_forbidden
@@ -47,8 +49,15 @@ import family_tree.app.shared.generated.resources.form_name_required
 import family_tree.app.shared.generated.resources.form_parent_required
 import family_tree.app.shared.generated.resources.form_same_parent
 import family_tree.app.shared.generated.resources.form_union_required
-import family_tree.app.shared.generated.resources.union_divorced
 import family_tree.app.shared.generated.resources.union_married
+import family_tree.app.shared.generated.resources.union_ended
+import family_tree.app.shared.generated.resources.union_ended_death
+import family_tree.app.shared.generated.resources.union_ended_divorce
+import family_tree.app.shared.generated.resources.union_ended_separation
+import family_tree.app.shared.generated.resources.form_same_person
+import family_tree.app.shared.generated.resources.form_relationship_cycle
+import family_tree.app.shared.generated.resources.form_too_many_biological_parents
+import family_tree.app.shared.generated.resources.form_needs_approval_combined
 import family_tree.app.shared.generated.resources.union_partners
 import family_tree.app.shared.generated.resources.union_unknown
 import family_tree.app.shared.generated.resources.loading
@@ -105,6 +114,10 @@ internal fun formErrorMessage(error: FormError): StringResource = when (error) {
     FormError.SAME_PARENT_TWICE -> Res.string.form_same_parent
     FormError.CHILD_IS_PARENT -> Res.string.form_child_is_parent
     FormError.ALREADY_LINKED -> Res.string.form_already_linked
+    FormError.SAME_PERSON -> Res.string.form_same_person
+    FormError.RELATIONSHIP_CYCLE -> Res.string.form_relationship_cycle
+    FormError.TOO_MANY_BIOLOGICAL_PARENTS -> Res.string.form_too_many_biological_parents
+    FormError.NEEDS_APPROVAL_COMBINED -> Res.string.form_needs_approval_combined
     FormError.FORBIDDEN -> Res.string.error_forbidden
     FormError.NOT_FOUND -> Res.string.error_not_found
     FormError.INVALID -> Res.string.error_invalid
@@ -112,12 +125,24 @@ internal fun formErrorMessage(error: FormError): StringResource = when (error) {
     FormError.SERVER -> Res.string.error_server
 }
 
-/** The localized name of a union type as the API sends it (`MARRIED`, …). */
-internal fun unionTypeLabel(type: String): StringResource = when (type) {
-    UnionType.MARRIED.name -> Res.string.union_married
-    UnionType.DIVORCED.name -> Res.string.union_divorced
-    UnionType.PARTNERS.name -> Res.string.union_partners
+/**
+ * The localized name of a union type as the API sends it (`MARRIED`, …). FT-113: the former
+ * `DIVORCED` (an answer saved offline before V13) reads as a marriage; [unionEndLabel] adds
+ * how it ended.
+ */
+internal fun unionTypeLabel(type: String): StringResource = when (UnionKinds.read(type, null)?.type) {
+    UnionType.MARRIED -> Res.string.union_married
+    UnionType.PARTNERS -> Res.string.union_partners
     else -> Res.string.union_unknown
+}
+
+/** FT-113: how a union ended ("Ended: divorce"), or null when no end reason is recorded or shown. */
+internal fun unionEndLabel(type: String, endReason: String?): StringResource? = when (UnionKinds.read(type, endReason)?.endReason) {
+    null -> null
+    UnionEndReason.UNKNOWN -> Res.string.union_ended
+    UnionEndReason.DIVORCE -> Res.string.union_ended_divorce
+    UnionEndReason.SEPARATION -> Res.string.union_ended_separation
+    UnionEndReason.DEATH -> Res.string.union_ended_death
 }
 
 @Composable

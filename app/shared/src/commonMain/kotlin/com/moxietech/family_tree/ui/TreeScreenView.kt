@@ -45,7 +45,6 @@ import com.moxietech.family_tree.state.AppState
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
 import com.moxietech.family_tree.state.Notice
-import com.moxietech.family_tree.state.QueuedChange
 import com.moxietech.family_tree.state.TreeScreen
 import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.tree.GraphSlice
@@ -74,7 +73,6 @@ import family_tree.app.shared.generated.resources.merge_review
 import family_tree.app.shared.generated.resources.merge_with
 import family_tree.app.shared.generated.resources.none_recorded
 import family_tree.app.shared.generated.resources.notice_child_link_queued
-import family_tree.app.shared.generated.resources.notice_union_queued
 import family_tree.app.shared.generated.resources.proposals_open
 import family_tree.app.shared.generated.resources.notice_child_linked
 import family_tree.app.shared.generated.resources.notice_duplicates
@@ -424,7 +422,7 @@ private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, con
             Notice.ChildLinked -> Text(stringResource(Res.string.notice_child_linked), color = Palette.accent, modifier = Modifier.weight(1f))
             is Notice.ChangeQueued -> {
                 Text(
-                    stringResource(if (notice.what == QueuedChange.UNION) Res.string.notice_union_queued else Res.string.notice_child_link_queued),
+                    stringResource(Res.string.notice_child_link_queued),
                     color = Palette.accent,
                     modifier = Modifier.weight(1f),
                 )

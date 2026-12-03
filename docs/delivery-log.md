@@ -9,6 +9,91 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — FT-113 Save a new family and child link in one step
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-113-one-step-family-save`.
+
+- **Decided by the user (2026-12-02, the recommendations):**
+  - The partner vocabulary migration ships here.
+  - Today's *Link child* form switches to the one-step save and request IDs now.
+  - Request IDs are kept 7 days.
+  - A one-step save that would need approval is a `403` with a reason code.
+  - The server asks to confirm a third biological parent.
+- **One-step save.** `POST …/unions/with-child` (`CreateUnionWithChildRequest`) creates
+  a family and links the child in one READ COMMITTED transaction through the existing
+  `createUnionIn` and `addChildIn` bodies, so it has the same locks, checks, generation
+  advance and one audit entry per record (each reverts as before). A failure rolls both
+  back. When either part would be queued, the whole save is refused (`403`,
+  `NEEDS_APPROVAL_COMBINED`) and nothing is written or queued; with the sharing gate off,
+  the usual `403`s.
+- **Retry-safe creates.** Union create, child-link create and the one-step save take an
+  optional `requestId`; `WriteRequests` claims it after `WriteAccess.begin`
+  (`on conflict do nothing`, so a concurrent delivery waits for the first) and records
+  the union, link or proposal it produced in the same transaction. A repeated delivery
+  returns the same records with no new audit entry; another body is `409
+  REQUEST_ID_REUSED`; records removed since are `409 REQUEST_ALREADY_APPLIED`. Only the ID
+  tells a retry apart, so the same pair can still marry twice. Proposals don't store the
+  ID or the confirmation (`ProposalPayloads.NOT_STORED`).
+- **Relationship rules** (`:core` `relationships/RelationshipRules`, checked by
+  `RelationshipChecks` under a new per-tree `GraphWriteLock.relationships` lock):
+  - The child as one of the family's partners, or the same partner twice: `400 SAME_PERSON`.
+  - A child who is already a parent or ancestor of a partner: `400 RELATIONSHIP_CYCLE`.
+    This also applies to union updates that change partners. Before this story the
+    server accepted cycles.
+  - A duplicate link: `409 DUPLICATE_CHILD_LINK`.
+  - A link or relation change giving a child more than two distinct biological parents:
+    `409 TOO_MANY_BIOLOGICAL_PARENTS` until resent with `confirmBiologicalParents`.
+    Approving a proposal or reverting a change counts as confirmed.
+  - Error responses carry `code` (`ApiErrorCodes`).
+- **Partner vocabulary (V13).**
+  - `UnionType` is `MARRIED`/`PARTNERS`/`UNKNOWN`, with a nullable
+    `union_record.end_reason` (`UNKNOWN`, `DIVORCE`, `SEPARATION`, `DEATH`).
+  - Former `DIVORCED` rows became `MARRIED` + `DIVORCE`, with their end date and version
+    unchanged.
+  - `UnionKinds` still reads `DIVORCED` that way for old proposals, audit snapshots and
+    offline answers.
+  - `UnionDto.endReason` is always encoded and is hidden with the dates for a hidden
+    partner.
+  - A proposal's `UNION_TYPE` field covers the type and the end reason.
+- **Clients.**
+  - *Link child* saves a new union with its child in one step: the `createdUnionId`
+    workaround and the "union queued, child not linked" notice are gone.
+  - Each confirmation has a request ID, reused when the same values are saved again.
+  - `ApiException.code` drives the new form errors and the **This is correct** button.
+  - A new union defaults to Unknown.
+  - Labels read Marriage, Partnership, Unknown and "Ended: divorce" (person page,
+    proposals); "Birth" reads "Biological".
+- **Tests added:**
+  - `OneStepFamilySaveTest` (12 route tests against PostgreSQL):
+    - success, with audit and revert;
+    - rollback after a cross-tree child, a cycle, the same person, and an unconfirmed
+      third biological parent;
+    - a repeated delivery for all three creates;
+    - four simultaneous deliveries;
+    - a second partnership for the same pair;
+    - a reused ID, a malformed ID, and a refused request retried;
+    - outside the branch: a partnership queued once, the one-step save refused with
+      nothing written;
+    - sharing off;
+    - grant removal;
+    - cycles, duplicates and the biological-parent warning on the existing routes;
+    - union partner changes;
+    - end reasons and their privacy.
+  - `UnionEndReasonMigrationTest`.
+  - `:core` `RelationshipRulesTest`.
+  - Controller tests: the one-step save, request ID reuse, the needs-approval and
+    confirmation flows, and error codes.
+  - An API client test.
+  - Updated tests: `DIVORCED` inputs now assert `MARRIED` + `DIVORCE`; the cyclic-data
+    grant test writes its cycle through the repository.
+- **Verified:**
+  - `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+    :app:shared:compileKotlinWasmJs :app:shared:compileKotlinJs` passed.
+  - `./gradlew :server:test :app:shared:wasmJsTest` passed: 275 server tests (1 skipped), shared JVM 265, Android host 263.
+  - Not run: the iOS build (no Mac) or a manual check in the running apps.
+- **Next:** FT-114, the shared relationship editor and person chooser.
+
 ## 2026-12-02 — E8 Milestone A approved and ordered
 
 Status: planning only; no application, API, database or platform behavior changed.
@@ -2771,7 +2856,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (43)** · **In progress (0)** · **To do (22)** · **Blocked (0)** · **Draft (4)**
+**Done (44)** · **In progress (0)** · **To do (21)** · **Blocked (0)** · **Draft (4)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2818,7 +2903,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
 | — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
-| 18 | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | To do |
+| 18 | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
 | 19 | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | To do |
 | 20 | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | To do |
 | 21 | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | To do |
@@ -3248,7 +3333,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 is `Done` (2026-12-02). The rest of Milestone A (FT-113, FT-114, FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02). The rest of Milestone A (FT-114, FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -3537,7 +3622,7 @@ regressions. Verify the agreed legacy assertions survive byte-for-byte where req
 
 #### FT-113 — Save a new family and child link in one step
 
-`To do · P2 · #18 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
+`Done · P2 · #18 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
 per-parent types after FT-111/FT-112.
 
 **User story.** As an editor, saving the relationship I reviewed either completes
@@ -3919,7 +4004,8 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 [`V6__media.sql`](../server/src/main/resources/db/migration/V6__media.sql),
 [`V7__grants.sql`](../server/src/main/resources/db/migration/V7__grants.sql),
 [`V8__grant_side_direction.sql`](../server/src/main/resources/db/migration/V8__grant_side_direction.sql),
-[`V9__invitations.sql`](../server/src/main/resources/db/migration/V9__invitations.sql).
+[`V9__invitations.sql`](../server/src/main/resources/db/migration/V9__invitations.sql) …
+[`V13__union_end_reason_and_write_requests.sql`](../server/src/main/resources/db/migration/V13__union_end_reason_and_write_requests.sql).
 
 ### Entity-relationship diagram
 
@@ -4199,7 +4285,9 @@ grant-scope cache rows, which go with their person or grant. `tree.version` is s
 **`union_record`** (named to dodge the `UNION` SQL keyword) — `tree_id → tree`,
 `partner1_id → person` (required), `partner2_id → person` (nullable — a union can be
 recorded with one known partner). `type` constrained to
-`MARRIED`/`DIVORCED`/`PARTNERS`/`UNKNOWN`. A `check` forbids a union with the same
+`MARRIED`/`PARTNERS`/`UNKNOWN` since V13 (FT-113; `DIVORCED` rows became `MARRIED` with
+`end_reason = 'DIVORCE'`, end date and version unchanged). `end_reason` (V13, nullable) is
+`UNKNOWN`/`DIVORCE`/`SEPARATION`/`DEATH`. A `check` forbids a union with the same
 person as both partners. Dates are stored three ways per bound
 (`*_text`, `*_earliest`, `*_latest`) so the GEDCOM-style free text a researcher entered
 is preserved alongside a sortable range. Both partners must be in the union's tree (V2).
@@ -4211,6 +4299,13 @@ driver's typed `java.time.LocalDate` conversion. Exposed's javatime `date()` wen
 shifted (`24 Nov -4713` was stored as `4713-01-01 BC` and returned as `-4713-11-23`).
 Binding `LocalDate` directly fails too: pgjdbc 42.7.x writes anything before
 `4713-01-01 BC` as `-infinity`. Rows written before FT-071 are left as stored.
+
+**`write_request`** (V13, FT-113) — what a create sent with a client request ID did:
+`(tree_id, account_id, request_id)` primary key, `operation` (`CREATE_UNION`, `ADD_CHILD`,
+`CREATE_UNION_WITH_CHILD`), a SHA-256 `fingerprint` of the operation, path target and body,
+and the `union_id`, `child_id` or `proposal_id` it produced (not foreign keys: a removed
+record makes a retry a `409`). Written in the write's transaction; rows older than 7 days
+are deleted by the next claim in the tree (index `(tree_id, created_at)`).
 
 **`union_child`** — the join table that actually encodes parent/child relationships;
 composite PK `(union_id, child_id)`. `relation` constrained to

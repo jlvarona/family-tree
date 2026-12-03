@@ -131,10 +131,7 @@ enum class ProposalError {
 
 /** FT-014: what the server queued for review instead of applying it. */
 enum class QueuedChange {
-    /** The new union (so the child wasn't linked yet). */
-    UNION,
-
-    /** The child link. */
+    /** The child link. FT-113: a new union with a child is never queued (refused instead, until FT-122). */
     CHILD_LINK,
 }
 
@@ -289,6 +286,18 @@ enum class FormError {
     SAME_PARENT_TWICE,
     CHILD_IS_PARENT,
     ALREADY_LINKED,
+
+    /** FT-113: the same person twice (the server's check). */
+    SAME_PERSON,
+
+    /** FT-113: the child is already a parent or ancestor of a chosen parent. */
+    RELATIONSHIP_CYCLE,
+
+    /** FT-113: the child would have more than two biological parents; the form offers to confirm. */
+    TOO_MANY_BIOLOGICAL_PARENTS,
+
+    /** FT-113: a new family with a child needs approval and can't be queued as one change yet. */
+    NEEDS_APPROVAL_COMBINED,
     FORBIDDEN,
     NOT_FOUND,
     INVALID,
@@ -296,15 +305,9 @@ enum class FormError {
     SERVER,
 }
 
-/**
- * [createdUnionId] is set when linking a child created a new union but the
- * child request then failed: the form switches to that union so a retry adds
- * the child to it instead of creating another.
- */
 data class FormState(
     val submitting: Boolean = false,
     val error: FormError? = null,
-    val createdUnionId: String? = null,
 )
 
 sealed interface Notice {
@@ -422,4 +425,6 @@ data class LinkChildInput(
     val union: UnionChoice?,
     val childId: String?,
     val relation: ChildRelation,
+    /** FT-113: the user confirmed a third biological parent ("This is correct"). */
+    val confirmBiologicalParents: Boolean = false,
 )

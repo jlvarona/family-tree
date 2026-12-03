@@ -104,6 +104,7 @@ class GraphIntegrationTest {
             type = UnionType.MARRIED,
             startDate = null,
             endDate = null,
+            endReason = null,
         )
         UnionRepository.addChild(treeUuid, Uuid.parse(union.id.value), Uuid.parse(child.id.value), ChildRelation.BIRTH)
 

@@ -31,6 +31,8 @@ import com.moxietech.family_tree.server.graph.PersonMergeService
 import com.moxietech.family_tree.server.graph.PersonRepository
 import com.moxietech.family_tree.server.graph.PersonService
 import com.moxietech.family_tree.server.graph.UnionRepository
+import com.moxietech.family_tree.server.permissions.GraphGeneration
+import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.server.graph.UnionService
 import com.moxietech.family_tree.server.identity.IdentityTestApi.query
 import com.moxietech.family_tree.server.identity.IdentityTestApi.uuid
@@ -373,7 +375,12 @@ class GrantScopeTest {
         f.person("a")
         f.person("b")
         f.union("a", null, "b")
-        f.union("b", null, "a")
+        // FT-113 refuses a cycle on every write; this one stands for data saved before that check.
+        val closing = f.union("b", null)
+        transaction {
+            UnionRepository.addChild(f.treeUuid, Uuid.parse(closing.id), Uuid.parse(f.id("a")), ChildRelation.BIRTH)
+            GraphGeneration.advance(f.treeUuid)
+        }
         for (direction in listOf("ANCESTORS", "DESCENDANTS", "SIDE")) {
             for (partners in listOf(false, true)) {
                 val grant = f.grant("a", direction, depth = Int.MAX_VALUE, partners = partners)

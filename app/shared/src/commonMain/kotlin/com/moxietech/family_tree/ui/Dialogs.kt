@@ -14,12 +14,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +38,7 @@ import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.state.FamilyTreeController
+import com.moxietech.family_tree.state.FormError
 import com.moxietech.family_tree.state.FormState
 import com.moxietech.family_tree.state.LinkChildInput
 import com.moxietech.family_tree.state.PersonInput
@@ -49,7 +50,7 @@ import family_tree.app.shared.generated.resources.child
 import family_tree.app.shared.generated.resources.child_relation
 import family_tree.app.shared.generated.resources.choose_person
 import family_tree.app.shared.generated.resources.choose_union
-import family_tree.app.shared.generated.resources.form_union_created
+import family_tree.app.shared.generated.resources.form_confirm_biological_parents
 import family_tree.app.shared.generated.resources.given_names
 import family_tree.app.shared.generated.resources.is_living
 import family_tree.app.shared.generated.resources.link_child
@@ -169,7 +170,8 @@ internal fun LinkChildForm(
     var otherParent by remember { mutableStateOf<PersonDto?>(null) }
     var child by remember { mutableStateOf<PersonDto?>(null) }
     var relation by remember { mutableStateOf(ChildRelation.BIRTH) }
-    var newType by remember { mutableStateOf(UnionType.MARRIED) }
+    // FT-110 §9: a family started from parenthood is recorded as Unknown unless changed.
+    var newType by remember { mutableStateOf(UnionType.UNKNOWN) }
     val matching = parent?.let { FamilyTreeController.unionsForParents(graph, it.id, otherParent?.id) }.orEmpty()
     // Reset whenever the parents change: one union is preselected, none means a new one, several need a choice.
     var selection by remember(parent?.id, otherParent?.id) {
@@ -180,10 +182,6 @@ internal fun LinkChildForm(
                 else -> null
             },
         )
-    }
-    // A union created by a failed attempt: retry through it instead of creating another.
-    LaunchedEffect(form.createdUnionId) {
-        form.createdUnionId?.let { selection = UnionSelection.Existing(it) }
     }
 
     val choose = stringResource(Res.string.choose_person)
@@ -196,16 +194,18 @@ internal fun LinkChildForm(
     val otherOptions: List<PersonDto?> = listOf<PersonDto?>(null) + people
     val unionOptions: List<UnionSelection> = matching.map { UnionSelection.Existing(it.id) } + UnionSelection.NewUnion
 
+    fun input(confirmBiologicalParents: Boolean): LinkChildInput {
+        val union = when (val current = selection) {
+            is UnionSelection.Existing -> UnionChoice.Existing(current.unionId)
+            UnionSelection.NewUnion -> UnionChoice.New(newType)
+            null -> null
+        }
+        return LinkChildInput(parent?.id, otherParent?.id, union, child?.id, relation, confirmBiologicalParents)
+    }
+
     TreeFormPane(
         title = stringResource(Res.string.link_child),
-        onSubmit = {
-            val union = when (val current = selection) {
-                is UnionSelection.Existing -> UnionChoice.Existing(current.unionId)
-                UnionSelection.NewUnion -> UnionChoice.New(newType)
-                null -> null
-            }
-            onSubmit(LinkChildInput(parent?.id, otherParent?.id, union, child?.id, relation))
-        },
+        onSubmit = { onSubmit(input(false)) },
         onCancel = onDismiss,
         submitting = form.submitting,
         content = {
@@ -257,8 +257,11 @@ internal fun LinkChildForm(
                 }
                 Text(stringResource(Res.string.link_child_hint), fontSize = 13.sp, color = Palette.muted)
                 FormErrorText(form)
-                if (form.createdUnionId != null) {
-                    Text(stringResource(Res.string.form_union_created), fontSize = 13.sp, color = Palette.muted)
+                // FT-113 (FT-110 §3.5): a third biological parent saves only once confirmed.
+                if (form.error == FormError.TOO_MANY_BIOLOGICAL_PARENTS) {
+                    OutlinedButton(onClick = { onSubmit(input(true)) }, enabled = !form.submitting) {
+                        Text(stringResource(Res.string.form_confirm_biological_parents))
+                    }
                 }
             }
         },

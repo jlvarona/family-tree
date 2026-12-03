@@ -47,6 +47,8 @@ data class RelativeLink(
     val unionStart: String? = null,
     val unionEnd: String? = null,
     val relation: String? = null,
+    /** FT-113: how the union ended, shown with its dates (only when both partners are visible). */
+    val unionEndReason: String? = null,
 )
 
 data class FamilyLinks(
@@ -124,6 +126,7 @@ object PersonProfile {
                 unionType = union.type,
                 unionStart = if (datesVisible) union.startDate.text() else null,
                 unionEnd = if (datesVisible) union.endDate.text() else null,
+                unionEndReason = if (datesVisible) union.endReason else null,
             )
         }
 

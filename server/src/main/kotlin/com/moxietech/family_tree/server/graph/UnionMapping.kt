@@ -16,4 +16,5 @@ fun Union.toDto(children: List<UnionChild>) = UnionDto(
     endDate = endDate?.toDto(),
     children = children.map { UnionChildDto(childId = it.childId.value, relation = it.relation.name, version = it.version) },
     version = version,
+    endReason = endReason?.name,
 )

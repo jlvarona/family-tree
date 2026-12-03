@@ -102,6 +102,7 @@ internal object Reverts {
                     startDate = before.startDate?.displayTextOrNull(),
                     endDate = before.endDate?.displayTextOrNull(),
                     version = after<UnionDto>(entry).version,
+                    endReason = before.endReason,
                 )
                 UnionService.updateUnionIn(scope, treeUuid, id, request).applied()
             }
@@ -113,6 +114,7 @@ internal object Reverts {
                     type = before.type,
                     startDate = before.startDate?.displayTextOrNull(),
                     endDate = before.endDate?.displayTextOrNull(),
+                    endReason = before.endReason,
                 )
                 UnionService.createUnionIn(scope, treeUuid, request, restore = Restore.after(id, before.version)).applied()
             }
@@ -136,11 +138,17 @@ internal object Reverts {
                 val request = UpdateUnionChildRequest(
                     relation = before<UnionDto>(entry).link().relation,
                     version = after<UnionDto>(entry).link().version,
+                    // FT-113: a revert restores what was there, confirmed when it was saved.
+                    confirmBiologicalParents = true,
                 )
                 UnionService.updateChildIn(scope, treeUuid, unionUuid, childUuid, request).applied()
             }
             AuditAction.DELETE -> {
-                val request = AddUnionChildRequest(childId = childUuid.toString(), relation = before<UnionDto>(entry).link().relation)
+                val request = AddUnionChildRequest(
+                    childId = childUuid.toString(),
+                    relation = before<UnionDto>(entry).link().relation,
+                    confirmBiologicalParents = true,
+                )
                 UnionService.addChildIn(scope, treeUuid, unionUuid, request).applied()
             }
         }

@@ -416,7 +416,8 @@ class VersionedUpdateTest {
         assertEquals(2, person.version)
         val graph = client.request("$t/graph") { bearerAuth(token(Actor.OWNER)) }.decoded<TreeGraphDto>()
         val union = graph.unions.single { it.id == f.union.id }
-        assertEquals("DIVORCED", union.type)
+        assertEquals("MARRIED", union.type)
+        assertEquals("DIVORCE", union.endReason)
         assertEquals(2, union.version)
         val link = union.children.single { it.childId == f.child.id }
         assertEquals("ADOPTED", link.relation)

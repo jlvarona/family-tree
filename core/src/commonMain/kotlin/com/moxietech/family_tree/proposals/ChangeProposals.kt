@@ -73,7 +73,11 @@ enum class ProposalField(val keys: List<String>) {
 
     /** A union's topology: both partner positions together. */
     PARTNERS(listOf("partner1Id", "partner2Id")),
-    UNION_TYPE(listOf("type")),
+    /**
+     * The type and how the relationship ended, together (FT-113): the former `DIVORCED`
+     * type carried both, so a proposal queued before V13 approves the same way.
+     */
+    UNION_TYPE(listOf("type", "endReason")),
 
     /** Start and end are validated as an ordered pair, so they are approved together. */
     UNION_DATES(listOf("startDate", "endDate")),

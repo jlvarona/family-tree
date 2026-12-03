@@ -4,6 +4,7 @@ import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class UnionDto(
     val id: String,
@@ -15,6 +16,14 @@ data class UnionDto(
     val endDate: GedcomDateDto?,
     val children: List<UnionChildDto>,
     val version: Long,
+    /**
+     * FT-113: how the relationship ended (`UNKNOWN`, `DIVORCE`, `SEPARATION`, `DEATH`), or
+     * null. Hidden with the dates when a partner is hidden from the caller. Read [type] and
+     * this through `UnionKinds.read`, which also understands the former `DIVORCED` type.
+     * Always encoded (null too), so responses and audit snapshots read alike; the default
+     * only lets JSON from before FT-113 decode.
+     */
+    @EncodeDefault val endReason: String? = null,
 )
 
 @OptIn(ExperimentalSerializationApi::class)
@@ -31,6 +40,11 @@ data class UnionChildDto(
     @EncodeDefault val version: Long = 1,
 )
 
+/**
+ * FT-113: [requestId] (optional) is a UUID the client makes once per confirmation and
+ * reuses on every retry of it; a repeated delivery returns the first result instead of
+ * creating another union. The same ID with a different body is a `409`.
+ */
 @Serializable
 data class CreateUnionRequest(
     val partner1Id: String,
@@ -38,6 +52,8 @@ data class CreateUnionRequest(
     val type: String,
     val startDate: String? = null,
     val endDate: String? = null,
+    val endReason: String? = null,
+    val requestId: String? = null,
 )
 
 /** Replaces a union's fields (same shape as [CreateUnionRequest]); [version] is the one last read (FT-001). */
@@ -49,13 +65,45 @@ data class UpdateUnionRequest(
     val startDate: String? = null,
     val endDate: String? = null,
     val version: Long,
+    val endReason: String? = null,
 )
 
+/**
+ * [requestId] as in [CreateUnionRequest]. FT-113: a link that would give the child more
+ * than two biological parents is a `409` ([ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS])
+ * until it is sent again with [confirmBiologicalParents].
+ */
 @Serializable
 data class AddUnionChildRequest(
     val childId: String,
     val relation: String,
+    val requestId: String? = null,
+    val confirmBiologicalParents: Boolean = false,
 )
+
+/**
+ * FT-113: a new family (partners, type, dates) and [childId]'s link to it, saved in one
+ * transaction (`POST …/unions/with-child`): both or nothing. [requestId] and
+ * [confirmBiologicalParents] as in [AddUnionChildRequest]. When it would need approval it
+ * is refused (`403`, [ApiErrorCodes.NEEDS_APPROVAL_COMBINED]); nothing is queued.
+ */
+@Serializable
+data class CreateUnionWithChildRequest(
+    val partner1Id: String,
+    val partner2Id: String? = null,
+    val type: String,
+    val startDate: String? = null,
+    val endDate: String? = null,
+    val endReason: String? = null,
+    val childId: String,
+    val relation: String,
+    val requestId: String? = null,
+    val confirmBiologicalParents: Boolean = false,
+) {
+    val union: CreateUnionRequest get() = CreateUnionRequest(partner1Id, partner2Id, type, startDate, endDate, endReason)
+
+    val child: AddUnionChildRequest get() = AddUnionChildRequest(childId, relation, confirmBiologicalParents = confirmBiologicalParents)
+}
 
 /**
  * Changes how a child belongs to a union. The union and child are the link's
@@ -65,6 +113,8 @@ data class AddUnionChildRequest(
 data class UpdateUnionChildRequest(
     val relation: String,
     val version: Long,
+    /** FT-113: as in [AddUnionChildRequest]. */
+    val confirmBiologicalParents: Boolean = false,
 )
 
 /** A date as both the free text a researcher typed and the sortable range derived from it. */

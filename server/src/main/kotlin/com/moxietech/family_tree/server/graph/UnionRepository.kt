@@ -7,6 +7,7 @@ import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.Union
 import com.moxietech.family_tree.domain.UnionChild
 import com.moxietech.family_tree.domain.UnionId
+import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.server.db.UnionChildTable
 import com.moxietech.family_tree.server.db.UnionTable
@@ -57,6 +58,8 @@ object UnionRepository {
         type: UnionType,
         startDate: GedcomDate?,
         endDate: GedcomDate?,
+        /** FT-113: how it ended, or null. */
+        endReason: UnionEndReason?,
         /** FT-016: a restored record keeps its original ID; otherwise a new one. */
         id: Uuid = Uuid.random(),
         /** FT-016: a restored record continues after its deleted version, so no earlier version becomes valid again. */
@@ -74,6 +77,7 @@ object UnionRepository {
             it[UnionTable.endDateText] = endDate?.displayText
             it[UnionTable.endDateEarliest] = endDate?.earliest?.toJavaLocalDate()
             it[UnionTable.endDateLatest] = endDate?.latest?.toJavaLocalDate()
+            it[UnionTable.endReason] = endReason?.name
             it[UnionTable.version] = version
         }
         findById(treeId, id) ?: error("Union $id was just inserted but cannot be read back")
@@ -94,6 +98,7 @@ object UnionRepository {
         type: UnionType,
         startDate: GedcomDate?,
         endDate: GedcomDate?,
+        endReason: UnionEndReason?,
     ): Union? = transaction {
         val updated = UnionTable.update({
             (UnionTable.id eq id) and (UnionTable.treeId eq treeId) and (UnionTable.version eq expectedVersion)
@@ -107,6 +112,7 @@ object UnionRepository {
             it[UnionTable.endDateText] = endDate?.displayText
             it[UnionTable.endDateEarliest] = endDate?.earliest?.toJavaLocalDate()
             it[UnionTable.endDateLatest] = endDate?.latest?.toJavaLocalDate()
+            it[UnionTable.endReason] = endReason?.name
             it[UnionTable.version] = expectedVersion + 1
         }
         if (updated == 0) null else findById(treeId, id) ?: error("Union $id was just updated but cannot be read back")
@@ -263,5 +269,6 @@ object UnionRepository {
             )
         },
         version = this[UnionTable.version],
+        endReason = this[UnionTable.endReason]?.let(UnionEndReason::valueOf),
     )
 }

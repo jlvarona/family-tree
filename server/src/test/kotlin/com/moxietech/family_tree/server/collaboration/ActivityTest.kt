@@ -473,6 +473,7 @@ class ActivityTest {
         client.revert(f, client.latest(f, union.id, "UPDATE")).decoded<ActivityEntryDto>()
         val back = UnionService.listUnions(f.treeId, Actor.OWNER.id).single()
         assertEquals("MARRIED", back.type)
+        assertNull(back.endReason)
         assertEquals("1975", back.startDate?.displayText)
         assertNull(back.endDate)
 

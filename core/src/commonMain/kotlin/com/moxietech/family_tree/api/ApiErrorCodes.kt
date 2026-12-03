@@ -1,0 +1,38 @@
+package com.moxietech.family_tree.api
+
+import kotlinx.serialization.Serializable
+
+/**
+ * FT-113: machine-readable reasons in an error response's `code`, for errors a client
+ * explains or acts on. The message stays English text for logs; clients show their own
+ * localized text by code. A code never names a hidden person.
+ */
+object ApiErrorCodes {
+    /** `400`: the same person twice: both partners, or the child as one of the family's partners. */
+    const val SAME_PERSON = "SAME_PERSON"
+
+    /** `400`: the child is already a parent or ancestor of one of the family's partners. */
+    const val RELATIONSHIP_CYCLE = "RELATIONSHIP_CYCLE"
+
+    /** `409`: the child is already in this family. */
+    const val DUPLICATE_CHILD_LINK = "DUPLICATE_CHILD_LINK"
+
+    /** `409`: the child would have more than two biological parents; resend with `confirmBiologicalParents`. */
+    const val TOO_MANY_BIOLOGICAL_PARENTS = "TOO_MANY_BIOLOGICAL_PARENTS"
+
+    /** `409`: this request ID was already used for a different request. */
+    const val REQUEST_ID_REUSED = "REQUEST_ID_REUSED"
+
+    /** `409`: this request was already saved, but what it created has since been removed. */
+    const val REQUEST_ALREADY_APPLIED = "REQUEST_ALREADY_APPLIED"
+
+    /**
+     * `403`: a new family with a child needs approval, and a proposal holds one change only
+     * (until FT-122). Someone who can approve it must create the family first.
+     */
+    const val NEEDS_APPROVAL_COMBINED = "NEEDS_APPROVAL_COMBINED"
+}
+
+/** The part of an error response a client reads: its [code], when the server gave one. */
+@Serializable
+data class ApiErrorCodeDto(val code: String? = null)
