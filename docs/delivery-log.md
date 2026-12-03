@@ -9,6 +9,91 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-114 Shared relationship editor and person chooser
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-114-relationship-editor`.
+
+- **Decided by the user (2026-12-03):**
+  - The old *Link child* form is removed in this story.
+  - The editor handles edits of existing relationships (a partnership's type, dates and
+    ending; a child's relationship to a family); FT-120 adds the buttons that open them.
+  - A new person typed in the editor is checked for duplicates while typing (`:core`
+    `DuplicatePersonScorer` against the people the user can see) and again by the
+    server after it is saved.
+  - From a person page the editor opens on that page; *Pick on tree* is offered on the
+    tree screen only.
+- **One editor** (`state/RelationshipEditor.kt`, pure; FT-110 contract §2–§6):
+  `EditorStart` (Connect to…, Add partner / parent / child / sibling, and the two edits),
+  a `RelationshipDraft` in `AppState.editor`, `EditorAction`s applied by
+  `RelationshipEditor.reduce`, and `RelationshipEditor.check`, which decides what is
+  missing, what blocks Save (same person, a parent twice, a cycle, a duplicate link, an
+  end date before the start, no recorded parents for *Add sibling*), the third
+  biological parent warning, the plain summary and the `SavePlan` sent.
+  - Connect to… asks the named direction with nothing preselected; a swap action
+    exchanges parent and child.
+  - Partnerships: type and *Has this relationship ended?* have no default; *Ended* with
+    nothing filled saves the reason Unknown; *Not ended* on a record that had an end says
+    Save removes it. Existing partnerships of the pair are listed.
+  - Parenthood: the parent's partners are listed first for the other parent, then
+    search, pick on tree, a new person or *Unspecified*; several families of the pair
+    need a choice; a new family is recorded with type Unknown through FT-113's one-step
+    save; the relationship has no default and applies to both parents.
+  - *Add sibling* (`:core` `relationships/FamilyChoices`): both parents (the sibling's
+    family) or one (the shared parent, then the other parent), never the family with
+    the other second parent; "they are full siblings" when it is the sibling's own
+    family; no recorded parents offers *Add parent*.
+  - Choosers never offer people already in the draft or private placeholders; picking
+    one on the tree is refused with a message.
+- **Controller** (`FamilyTreeController`): `openRelationshipEditor`, `editRelationship`,
+  `saveRelationship(confirm)`, `createPersonInEditor`, `reloadForReview`, `editorBack`,
+  `cancelRelationshipEditor`, `discardRelationshipDraft`.
+  - Saves keep FT-113's request IDs per save plan, so a retry after a lost response
+    (including a confirmed one) replays it; the draft, its IDs and confirmation are
+    dropped when the session ends, the tree is left, or edit access is lost.
+  - Back unwinds §6's order through `closeTopPane` (Android Back, the iOS edge swipe):
+    nested view, then the discard question for a changed draft; nothing saves on Back.
+  - Applied: the editor closes with "Saved." and the screen reloads. Queued:
+    "Submitted for approval…". Offline: *Try again*. Conflict: *Load the latest and
+    review* reads the tree again and keeps every choice.
+  - A late answer for another draft, tree or session is dropped.
+  - The API client gains `updateUnion` and `updateChild` (existing routes).
+- **Review fixes (PR #41):**
+  - Replacing the parent (*Add parent*, or Connect to… after the direction) asks for the
+    other parent and the family again, and Connect to… asks the direction again; choices
+    made for the previous parent are never sent.
+  - *Load the latest and review* reads through the cache-aware load: an answer from the
+    mobile offline copy (or none) changes nothing on screen and keeps the conflict open
+    with "You're offline. Loading the latest version needs a connection…"
+    (`EditorError.CHANGED_OFFLINE`); only a server answer resolves it.
+  - One flow at a time: while a draft is open (also while picking on the tree) the
+    toolbar keeps only the views, and Merge, the proposals and the activity don't open;
+    an open pane keeps the editor from opening. Back always unwinds what is shown.
+  - Leaving the tree screen while picking (a person page of the same tree) returns the
+    draft to its form, so Save works there; the panel hides *Open page* while picking.
+- **UI** (`ui/RelationshipEditorView.kt`): one pane over the tree screen or the person
+  page, fieldsets with legends, missing choices marked in text, live-region results;
+  the toolbar's *Link child* became *Connect to…* (from the selected person), and the
+  selected-person panel and the person page's family card have the shortcuts. Platform
+  presentation (anchored popover, sheets, browser Back, drag) stays with FT-115–FT-118.
+- **Tests added:** `:core` `FamilyChoicesTest`; `RelationshipEditorTest` (scenarios S1–S4,
+  S6, S8–S10, S14, S15, S22, the warning on a relation change, choosers); controller
+  tests for saving, queuing, missing choices, request-ID retries and confirmed retries,
+  drafts across sessions, an outstanding save when leaving the tree, server refusals,
+  Back and discard, picking on the tree, creating a person (and offline), conflicts and
+  the person page. The old *Link child* tests were replaced by these. Review fixes add a
+  replaced-parent reducer test, one-flow-at-a-time and Back precedence, and an
+  `OfflineControllerTest` for reviewing a conflict offline with the real offline cache.
+- **Verified after the review fixes:** `./gradlew :core:jvmTest :app:shared:jvmTest
+  :app:shared:testAndroidHostTest :app:shared:wasmJsTest :app:shared:compileKotlinJs`
+  passed: core 123, shared JVM 291, Android host 288, Wasm browser 270; after the second
+  review: core 123, shared JVM 292, Android host 289, Wasm browser 271.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug` passed: core 123, shared JVM 288,
+  Android host 286, Wasm browser 268; JS compile and the Android debug build. Not run: the iOS build (no Mac) or a manual check in the running
+  apps.
+- **Next:** FT-115, family connectors, relationship selection and draft previews.
+
 ## 2026-12-02 — FT-113 Save a new family and child link in one step
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -2874,7 +2959,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (44)** · **In progress (0)** · **To do (21)** · **Blocked (0)** · **Draft (4)**
+**Done (45)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (4)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2921,8 +3006,8 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
 | — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
-| 18 | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
-| 19 | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | To do |
+| — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
+| — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
 | 20 | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | To do |
 | 21 | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | To do |
 | 22 | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | To do |
@@ -3351,7 +3436,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02). The rest of Milestone A (FT-114, FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02), and FT-114 (2026-12-03). The rest of Milestone A (FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -3726,7 +3811,7 @@ review content, and the editor's queued state.
 
 #### FT-114 — Shared contextual relationship editor and person chooser
 
-`To do · P2 · #19 · E8 (Milestone A; per-parent fields in Milestone B)` · **Depends on:**
+`Done · P2 · E8 (Milestone A; per-parent fields in Milestone B)` · **Depends on:**
 FT-110, FT-113 (per-parent fields: FT-111/FT-112).
 
 **User story.** As an editor, I describe the connection between preselected people

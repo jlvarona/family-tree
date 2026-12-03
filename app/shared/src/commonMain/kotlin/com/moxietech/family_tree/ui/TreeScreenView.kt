@@ -66,15 +66,12 @@ import family_tree.app.shared.generated.resources.choose_person
 import family_tree.app.shared.generated.resources.choose_root_prompt
 import family_tree.app.shared.generated.resources.deceased
 import family_tree.app.shared.generated.resources.dismiss
-import family_tree.app.shared.generated.resources.link_child
 import family_tree.app.shared.generated.resources.living
 import family_tree.app.shared.generated.resources.merge_people
 import family_tree.app.shared.generated.resources.merge_review
 import family_tree.app.shared.generated.resources.merge_with
 import family_tree.app.shared.generated.resources.none_recorded
-import family_tree.app.shared.generated.resources.notice_child_link_queued
 import family_tree.app.shared.generated.resources.proposals_open
-import family_tree.app.shared.generated.resources.notice_child_linked
 import family_tree.app.shared.generated.resources.notice_duplicates
 import family_tree.app.shared.generated.resources.open_page
 import family_tree.app.shared.generated.resources.parent_sides
@@ -93,10 +90,23 @@ import family_tree.app.shared.generated.resources.view_ancestors
 import family_tree.app.shared.generated.resources.view_descendants
 import family_tree.app.shared.generated.resources.view_full
 import family_tree.app.shared.generated.resources.view_side
+import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.state.EditorView
+import com.moxietech.family_tree.state.RelationshipKind
+import family_tree.app.shared.generated.resources.add_child
+import family_tree.app.shared.generated.resources.add_parent
+import family_tree.app.shared.generated.resources.add_partner
+import family_tree.app.shared.generated.resources.add_sibling
+import family_tree.app.shared.generated.resources.connect_to
+import family_tree.app.shared.generated.resources.notice_relationship_queued
+import family_tree.app.shared.generated.resources.notice_relationship_saved
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
-private enum class TreeDialog { ADD_PERSON, LINK_CHILD }
+private enum class TreeDialog { ADD_PERSON }
 
 /** The desktop-first tree page from the mockup: toolbar, full-width canvas, selected-person panel. */
 @Composable
@@ -148,6 +158,14 @@ private fun TreeContent(
         return
     }
     val canEdit = FamilyTreeController.canEditGraph(screen, viewer)
+    // FT-114: the relationship editor replaces the canvas, except while it waits for a person
+    // picked on the tree (a banner then explains, and a tapped card fills the choice).
+    val editor = state.editor?.takeIf { it.treeId == screen.treeId }
+    if (editor != null && editor.view !is EditorView.PickOnTree) {
+        RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller)
+        return
+    }
+    val openEditor: (EditorStart) -> Unit = controller::openRelationshipEditor
 
     when (dialog) {
         TreeDialog.ADD_PERSON -> AddPersonForm(
@@ -159,20 +177,12 @@ private fun TreeContent(
             },
             onEdit = controller::clearFormError,
         )
-        TreeDialog.LINK_CHILD -> LinkChildForm(
-            graph = graph,
-            label = label,
-            form = state.form,
-            onSubmit = { input -> controller.linkChild(input) { dialog = null } },
-            onDismiss = {
-                dialog = null
-                controller.clearFormError()
-            },
-            onEdit = controller::clearFormError,
-        )
         null -> Column(Modifier.fillMaxSize()) {
-            Toolbar(screen, graph, viewer, canEdit, label, onDialog = { dialog = it }, controller = controller)
-            screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
+            // FT-114 (PR #41 review): while picking on the tree only the views and the banner
+            // stay, so no other flow opens behind the draft and Back unwinds what is shown.
+            Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null)
+            if (editor != null) PickOnTreeBanner(editor, controller)
+            if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 SelectedPersonPanel(
@@ -182,10 +192,12 @@ private fun TreeContent(
                     viewer = viewer,
                     label = label,
                     onSelect = controller::selectPerson,
-                    onOpen = { controller.navigate(Route.Person(screen.treeId, it)) },
+                    // PR #41 review: no leaving for a person page while picking on the tree.
+                    onOpen = if (editor == null) ({ controller.navigate(Route.Person(screen.treeId, it)) }) else null,
                     onCenter = controller::centerOn,
                     onSide = controller::showSideOf,
-                    onMerge = if (viewer.canWrite && graph.people.size >= 2) ({ controller.startMerge(it) }) else null,
+                    onMerge = if (viewer.canWrite && graph.people.size >= 2 && editor == null) ({ controller.startMerge(it) }) else null,
+                    onRelationship = if (canEdit && editor == null) openEditor else null,
                     modifier = modifier,
                 )
             }
@@ -196,7 +208,7 @@ private fun TreeContent(
                 Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) {
                     CanvasArea(screen, graph, peopleById, viewer, canEdit, controller, onAddPerson = { dialog = TreeDialog.ADD_PERSON })
                 }
-                if (selected != null) {
+                if (selected != null && editor == null) {
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, containerColor = Palette.surface) {
                         panel(Modifier.fillMaxWidth())
                     }
@@ -222,7 +234,9 @@ private fun Toolbar(
     canEdit: Boolean,
     label: (PersonDto) -> String,
     onDialog: (TreeDialog) -> Unit,
+    openEditor: (EditorStart) -> Unit,
     controller: FamilyTreeController,
+    picking: Boolean = false,
 ) {
     val margin = screenPadding()
     if (LocalCompact.current) {
@@ -241,7 +255,7 @@ private fun Toolbar(
                 RootPicker(screen, graph, label, controller)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ToolbarActions(screen, graph, viewer, canEdit, onDialog, controller)
+                if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
             }
         }
     } else {
@@ -254,7 +268,7 @@ private fun Toolbar(
             Spacer(Modifier.width(12.dp))
             RootPicker(screen, graph, label, controller)
             Spacer(Modifier.width(12.dp))
-            ToolbarActions(screen, graph, viewer, canEdit, onDialog, controller)
+            if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
         }
     }
 }
@@ -295,17 +309,19 @@ private fun ToolbarActions(
     viewer: Viewer,
     canEdit: Boolean,
     onDialog: (TreeDialog) -> Unit,
+    openEditor: (EditorStart) -> Unit,
     controller: FamilyTreeController,
 ) {
-    // FT-014: adding people and linking children follow the server's capability snapshot,
-    // so contributors reach them (out-of-branch links are queued for review); merging
-    // stays with the owner.
+    // FT-014: adding people and relationships follow the server's capability snapshot,
+    // so contributors reach them (out-of-branch changes are queued for review); merging
+    // stays with the owner. FT-114: Connect to… starts from the selected person.
     if (canEdit) {
         Button(onClick = { onDialog(TreeDialog.ADD_PERSON) }) { Text(stringResource(Res.string.add_person)) }
+        val source = screen.selectedPersonId
         OutlinedButton(
-            onClick = { onDialog(TreeDialog.LINK_CHILD) },
-            enabled = graph.people.size >= 2,
-        ) { Text(stringResource(Res.string.link_child)) }
+            onClick = { source?.let { openEditor(EditorStart.Connect(it)) } },
+            enabled = source != null,
+        ) { Text(stringResource(Res.string.connect_to)) }
     }
     if (viewer.canWrite) {
         OutlinedButton(
@@ -419,10 +435,14 @@ private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, con
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (notice) {
-            Notice.ChildLinked -> Text(stringResource(Res.string.notice_child_linked), color = Palette.accent, modifier = Modifier.weight(1f))
-            is Notice.ChangeQueued -> {
+            Notice.RelationshipSaved -> Text(
+                stringResource(Res.string.notice_relationship_saved),
+                color = Palette.accent,
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            Notice.RelationshipQueued -> {
                 Text(
-                    stringResource(Res.string.notice_child_link_queued),
+                    stringResource(Res.string.notice_relationship_queued),
                     color = Palette.accent,
                     modifier = Modifier.weight(1f),
                 )
@@ -457,10 +477,11 @@ private fun SelectedPersonPanel(
     viewer: Viewer,
     label: (PersonDto) -> String,
     onSelect: (String) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
     onMerge: ((String) -> Unit)?,
+    onRelationship: ((EditorStart) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -471,6 +492,7 @@ private fun SelectedPersonPanel(
             Text(stringResource(Res.string.select_person_hint), color = Palette.muted)
         } else {
             PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter, onSide)
+            if (onRelationship != null) RelationshipShortcuts(person.id, onRelationship)
             if (onMerge != null) {
                 OutlinedButton(onClick = { onMerge(person.id) }) { Text(stringResource(Res.string.merge_with)) }
             }
@@ -486,7 +508,7 @@ private fun PersonSummary(
     viewer: Viewer,
     label: (PersonDto) -> String,
     onSelect: (String) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
 ) {
@@ -507,7 +529,7 @@ private fun PersonSummary(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onOpen(person.id) }) { Text(stringResource(Res.string.open_page)) }
+            if (onOpen != null) Button(onClick = { onOpen(person.id) }) { Text(stringResource(Res.string.open_page)) }
             OutlinedButton(onClick = { onCenter(person.id) }) { Text(stringResource(Res.string.center_here)) }
         }
         val family = remember(graph, person.id) { familyOf(graph, person.id) }
@@ -524,6 +546,22 @@ private fun PersonSummary(
             onSelect,
         )
         FamilySection(Res.string.children, family.children.map { it to null }, peopleById, label, onSelect)
+    }
+}
+
+/** FT-114: the selected person's relationship shortcuts, all opening the one editor (§2). */
+@Composable
+internal fun RelationshipShortcuts(personId: String, onRelationship: (EditorStart) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = { onRelationship(EditorStart.Connect(personId)) }) { Text(stringResource(Res.string.connect_to)) }
+        listOf(
+            RelationshipKind.PARTNERS to Res.string.add_partner,
+            RelationshipKind.PARENT to Res.string.add_parent,
+            RelationshipKind.CHILD to Res.string.add_child,
+            RelationshipKind.SIBLING to Res.string.add_sibling,
+        ).forEach { (kind, text) ->
+            OutlinedButton(onClick = { onRelationship(EditorStart.Shortcut(personId, kind)) }) { Text(stringResource(text)) }
+        }
     }
 }
 

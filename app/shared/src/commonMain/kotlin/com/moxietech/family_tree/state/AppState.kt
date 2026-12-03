@@ -13,9 +13,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthState
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.domain.CitationTarget
-import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.Sex
-import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.merge.MergeField
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.navigation.TreeViewKind
@@ -129,12 +127,6 @@ enum class ProposalError {
     SERVER,
 }
 
-/** FT-014: what the server queued for review instead of applying it. */
-enum class QueuedChange {
-    /** The child link. FT-113: a new union with a child is never queued (refused instead, until FT-122). */
-    CHILD_LINK,
-}
-
 /**
  * The owner merging two records of one person (FT-007). [id] identifies this
  * opening of the merge, so a late response for an earlier one is dropped.
@@ -213,6 +205,13 @@ data class PersonScreen(
     /** The owner's profile-photo change in progress or failed (FT-008); dropped with the page. */
     val photo: PhotoUpload? = null,
     /**
+     * FT-114: what this account may do in the tree (`…/capabilities`), for the relationship
+     * shortcuts. Until it arrives, or if it fails, only the owner's controls show.
+     */
+    val capabilities: Loadable<TreeCapabilitiesDto> = Loadable.Loading,
+    /** FT-114: the result of a relationship saved from this page; dropped with the page. */
+    val notice: Notice? = null,
+    /**
      * The tree's sources, which label the citations below. Null until requested: only
      * once the account is known and the person is visible to the caller.
      */
@@ -278,26 +277,6 @@ data class PhotoKey(val treeId: String, val mediaId: String)
 
 enum class FormError {
     NAME_REQUIRED,
-    PARENT_REQUIRED,
-    CHILD_REQUIRED,
-
-    /** The parents have several unions (or the chosen one no longer matches): pick one. */
-    UNION_REQUIRED,
-    SAME_PARENT_TWICE,
-    CHILD_IS_PARENT,
-    ALREADY_LINKED,
-
-    /** FT-113: the same person twice (the server's check). */
-    SAME_PERSON,
-
-    /** FT-113: the child is already a parent or ancestor of a chosen parent. */
-    RELATIONSHIP_CYCLE,
-
-    /** FT-113: the child would have more than two biological parents; the form offers to confirm. */
-    TOO_MANY_BIOLOGICAL_PARENTS,
-
-    /** FT-113: a new family with a child needs approval and can't be queued as one change yet. */
-    NEEDS_APPROVAL_COMBINED,
     FORBIDDEN,
     NOT_FOUND,
     INVALID,
@@ -317,13 +296,14 @@ sealed interface Notice {
      */
     data class PossibleDuplicates(val createdPersonId: String, val candidates: List<DuplicateMatch>) : Notice
 
-    data object ChildLinked : Notice
+    /** FT-114: the relationship editor saved its change ("Saved."). */
+    data object RelationshipSaved : Notice
 
     /**
-     * FT-014: the server queued [what] as a proposal for the tree owner or the branch
-     * owner to review (`202`); nothing in the tree changed yet.
+     * FT-014/FT-114: the server queued the relationship as a proposal for the tree owner or
+     * the branch owner to review (`202`); nothing in the tree changed yet.
      */
-    data class ChangeQueued(val what: QueuedChange) : Notice
+    data object RelationshipQueued : Notice
 }
 
 /** One near-match from the duplicate check; [name] is null when the UI should show the private placeholder. */
@@ -349,6 +329,12 @@ data class AppState(
     val photos: Map<PhotoKey, Loadable<ByteArray>> = emptyMap(),
     /** FT-011: the join page, while the route is `#/trees/{treeId}/join`. */
     val joinScreen: JoinScreen? = null,
+    /**
+     * FT-114: the relationship editor's draft, over the tree screen or a person page of its
+     * tree. Session memory only: dropped on sign-out, on leaving the tree and when the
+     * session ends, and never written to storage.
+     */
+    val editor: RelationshipDraft? = null,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time
@@ -366,7 +352,7 @@ data class AppState(
                         addAll(listOf(screen.tree, screen.graph, screen.capabilities, screen.branch))
                     }
                     is Route.Person -> personScreen?.takeIf { it.treeId == current.treeId && it.personId == current.personId }?.let { page ->
-                        addAll(listOf(page.tree, page.person, page.graph, page.events, page.sources))
+                        addAll(listOf(page.tree, page.person, page.graph, page.events, page.sources, page.capabilities))
                         addAll(page.citations.values)
                     }
                     is Route.JoinTree -> Unit
@@ -409,22 +395,4 @@ data class PersonInput(
     val surnameMaternal: String,
     val sex: Sex,
     val isLiving: Boolean,
-)
-
-/** Which union a child is linked through: one the parents already have, or a new one. */
-sealed interface UnionChoice {
-    data class Existing(val unionId: String) : UnionChoice
-
-    data class New(val type: UnionType) : UnionChoice
-}
-
-data class LinkChildInput(
-    val parentId: String?,
-    val otherParentId: String?,
-    /** Null when the parents have several unions and none was picked. */
-    val union: UnionChoice?,
-    val childId: String?,
-    val relation: ChildRelation,
-    /** FT-113: the user confirmed a third biological parent ("This is correct"). */
-    val confirmBiologicalParents: Boolean = false,
 )

@@ -165,6 +165,28 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
 | Change child's relationship | `PUT …/unions/{u}/children/{child}` (existing route, plus `confirmBiologicalParents`) |
 | Remove a child from a family / a partnership | existing `DELETE` routes with `version` |
 
+### 3.8 The editor as built (FT-114)
+
+- Entry points built: *Connect to…* (toolbar, from the selected person, and the
+  selected-person panel), *Add partner / Add parent / Add child / Add sibling* (the
+  selected-person panel or sheet, and the person page's family card). The old *Link
+  child* form is gone (user decision). Handles, drops on a couple's dot or empty canvas,
+  family details and the dashed preview are FT-115/FT-120.
+- The second person is chosen inside the editor (search, *Pick on tree* on the tree
+  screen only, or *New person…*); the direction question follows once both people are
+  known. A *Swap* action exchanges parent and child for the shortcuts.
+- The editor also edits a partnership (type, dates, ending) and a child's relationship
+  to a family; FT-120 adds the buttons that open those edits (user decision).
+- *New person…* checks for duplicates while typing against the people the user can see
+  (`:core` duplicate scorer) and offers to use one of them; the server's suggestions
+  after saving are listed in the editor (user decision).
+- It is one pane over the tree screen or person page on every platform for now; the
+  anchored popover, phone sheets, browser Back and Escape are FT-116–FT-118. Android Back
+  and the iOS edge swipe already unwind §6's order through `closeTopPane`.
+- Implementation: `app/shared` `state/RelationshipEditor.kt` (rules),
+  `FamilyTreeController` (I/O), `ui/RelationshipEditorView.kt`; `:core`
+  `relationships/FamilyChoices`.
+
 ## 4. Inspect, edit, remove (FT-120)
 
 Selecting a couple's dot or line opens **family details**: partners, type, dates and
