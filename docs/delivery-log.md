@@ -11,7 +11,7 @@ up to date in place, not logged chronologically.
 
 ## 2026-12-02 — FT-110 Relationship editing contract and prototype
 
-Status: **In progress**, awaiting the user's walkthrough, on
+Status: **Done** (story complete; approved by the user for merge) on
 `claude/FT-110-relationship-editing-contract`. Planning only: no application, API,
 database or platform behavior changed.
 
@@ -2758,7 +2758,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (42)** · **In progress (1)** · **To do (14)** · **Blocked (0)** · **Draft (12)**
+**Done (43)** · **In progress (0)** · **To do (14)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2804,7 +2804,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-021 | iOS Compose screens | E3 | P3 | Done |
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
-| 17 | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | In progress |
+| — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
 | 18 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
 | 19 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
 | 20 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
@@ -3235,7 +3235,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 is `In progress` (approved 2026-12-02); FT-111–FT-122 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 is `Done` (2026-12-02); FT-111–FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -3427,7 +3427,7 @@ This dependency order does not reschedule existing stories.
 
 #### FT-110 — Prototype and agree the relationship editing contract
 
-`In progress · P2 · #17 · E8 (Milestone A)` · **Depends on:** existing E1/E2/E3 behavior and the user's review (approved 2026-12-02).
+`Done · P2 · E8 (Milestone A)` · **Depends on:** existing E1/E2/E3 behavior and the user's review (approved 2026-12-02).
 
 **User story.** As someone building a tree, I can understand how to add a partner,
 parent, or child by working from the people I recognize, without knowing what a
