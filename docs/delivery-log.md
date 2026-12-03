@@ -35,7 +35,7 @@ database or platform behavior changed.
   - presentation per surface;
   - one Back/Cancel/dismissal state-transition table for every platform;
   - an accessibility checklist;
-  - walkthrough scenarios S1–S21 for FT-121;
+  - walkthrough scenarios S1–S22 for FT-121;
   - follow-ups, including the partner vocabulary migration, recommended for FT-113.
 - **Prototype:** `docs/prototypes/relationship-editing/index.html`, also published as a
   private page (https://claude.ai/artifact/9UZowzJAEnVdhgc9i1hPX9).
@@ -51,6 +51,29 @@ database or platform behavior changed.
     33 checks pass, covering S1–S4, S6, S9, S10, S12, S14–S17, S19, S21, the
     biological-parent warning, the parentless-sibling block and the Back unwinding order.
   - The visual and interactive review is the user's walkthrough of the published page.
+- **PR #38 review fixes** (all four accepted; contract and prototype updated, page
+  republished at the same link):
+  - *The same adult in both parent slots.* Choosers (search, *Pick on tree*, the
+    partner list, duplicate suggestions) leave out everyone already in the draft.
+    `resolve` also refuses a repeated parent ("Ana is already chosen as a parent."),
+    whatever the entry point.
+  - *Offline and access on every change.* Person creation inside the flow and both
+    removals go through the same guard as relationship save, using the current
+    connection and access. Offline keeps the typed person or the open confirmation,
+    with a clear message. Switching to Viewer closes confirmations, and confirming
+    anyway is refused.
+  - *The biological-parent warning on edits.* One calculation (distinct biological
+    parents after the change) serves new links and changed links; FT-120 checks it.
+  - *A known ending with an unknown date.* Whether a relationship ended is now its own
+    choice; when ended, the end date is optional and the reason defaults to Unknown
+    (the separate *Not recorded* option is gone, user decision). The reason shows
+    without a date. Migrated `DIVORCED` records keep their end date as stored,
+    including none. New scenario S22; the base tree gains a date-less legacy divorce
+    (Luis + Rosa).
+  - Verification: 13 new harness checks, 12 of which failed before the fixes (the
+    13th, clearing a known end date, passed only because the reason was kept while
+    hidden). With the original 33 updated for the required "ended" question, all
+    46 pass.
 
 ## 2026-12-02 — E8 visual relationship editing: epic and stories drafted
 
@@ -3793,8 +3816,9 @@ from its line or a person's relationships list without deleting the people.
   relationship lists and screen-reader/keyboard navigation on every platform.
 
 **Verification:** shared/service tests for editing the child's relationship (and, in
-Milestone B, changing one parent's type without changing the other's), unlink without
-person deletion, dependency refusal, stale
+Milestone B, changing one parent's type without changing the other's), the
+biological-parent warning when an edit makes a link biological (same rule as creating
+it), unlink without person deletion, dependency refusal, stale
 versions, repeated families, private subjects, queued edits, and revert.
 
 #### FT-121 — Relationship workflow walkthrough, per milestone

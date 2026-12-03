@@ -16,7 +16,7 @@ stories ship.
 
 | Topic | Decision |
 | --- | --- |
-| Partner vocabulary | Types **Marriage / Partnership / Unknown**, plus an optional **end reason** (Divorce, Separation, Death of a partner, Unknown; default *Not recorded*) shown only once an end date is entered. An end date never implies a reason. Existing `DIVORCED` unions become Marriage + Divorce through a new migration (see §9). |
+| Partner vocabulary | Types **Marriage / Partnership / Unknown**. Whether the relationship **ended** is its own choice (*Not ended, or not known* / *Ended*), so a known ending with an unknown date can be recorded. When ended: an optional end date and **How it ended**: Unknown (default) / Divorce / Separation / Death of a partner. An end date never implies a reason, and no date is ever invented. Existing `DIVORCED` unions become Marriage + ended + Divorce through a new migration, keeping their end date as stored, including none (see §9). Revised after the PR #38 review: replaces "end reason shown only with an end date" and the *Not recorded* option. |
 | Child's relationship | **No default**: the person must choose. Labels **Biological / Adopted / Step / Foster** (ES: *Biológica / Adopción / Hijastro/a / Acogida*), replacing today's "Birth". In Milestone A it is one value for the child's link to the family, labelled as applying to both parents. |
 | Prototype | Committed to the repo and published as a private page. |
 | Approval scope | FT-110 approved and ordered #17; the other Milestone A stories stay Draft until this contract is reviewed. |
@@ -60,8 +60,16 @@ chosen person is the parent).
 | --- | --- | --- | --- |
 | Type (required) | Relationship: Marriage / Partnership / Unknown | Relación: Matrimonio / Pareja / Desconocida | No default |
 | Start date | Start date | Fecha de inicio | Optional; exact or approximate (`1998`, `abt 1890`, `12 Mar 2004`) parsed by `:core` |
-| End date | End date | Fecha de fin | Optional |
-| End reason | How it ended: Not recorded / Divorce / Separation / Death of a partner / Unknown | Cómo terminó: Sin registrar / Divorcio / Separación / Fallecimiento / Desconocido | Shown only with an end date; default *Not recorded* |
+| Ended (required) | Has this relationship ended? Not ended, or not known / Ended | ¿Ha terminado esta relación? No ha terminado o no se sabe / Terminó | No default when creating. When editing: *Ended* if the record has an end date **or** an end reason |
+| End date | End date | Fecha de fin | Shown when *Ended*; optional ("Leave the date empty if it isn't known.") |
+| How it ended | How it ended: Unknown / Divorce / Separation / Death of a partner | Cómo terminó: Desconocido / Divorcio / Separación / Fallecimiento | Shown when *Ended*, with or without a date; default *Unknown* |
+
+Stored as: ended = an end date or an end reason is present. *Ended* with nothing else
+filled saves the reason **Unknown**, so no date is invented. Clearing the end date
+keeps *Ended* and the reason. Choosing *Not ended* on a record that had an end says
+"Saving removes the end date and how it ended." before Save, and then clears both. A
+record migrated as a date-less divorce shows *Ended · Divorce* with an empty date and
+reads "1993–?" on the tree.
 
 If the couple already has partnerships, the editor lists them ("Ana and Luis already
 have: Marriage · 1998–2012. Saving adds another partnership.") with a way to open
@@ -101,9 +109,16 @@ linked to Ana + Pedro (or Ana alone when Unspecified), never to Ana + Luis.
 | Rule | Behaviour | Message (EN) |
 | --- | --- | --- |
 | Same person twice | Blocks Save | Choose two different people. |
+| Same person in both parent slots | Blocks Save, whatever the entry point (direct, from a family, *Add sibling*) | Ana is already chosen as a parent. |
 | Cycle | Blocks Save | Ana can't be Sofía's child: Ana is already Sofía's parent or ancestor. |
 | Duplicate child link | Blocks Save, offers **View relationship** | Sofía is already a child of this family. |
-| More than two biological parents across the child's families | Warns; Save needs **This is correct** | Sofía would have more than two biological parents. |
+| More than two biological parents across the child's families | Warns; Save needs **This is correct**. Applies to new links **and** to changing an existing link's relationship, computed on the graph after the change and counting distinct people | Sofía would have more than two biological parents. |
+
+Choosers prevent most of these up front: search, *Pick on tree*, the partner list and
+duplicate suggestions never offer someone already in the draft (the starting person,
+the chosen parent, the child, the other parent, or a family's partners). Tapping such a
+person on the tree says "Choose two different people." and keeps choosing. The
+`resolve` checks above still apply as a safety net.
 | Missing required choice | Save stays focusable (`aria-disabled`); pressing it marks the missing choices | Complete the marked choices to save. |
 
 ### 3.6 Preview and save states
@@ -125,6 +140,13 @@ linked to Ana + Pedro (or Ana alone when Unspecified), never to Ana + Luis.
 - **Person created inside the flow** is a separate, immediate write: "Pedro was added to
   the tree. Creating the person saves them now. Cancelling the relationship keeps
   them in the tree."
+- **Every write follows the same rules**, checked with the current connection and
+  access at the moment it is sent: saving a relationship, creating a person inside the
+  flow, and both removals. Offline, creating a person says "You're offline. Creating a
+  person needs a connection; what you typed stays here." and a removal keeps its
+  confirmation open with "You're offline. Removing needs a connection." Losing edit
+  access closes any open editor or confirmation; nothing writes after it. The server
+  remains the authority; these rules keep the app from offering what it can't do.
 
 ### 3.7 What is sent (sketch for FT-113)
 
@@ -154,6 +176,10 @@ Non-biological child lines are dashed and labelled (not colour alone).
 - **Remove partnership** with children: blocked. "This family still has children:
   Sofía. Remove them from the family first, or keep it." Nothing cascades.
 - No removal deletes a person. Viewers see the details read-only.
+- Removals follow §3.6: offline keeps the confirmation and changes nothing; losing edit
+  access while a confirmation is open closes it.
+- Changing a child's relationship runs the same validation as creating it (§3.5),
+  including the biological-parent warning.
 
 ## 5. Presentation by surface
 
@@ -216,9 +242,15 @@ The prototype lists the same scenarios with steps. Reset the tree between them.
 | S16 | Contributor outside the branch | Partnership: *Submitted for approval*, not drawn. Child with a new family: refused clearly |
 | S17 | Offline | Draft kept; *Try again* saves once online; nothing sent automatically |
 | S18 | Dirty dismissal and nested return | Discard question on Back/Escape/swipe; search Back keeps the draft |
-| S19 | Inspect, edit and remove | Edit end reason; removing a partnership with children blocked; removing a child names the consequence; no person deleted |
+| S19 | Inspect, edit and remove | Edit how it ended; removing a partnership with children blocked; removing a child names the consequence; no person deleted. Offline removal keeps the confirmation and changes nothing; switching to Viewer closes it |
 | S20 | Viewer | Read-only details; no edit actions or handles |
 | S21 | Conflict | Draft kept; *Load the latest and review* |
+| S22 | A known ending with an unknown date (Luis + Rosa, migrated divorce without a date) | *Ended · Divorce* shown with an empty date; clearing Ana and Luis's end date keeps the divorce; *Ended* with nothing filled saves reason Unknown |
+
+Also checked against the prototype's logic (no scenario of their own): the same adult
+in both parent slots is refused (direct and half-sibling); choosers leave out people
+already chosen; offline person creation changes nothing; changing an adoptive link to
+biological warns for a third biological parent.
 
 Milestone B adds: mixed parent types (biological to Ana, step to Luis), the legacy
 family-level values, and editing one parent's type without changing the other's.
@@ -235,10 +267,12 @@ family-level values, and editing one parent's type without changing the other's.
 
 ## 9. Follow-ups for the dependent stories
 
-1. **Partner vocabulary migration.** Types Marriage / Partnership / Unknown plus
-   `end_reason`, with existing `DIVORCED` mapped to Marriage + Divorce and existing
-   `MARRIED`/`PARTNERS`/`UNKNOWN` mapped one to one. Recommended home: FT-113, which
-   already touches union writes; it can be split out at approval.
+1. **Partner vocabulary migration.** Types Marriage / Partnership / Unknown plus a
+   nullable `end_reason` (UNKNOWN, DIVORCE, SEPARATION, DEATH). Existing `DIVORCED`
+   becomes Marriage + `end_reason = DIVORCE`, keeping `end_date` exactly as stored
+   (often none); `MARRIED`/`PARTNERS`/`UNKNOWN` map one to one with no reason. "Ended"
+   is derived (an end date or an end reason), so no extra column is needed. Recommended
+   home: FT-113, which already touches union writes; it can be split out at approval.
 2. **Relationship label rename.** "Birth" becomes "Biological" in the UI only;
    the stored `BIRTH` value stays (no migration).
 3. **New family from parenthood** is recorded with type Unknown (FT-113's one-step save).

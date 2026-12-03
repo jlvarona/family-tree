@@ -284,7 +284,11 @@ const STR = {
     conflict: "Someone changed this family while you were editing. Your choices are kept.", reload: "Load the latest and review",
     discard_q: "Discard this relationship? Nothing has been saved.", keep: "Keep editing", discard: "Discard",
     e_cycle: "{c} can't be {p}'s child: {c} is already {p}'s parent or ancestor.", e_dup: "{c} is already a child of this family.",
-    e_same: "Choose two different people.", view: "View relationship",
+    e_same: "Choose two different people.", view: "View relationship", e_twice: "{p} is already chosen as a parent.",
+    offline_person: "You're offline. Creating a person needs a connection; what you typed stays here.",
+    offline_remove: "You're offline. Removing needs a connection.", readonly_action: "Your access doesn't allow changes.",
+    ended_q: "Has this relationship ended?", ended_no: "Not ended, or not known", ended_yes: "Ended",
+    end_unknown: "Leave the date empty if it isn't known.", clear_note: "Saving removes the end date and how it ended.",
     w_bio: "{c} would have more than two biological parents.", w_bio_ok: "This is correct",
     i_existing: "{a} and {b} already have: {list}. Saving adds another partnership.",
     np_title: "New person", given: "Given names", sur1: "First surname", sur2: "Second surname", born: "Born",
@@ -333,7 +337,11 @@ const STR = {
     conflict: "Alguien ha cambiado esta familia mientras editabas. Tus elecciones se mantienen.", reload: "Cargar lo último y revisar",
     discard_q: "¿Descartar esta relación? No se ha guardado nada.", keep: "Seguir editando", discard: "Descartar",
     e_cycle: "{c} no puede ser hijo/a de {p}: {c} ya es progenitor/a o antepasado/a de {p}.", e_dup: "{c} ya es hijo/a de esta familia.",
-    e_same: "Elige dos personas distintas.", view: "Ver relación",
+    e_same: "Elige dos personas distintas.", view: "Ver relación", e_twice: "{p} ya está elegido/a como progenitor/a.",
+    offline_person: "Sin conexión. Para crear una persona hace falta conexión; lo que escribiste se mantiene aquí.",
+    offline_remove: "Sin conexión. Para quitar hace falta conexión.", readonly_action: "Tu acceso no permite cambios.",
+    ended_q: "¿Ha terminado esta relación?", ended_no: "No ha terminado o no se sabe", ended_yes: "Terminó",
+    end_unknown: "Deja la fecha vacía si no se conoce.", clear_note: "Al guardar se quitan la fecha de fin y cómo terminó.",
     w_bio: "{c} tendría más de dos progenitores biológicos.", w_bio_ok: "Es correcto",
     i_existing: "{a} y {b} ya tienen: {list}. Al guardar se añade otra relación.",
     np_title: "Persona nueva", given: "Nombres", sur1: "Primer apellido", sur2: "Segundo apellido", born: "Nacimiento",
@@ -367,6 +375,7 @@ function baseData() {
       luis: { id: "luis", given: "Luis", sur: "Ortega", born: "1970", died: "", x: 520, y: 200 },
       sofia: { id: "sofia", given: "Sofía", sur: "Ortega Romero", born: "2001", died: "", x: 405, y: 360 },
       pedro: { id: "pedro", given: "Pedro", sur: "Gómez", born: "1969", died: "", x: 760, y: 40 },
+      rosa: { id: "rosa", given: "Rosa", sur: "Vidal", born: "1971", died: "", x: 760, y: 200 },
     },
     // Off the current canvas: found only through search (FT-114).
     offCanvas: {
@@ -379,6 +388,8 @@ function baseData() {
         children: [{ id: "carlos", rel: "BIOLOGICAL" }, { id: "ana", rel: "BIOLOGICAL" }] },
       { id: "f2", p1: "ana", p2: "luis", type: "MARRIAGE", start: "1998", end: "2012", endReason: "DIVORCE", version: 5,
         children: [{ id: "sofia", rel: "BIOLOGICAL" }] },
+      // As migrated from a legacy DIVORCED union with no recorded end date (S22).
+      { id: "f3", p1: "luis", p2: "rosa", type: "MARRIAGE", start: "1993", end: "", endReason: "DIVORCE", version: 2, children: [] },
     ],
     seq: 1,
   };
@@ -416,9 +427,40 @@ function isAncestor(anc, pid) {          // is `anc` a parent/ancestor of `pid`?
 function pairFamilies(p, q) {
   return D().families.filter(f => q ? ((f.p1 === p && f.p2 === q) || (f.p1 === q && f.p2 === p)) : ((f.p1 === p && !f.p2) || (f.p2 === p && !f.p1)));
 }
+// An ended relationship with an unknown end date reads "1993–?"; one not ended reads "1998–".
 function famDates(f) {
-  if (!f.start && !f.end) return "";
-  return ` · ${f.start || "?"}–${f.end || ""}`;
+  if (!f.start && !f.end && !f.endReason) return "";
+  return ` · ${f.start || "?"}–${f.end || (f.endReason ? "?" : "")}`;
+}
+const endedOf = d => d.ended === "yes" ? { end: d.end, endReason: d.endReason || "UNKNOWN" } : { end: "", endReason: "" };
+// Distinct people who would be biological parents of `child` after a change to one link (new or edited).
+function bioParentsAfter(child, { familyId = null, parents = [], rel }) {
+  const set = new Set();
+  const fams = famsOfChild(child);
+  for (const f of fams) {
+    const r = f.id === familyId ? rel : f.children.find(c => c.id === child).rel;
+    if (r === "BIOLOGICAL") partnersOf(f).forEach(p => set.add(p));
+  }
+  if (rel === "BIOLOGICAL" && !fams.some(f => f.id === familyId)) parents.forEach(p => set.add(p));
+  return set.size;
+}
+// People a chooser must not offer for `slot`, so nobody fills two places in one draft.
+function excludedFor(d, slot) {
+  const ro = roles(d), s = new Set([d.a]);
+  if (d.mode === "familyChild" && d.familyId) partnersOf(fam(d.familyId)).forEach(p => s.add(p));
+  if (slot === "other") [ro.parent, ro.child, d.b].forEach(x => x && s.add(x));
+  else [d.other, ro.parent].forEach(x => x && s.add(x));
+  return s;
+}
+function pickable(d, slot = d.pickFor) {
+  const ex = excludedFor(d, slot);
+  return [...Object.values(D().people), ...Object.values(D().offCanvas)].filter(p => !ex.has(p.id)).map(p => p.id);
+}
+// Every change in the prototype goes through this, using the current connection and access.
+function blockedReason(kind) {
+  if (!canEdit()) return t("readonly_action");
+  if (!S.online) return t(kind === "person" ? "offline_person" : kind === "remove" ? "offline_remove" : "offline");
+  return null;
 }
 function famLabel(f) {
   const ps = partnersOf(f);
@@ -433,7 +475,7 @@ const hasPointer = () => S.device === "desktop" || S.device === "tablet";
 function newDraft(o) {
   return Object.assign({
     mode: "connect", a: null, b: null, category: null,
-    ptype: null, start: "", end: "", endReason: "",
+    ptype: null, start: "", ended: null, end: "", endReason: "", hadEnd: false, npStatus: null,
     other: undefined, familyId: null, rel: null, bioOk: false,
     shared: null, sharedParent: null, sibFamily: null,
     view: "main", pickFor: null, query: "", np: null, created: [],
@@ -453,13 +495,19 @@ function resolve(d) {
   if (d.mode === "editFamily") {
     const f = fam(d.editFamilyId);
     if (!d.ptype) r.missing.push("ptype");
-    r.summary = t("s_partners", { a: first(f.p1), b: first(f.p2), type: t(d.ptype || f.type), dates: famDates({ start: d.start, end: d.end }) });
-    r.ops.push({ op: "PUT", path: `/trees/t1/unions/${f.id}?version=${f.version}`, body: { partner1Id: f.p1, partner2Id: f.p2, type: d.ptype, startDate: d.start || null, endDate: d.end || null, endReason: d.endReason || null } });
+    if (!d.ended) r.missing.push("ended");
+    const e = endedOf(d);
+    r.summary = t("s_partners", { a: first(f.p1), b: first(f.p2), type: t(d.ptype || f.type), dates: famDates({ start: d.start, ...e }) });
+    r.ops.push({ op: "PUT", path: `/trees/t1/unions/${f.id}?version=${f.version}`, body: { partner1Id: f.p1, partner2Id: f.p2, type: d.ptype, startDate: d.start || null, endDate: e.end || null, endReason: e.endReason || null } });
     return r;
   }
   if (d.mode === "editChild") {
     const f = fam(d.editChild.familyId);
     if (!d.rel) r.missing.push("rel");
+    // Same warning as for a new link, computed on the graph after this edit.
+    if (d.rel === "BIOLOGICAL" && bioParentsAfter(d.editChild.child, { familyId: f.id, rel: d.rel }) > 2) {
+      r.warnings.push(t("w_bio", { c: first(d.editChild.child) })); if (!d.bioOk) r.missing.push("bioOk");
+    }
     r.summary = t("s_child", { c: first(d.editChild.child), rel: t("rs_" + (d.rel || "BIOLOGICAL")), fam: famLabel(f) });
     r.ops.push({ op: "PUT", path: `/trees/t1/unions/${f.id}/children/${d.editChild.child}`, body: { relation: d.rel } });
     return r;
@@ -470,10 +518,12 @@ function resolve(d) {
 
   if (d.category === "partners") {
     if (!d.ptype) r.missing.push("ptype");
+    if (!d.ended) r.missing.push("ended");
     const existing = pairFamilies(d.a, d.b);
     if (existing.length) r.infos.push(t("i_existing", { a: first(d.a), b: first(d.b), list: existing.map(famShort).join("; ") }));
-    r.summary = t("s_partners", { a: first(d.a), b: first(d.b), type: t(d.ptype || "UNKNOWN"), dates: famDates({ start: d.start, end: d.end }) });
-    r.ops.push({ op: "POST", path: "/trees/t1/unions", body: { partner1Id: d.a, partner2Id: d.b, type: d.ptype, startDate: d.start || null, endDate: d.end || null, endReason: d.endReason || null } });
+    const e = endedOf(d);
+    r.summary = t("s_partners", { a: first(d.a), b: first(d.b), type: t(d.ptype || "UNKNOWN"), dates: famDates({ start: d.start, ...e }) });
+    r.ops.push({ op: "POST", path: "/trees/t1/unions", body: { partner1Id: d.a, partner2Id: d.b, type: d.ptype, startDate: d.start || null, endDate: e.end || null, endReason: e.endReason || null } });
     return r;
   }
 
@@ -500,14 +550,13 @@ function resolve(d) {
     }
   }
   const parents = family ? partnersOf(family) : [ro.parent, d.other].filter(Boolean);
+  if (new Set(parents).size !== parents.length) r.errors.push(t("e_twice", { p: first(parents[0]) }));
   if (ro.child && parents.includes(ro.child)) r.errors.push(t("e_same"));
   for (const p of parents) if (ro.child && p !== ro.child && isAncestor(ro.child, p)) { r.errors.push(t("e_cycle", { c: first(ro.child), p: first(p) })); break; }
   if (family && family.children.some(c => c.id === ro.child)) r.errors.push(t("e_dup", { c: first(ro.child) }));
   if (!d.rel) r.missing.push("rel");
-  if (d.rel === "BIOLOGICAL" && ro.child) {
-    const bio = new Set(famsOfChild(ro.child).filter(f => f.children.find(c => c.id === ro.child).rel === "BIOLOGICAL").flatMap(partnersOf));
-    parents.forEach(p => bio.add(p));
-    if (bio.size > 2) { r.warnings.push(t("w_bio", { c: first(ro.child) })); if (!d.bioOk) r.missing.push("bioOk"); }
+  if (d.rel === "BIOLOGICAL" && ro.child && bioParentsAfter(ro.child, { familyId: family ? family.id : null, parents, rel: d.rel }) > 2) {
+    r.warnings.push(t("w_bio", { c: first(ro.child) })); if (!d.bioOk) r.missing.push("bioOk");
   }
   r.family = family || null;
   const famText = family ? famLabel(family) : t("fam_new", { x: parents.map(first).join(S.lang === "es" ? " y " : " and ") });
@@ -527,7 +576,9 @@ function openEditor(o) {
   S.editor = newDraft(o);
   if (S.editor.mode === "editFamily") {
     const f = fam(S.editor.editFamilyId);
-    Object.assign(S.editor, { ptype: f.type, start: f.start, end: f.end, endReason: f.endReason || "" });
+    // Ended when the record has an end date or an end reason; a reason is shown even without a date.
+    const ended = !!(f.end || f.endReason);
+    Object.assign(S.editor, { ptype: f.type, start: f.start, ended: ended ? "yes" : "no", end: f.end, endReason: f.endReason || (ended ? "UNKNOWN" : ""), hadEnd: ended });
   }
   if (S.editor.mode === "editChild") S.editor.rel = fam(S.editor.editChild.familyId).children.find(c => c.id === S.editor.editChild.child).rel;
   render(); focusFirst();
@@ -551,6 +602,7 @@ function chooseTarget(pid) {
   const tg = S.target; if (!tg) return;
   if (pid === tg.source && tg.purpose !== "otherParent") { say(t("e_same")); return; }
   S.target = null;
+  if (tg.resume && excludedFor(tg.resume, tg.resume.pickFor).has(pid)) { S.target = tg; say(t("e_same")); return; }   // already in the draft
   if (tg.resume) { S.editor = tg.resume; applyPick(tg.resume.pickFor, pid); S.editor.view = "main"; }
   else openEditor({ mode: "connect", a: tg.source, b: pid, origin: tg.source, fromTarget: { source: tg.source, purpose: tg.purpose } });
   render(); focusFirst();
@@ -565,6 +617,7 @@ function needsApproval(d) { return S.role === "contributor" && !!d; }
 function save() {
   const d = S.editor; const r = resolve(d);
   if (r.missing.length || r.errors.length) return;
+  if (!canEdit()) { S.editor = null; render(); say(t("readonly_action")); return; }
   if (!S.online) { d.status = "offline"; render(); say(t("offline")); return; }
   if (S.conflict) { S.conflict = false; d.status = "conflict"; render(); say(t("conflict")); return; }
   const requestId = rid();
@@ -593,13 +646,13 @@ function place(p, near, dir) {
 }
 function apply(d, r) {
   if (d.mode === "editFamily") {
-    const f = fam(d.editFamilyId); Object.assign(f, { type: d.ptype, start: d.start, end: d.end, endReason: d.endReason }); f.version++;
+    const f = fam(d.editFamilyId); Object.assign(f, { type: d.ptype, start: d.start, ...endedOf(d) }); f.version++;
     S.selFamily = f.id; S.selected = null; return;
   }
   if (d.mode === "editChild") { const f = fam(d.editChild.familyId); f.children.find(c => c.id === d.editChild.child).rel = d.rel; f.version++; return; }
   if (d.category === "partners") {
     bringOnCanvas(d.b, d.a, "right");
-    const f = { id: "f" + (++D().seq + 10), p1: d.a, p2: d.b, type: d.ptype, start: d.start, end: d.end, endReason: d.endReason, children: [], version: 1 };
+    const f = { id: "f" + (++D().seq + 10), p1: d.a, p2: d.b, type: d.ptype, start: d.start, ...endedOf(d), children: [], version: 1 };
     D().families.push(f); S.selFamily = f.id; S.selected = null; return;
   }
   const ro = roles(d);
@@ -617,6 +670,14 @@ function apply(d, r) {
   S.selFamily = f.id; S.selected = null;
 }
 // Cancel/✕ leave the whole flow; Back returns to choosing the second person when the editor came from there.
+function removeChild(childId) {
+  const f = fam(S.selFamily || S.selLink.split(":")[0]);
+  if (S.role === "contributor") { S.log.unshift({ kind: "queued", text: `DELETE /trees/t1/unions/${f.id}/children/${childId}\n→ 202: change proposal created` }); toast(t("submitted")); }
+  else { f.children = f.children.filter(c => c.id !== childId); f.version++; S.log.unshift({ kind: "applied", text: `DELETE /trees/t1/unions/${f.id}/children/${childId}\n→ 204: removed` }); toast(t("removed")); }
+  S.details = null; S.selLink = null; render();
+}
+// Changing access drops anything that could still write: the editor, choosing, menus and confirmations.
+function setRole(v) { S.role = v; S.editor = null; S.target = null; S.menu = null; S.details = null; }
 function closeEditor(force, viaBack) {
   const d = S.editor; if (!d) return;
   if (!force && d.dirty) { d.confirm = true; d.confirmVia = !!viaBack; render(); focusSel("#keep-btn"); return; }
@@ -753,6 +814,7 @@ function familyPanel(f, focusChild) {
   if (!f) return "";
   let h = `<div><div class="muted">${esc(t("details"))}</div><h3>${esc(famLabel(f))}</h3><div class="muted">${esc(famShort(f))}${f.endReason ? " · " + esc(t(f.endReason === "UNKNOWN" ? "ER_UNKNOWN" : f.endReason)) : ""}</div></div>`;
   const cf = S.details;
+  if (cf && cf.status === "offline") h += `<div class="msg warn" role="alert">${esc(t("offline_remove"))}</div>`;
   if (cf && cf.kind === "blocked") h += `<div class="msg warn" role="alert">${esc(t("blocked", { list: f.children.map(c => first(c.id)).join(", ") }))}<div class="acts"><button class="btn small" id="cf-ok" data-act="cfClose">${esc(t("keep"))}</button></div></div>`;
   if (cf && cf.kind === "rmFam") h += `<div class="msg err" role="alert">${esc(t("rm_fam_q", { fam: famLabel(f) }))}<div class="acts"><button class="btn small" id="cf-keep" data-act="cfClose">${esc(t("keep"))}</button><button class="btn danger small" id="cf-rm" data-act="rmFamYes">${esc(t("remove"))}</button></div></div>`;
   if (cf && cf.kind === "rmKid") h += `<div class="msg err" role="alert">${esc(t("rm_kid_q", { c: first(cf.child), fam: famLabel(f) }))}<div class="acts"><button class="btn small" id="cf-keep" data-act="cfClose">${esc(t("keep"))}</button><button class="btn danger small" id="cf-rm" data-act="rmKidYes" data-v="${cf.child}">${esc(t("remove"))}</button></div></div>`;
@@ -816,7 +878,7 @@ function editorMain(d) {
     return h + `<div class="msg warn" role="alertdialog" aria-labelledby="cf-q"><span id="cf-q">${esc(t("discard_q"))}</span><div class="acts"><button class="btn" id="keep-btn" data-act="keep">${esc(t("keep"))}</button><button class="btn danger" id="discard-btn" data-act="discard">${esc(t("discard"))}</button></div></div>`;
   }
   if (d.mode === "editFamily") return h + partnerFields(d) + footer(d, r);
-  if (d.mode === "editChild") return h + `<p class="muted">${esc(name(d.editChild.child))} · ${esc(famLabel(fam(d.editChild.familyId)))}</p>` + relField(d, r) + footer(d, r);
+  if (d.mode === "editChild") return h + `<p class="muted">${esc(name(d.editChild.child))} · ${esc(famLabel(fam(d.editChild.familyId)))}</p>` + relField(d, r) + messages(r) + footer(d, r);
 
   const slotRole = { partner: "r_partner", parent: "r_parent", child: "r_child", sibling: "r_sibling", familyChild: "r_child", connect: "r_partner" }[d.mode];
   if (d.mode === "connect") h += `<div class="who"><b>${esc(name(d.a))}</b><span class="muted">↔</span><b>${esc(name(d.b))}</b></div>`;
@@ -836,14 +898,23 @@ function editorMain(d) {
   }
   return h + messages(r) + footer(d, r);
 }
+// "Has this relationship ended?" is its own choice, so a known ending with an unknown date can be recorded.
 function partnerFields(d) {
-  const showReason = !!d.end;
-  return `<fieldset class="req ${d.tried && !d.ptype ? "missing" : ""}"><legend>${esc(t("ptype"))}</legend>`
+  let h = `<fieldset class="req ${d.tried && !d.ptype ? "missing" : ""}"><legend>${esc(t("ptype"))}</legend>`
     + ["MARRIAGE", "PARTNERSHIP", "UNKNOWN"].map(v => radio("ptype", v, d.ptype, t(v))).join("") + `</fieldset>`
-    + `<div class="grid2"><div class="txt"><label for="f-start">${esc(t("start"))}</label><input id="f-start" data-field="start" value="${esc(d.start)}" inputmode="text"></div>`
-    + `<div class="txt"><label for="f-end">${esc(t("end"))}</label><input id="f-end" data-field="end" value="${esc(d.end)}"></div></div><div class="muted">${esc(t("date_hint"))}</div>`
-    + (showReason ? `<div class="txt"><label for="f-reason">${esc(t("end_reason"))}</label><select id="f-reason" data-field="endReason">`
-      + [["", "er_none"], ["DIVORCE", "DIVORCE"], ["SEPARATION", "SEPARATION"], ["DEATH", "DEATH"], ["UNKNOWN", "ER_UNKNOWN"]].map(([v, k]) => `<option value="${v}" ${d.endReason === v ? "selected" : ""}>${esc(t(k))}</option>`).join("") + `</select></div>` : "");
+    + `<div class="txt"><label for="f-start">${esc(t("start"))}</label><input id="f-start" data-field="start" value="${esc(d.start)}"></div><div class="muted">${esc(t("date_hint"))}</div>`
+    + `<fieldset class="req ${d.tried && !d.ended ? "missing" : ""}"><legend>${esc(t("ended_q"))}</legend>`
+    + radio("ended", "no", d.ended, t("ended_no")) + radio("ended", "yes", d.ended, t("ended_yes")) + `</fieldset>`;
+  if (d.ended === "yes") {
+    const reason = d.endReason || "UNKNOWN";
+    h += `<div class="grid2"><div class="txt"><label for="f-end">${esc(t("end"))}</label><input id="f-end" data-field="end" value="${esc(d.end)}"></div>`
+      + `<div class="txt"><label for="f-reason">${esc(t("end_reason"))}</label><select id="f-reason" data-field="endReason">`
+      + [["UNKNOWN", "ER_UNKNOWN"], ["DIVORCE", "DIVORCE"], ["SEPARATION", "SEPARATION"], ["DEATH", "DEATH"]].map(([v, k]) => `<option value="${v}" ${reason === v ? "selected" : ""}>${esc(t(k))}</option>`).join("")
+      + `</select></div></div><div class="muted">${esc(t("end_unknown"))}</div>`;
+  } else if (d.ended === "no" && d.hadEnd) {
+    h += `<div class="msg warn">${esc(t("clear_note"))}</div>`;
+  }
+  return h;
 }
 function relField(d) {
   return `<fieldset class="req ${d.tried && !d.rel ? "missing" : ""}"><legend>${esc(t("child_rel"))}</legend>`
@@ -851,7 +922,8 @@ function relField(d) {
 }
 function otherParentField(d, parent) {
   const partners = famsOfPartner(parent).map(f => partnersOf(f).find(p => p !== parent)).filter(Boolean);
-  const uniq = [...new Set(partners)];
+  const ex = excludedFor(d, "other");
+  const uniq = [...new Set(partners)].filter(q => !ex.has(q));
   let h = `<fieldset class="req ${d.tried && d.other === undefined ? "missing" : ""}"><legend>${esc(t("other_parent"))}</legend>`;
   h += uniq.map(q => radio("other", q, d.other, name(q), `${t("partners_of", { p: first(parent) })}: ${pairFamilies(parent, q).map(famShort).join("; ")}`)).join("");
   if (d.other && !uniq.includes(d.other)) h += radio("other", d.other, d.other, name(d.other));
@@ -919,19 +991,24 @@ function footer(d, r) {
 }
 function searchView(d) {
   const q = d.query.trim().toLowerCase();
-  const all = [...Object.values(D().people), ...Object.values(D().offCanvas)].filter(p => p.id !== d.a);
+  const all = pickable(d).map(P);
   const hits = q ? all.filter(p => name(p.id).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").includes(q.normalize("NFD").replace(/\p{M}/gu, ""))) : all;
   return head(t("sr_title"), true)
     + `<div class="txt"><label for="sr-q">${esc(t("sr_ph"))}</label><input id="sr-q" data-field="query" value="${esc(d.query)}" autocomplete="off"></div>`
     + `<ul class="results" id="sr-results">${hits.map(p => `<li><button id="hit-${p.id}" data-act="pick" data-v="${p.id}">${esc(name(p.id))} <small>${esc(years(p))}${onCanvas(p.id) ? "" : " · off this view"}</small></button></li>`).join("") || `<li class="muted">${esc(t("none"))}</li>`}</ul>`
     + `<button class="btn" id="sr-new" data-act="pickNew" data-v="${d.pickFor}">${esc(t("new_person"))}</button>`;
 }
+// Duplicate suggestions offer only people the draft may still use.
+function dupCandidates(d) {
+  const np = d.np, norm = s => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  if (np.given.trim().length < 2) return [];
+  return pickable(d).map(P).filter(p => norm(p.given).startsWith(norm(np.given.trim())) && (!np.sur1.trim() || norm(p.sur).startsWith(norm(np.sur1.trim()))));
+}
 function newPersonView(d) {
   const np = d.np;
-  const all = [...Object.values(D().people), ...Object.values(D().offCanvas)];
-  const norm = s => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
-  const dups = np.given.trim().length > 1 ? all.filter(p => norm(p.given).startsWith(norm(np.given.trim())) && (!np.sur1.trim() || norm(p.sur).startsWith(norm(np.sur1.trim())))) : [];
+  const dups = dupCandidates(d);
   return head(t("np_title"), true)
+    + (d.npStatus ? `<div class="msg warn" role="alert">${esc(t(d.npStatus === "offline" ? "offline_person" : "readonly_action"))}</div>` : "")
     + `<div class="grid2"><div class="txt"><label for="np-given">${esc(t("given"))}</label><input id="np-given" data-field="np.given" value="${esc(np.given)}"></div>`
     + `<div class="txt"><label for="np-born">${esc(t("born"))}</label><input id="np-born" data-field="np.born" value="${esc(np.born)}"></div>`
     + `<div class="txt"><label for="np-sur1">${esc(t("sur1"))}</label><input id="np-sur1" data-field="np.sur1" value="${esc(np.sur1)}"></div>`
@@ -965,9 +1042,10 @@ const SCEN = [
   ["S16", "Proposal (contributor outside the branch)", ["Simulate: Contributor, outside branch.", "Repeat S1: “Submitted for approval”, nothing drawn.", "Repeat S3: refused clearly, as it needs a new family (FT-113 until FT-122)."], "Queued changes are never drawn as saved."],
   ["S17", "Offline", ["Simulate: Offline. Fill any relationship and press Save.", "Switch back to Online and press Try again."], "The draft stays; nothing is queued or sent automatically."],
   ["S18", "Dirty dismissal and nested return", ["Start any relationship and choose a field.", "Press Back / Escape / Swipe down: a discard confirmation appears.", "Open Search, then Back: the draft is intact."], "Nothing is lost by accident; the tree underneath never navigates."],
-  ["S19", "Inspect, edit and remove", ["Tap the dot between Ana and Luis: details.", "Edit partnership: change how it ended.", "Remove partnership: blocked while Sofía is a child.", "Remove Sofía from the family: confirm names the consequence."], "No person is deleted; nothing cascades."],
+  ["S19", "Inspect, edit and remove", ["Tap the dot between Ana and Luis: details.", "Edit partnership: change how it ended.", "Remove partnership: blocked while Sofía is a child.", "Remove Sofía from the family: confirm names the consequence.", "Repeat the removal with Offline, then switch to Viewer while a confirmation is open."], "No person is deleted; nothing cascades. Offline keeps the confirmation and changes nothing; switching to Viewer closes it."],
   ["S20", "Viewer (read-only)", ["Simulate: Viewer. Select people and families."], "Details are readable; no edit actions or handles."],
   ["S21", "Conflict", ["Simulate: Next save hits a conflict. Edit Ana and Luis's partnership and Save."], "The draft stays; Load the latest and review."],
+  ["S22", "A known ending with an unknown date", ["Tap the dot between Luis and Rosa (a divorce migrated with no end date): Ended · Divorce shows.", "Edit partnership: the end date is empty and How it ended is Divorce.", "Edit Ana and Luis's partnership: clear the end date and Save; the divorce is kept.", "Add a partnership, choose Ended and leave everything empty: it saves as ended, reason Unknown."], "No date is invented; the reason is never hidden."],
 ];
 function renderControls() {
   const press = (sel, on) => document.querySelectorAll(sel).forEach(b => b.setAttribute("aria-pressed", on(b.dataset.v) ? "true" : "false"));
@@ -999,7 +1077,7 @@ document.addEventListener("click", e => {
   if (ctl) {
     const v = ctl.dataset.v;
     if (ctl.dataset.ctl === "device") { S.device = v; S.menu = null; }
-    if (ctl.dataset.ctl === "role") { S.role = v; S.editor = null; S.target = null; }
+    if (ctl.dataset.ctl === "role") setRole(v);
     if (ctl.dataset.ctl === "online") S.online = v === "1";
     if (ctl.dataset.ctl === "conflict") S.conflict = v === "1";
     if (ctl.dataset.ctl === "lang") S.lang = v;
@@ -1059,6 +1137,9 @@ function handleAct(a, v) {
     }
     case "createPerson": {
       if (!d.np.given.trim()) return;
+      const why = blockedReason("person");
+      if (why) { d.npStatus = canEdit() ? "offline" : "readonly"; render(); say(why); return; }   // what was typed stays
+      d.npStatus = null;
       const id = "p" + (++D().seq);
       const p = { id, given: d.np.given.trim(), sur: [d.np.sur1, d.np.sur2].map(s => s.trim()).filter(Boolean).join(" "), born: d.np.born.trim(), died: "" };
       // Saved now (a separate write) and shown on the tree straight away, so it stays visible if the relationship is cancelled.
@@ -1078,23 +1159,21 @@ function handleAct(a, v) {
     case "reloadReview": { const f = fam(d.editFamilyId) || (resolve(d).family); if (f) f.version++; d.status = null; render(); say(t("reload")); return; }
     case "viewFam": S.editor = null; S.selFamily = v; S.selected = null; render(); return;
     case "sibAddParent": openEditor({ mode: "parent", a: d.a, category: "bParent", origin: d.a }); return;
-    case "editFam": openEditor({ mode: "editFamily", editFamilyId: v, origin: null }); return;
-    case "editKid": { const [fid, cid] = v.split(":"); openEditor({ mode: "editChild", editChild: { familyId: fid, child: cid } }); return; }
-    case "famChild": openEditor({ mode: "familyChild", familyId: v, a: partnersOf(fam(v))[0], origin: null }); return;
-    case "rmFam": { const f = fam(S.selFamily || (S.selLink || "").split(":")[0]); S.details = { kind: f.children.length ? "blocked" : "rmFam" }; render(); focusSel("#cf-ok, #cf-keep"); return; }
-    case "rmKid": S.details = { kind: "rmKid", child: v }; render(); focusSel("#cf-keep"); return;
+    case "editFam": if (!canEdit()) return; openEditor({ mode: "editFamily", editFamilyId: v, origin: null }); return;
+    case "editKid": { if (!canEdit()) return; const [fid, cid] = v.split(":"); openEditor({ mode: "editChild", editChild: { familyId: fid, child: cid } }); return; }
+    case "famChild": if (!canEdit()) return; openEditor({ mode: "familyChild", familyId: v, a: partnersOf(fam(v))[0], origin: null }); return;
+    case "rmFam": { if (!canEdit()) return; const f = fam(S.selFamily || (S.selLink || "").split(":")[0]); S.details = { kind: f.children.length ? "blocked" : "rmFam" }; render(); focusSel("#cf-ok, #cf-keep"); return; }
+    case "rmKid": if (!canEdit()) return; S.details = { kind: "rmKid", child: v }; render(); focusSel("#cf-keep"); return;
     case "cfClose": S.details = null; render(); return;
-    case "rmFamYes": {
+    case "rmFamYes": case "rmKidYes": {
+      // Rechecked at the moment of confirming: access may have changed since the confirmation opened.
+      if (!canEdit()) { S.details = null; render(); say(t("readonly_action")); return; }
+      if (!S.online) { if (S.details) S.details.status = "offline"; render(); say(t("offline_remove")); return; }
+      if (a === "rmKidYes") { removeChild(v); return; }
       const f = fam(S.selFamily || S.selLink.split(":")[0]);
       if (canEdit() && S.role === "contributor") { S.log.unshift({ kind: "queued", text: `DELETE /trees/t1/unions/${f.id}?version=${f.version}\n→ 202: change proposal created` }); toast(t("submitted")); }
       else { D().families = D().families.filter(x => x !== f); S.log.unshift({ kind: "applied", text: `DELETE /trees/t1/unions/${f.id}?version=${f.version}\n→ 204: removed` }); toast(t("removed")); }
       S.details = null; S.selFamily = null; S.selLink = null; render(); return;
-    }
-    case "rmKidYes": {
-      const f = fam(S.selFamily || S.selLink.split(":")[0]);
-      if (S.role === "contributor") { S.log.unshift({ kind: "queued", text: `DELETE /trees/t1/unions/${f.id}/children/${v}\n→ 202: change proposal created` }); toast(t("submitted")); }
-      else { f.children = f.children.filter(c => c.id !== v); f.version++; S.log.unshift({ kind: "applied", text: `DELETE /trees/t1/unions/${f.id}/children/${v}\n→ 204: removed` }); toast(t("removed")); }
-      S.details = null; S.selLink = null; render(); return;
     }
     case "emptyNew": {
       const src = S.menu.source; S.menu = null;
@@ -1126,11 +1205,8 @@ document.addEventListener("input", e => {
   const d = S.editor;
   if (f.startsWith("np.")) {
     d.np[f.slice(3)] = el.value; d.dirty = true;
-    const all = [...Object.values(D().people), ...Object.values(D().offCanvas)];
-    const norm = s => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
     const np = d.np;
-    const dups = np.given.trim().length > 1 ? all.filter(p => norm(p.given).startsWith(norm(np.given.trim())) && (!np.sur1.trim() || norm(p.sur).startsWith(norm(np.sur1.trim())))) : [];
-    document.getElementById("np-dups").innerHTML = dupsHTML(dups);
+    document.getElementById("np-dups").innerHTML = dupsHTML(dupCandidates(d));
     const c = document.getElementById("np-create"); if (np.given.trim()) c.removeAttribute("aria-disabled"); else c.setAttribute("aria-disabled", "true");
     return;
   }
