@@ -148,20 +148,22 @@ person on the tree says "Choose two different people." and keeps choosing. The
   access closes any open editor or confirmation; nothing writes after it. The server
   remains the authority; these rules keep the app from offering what it can't do.
 
-### 3.7 What is sent (sketch for FT-113)
+### 3.7 What is sent (FT-113, as built)
 
 Every create carries a `requestId` made once per confirmation and reused on retries.
+A link or relation change, or a change of a family's partners, that gives a child more
+than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until resent with `confirmBiologicalParents: true`
+(the editor's **This is correct**). Errors the editor explains carry a `code`
+(`ApiErrorCodes`).
 
 | Save | Request |
 | --- | --- |
 | Partnership | `POST /trees/{t}/unions` `{partner1Id, partner2Id, type, startDate, endDate, endReason, requestId}` |
-| Child to an existing family | `POST /trees/{t}/unions/{u}/children` `{childId, relation, requestId}` |
-| Child with a new family | `POST /trees/{t}/unions/with-child` `{partner1Id, partner2Id?, type: UNKNOWN, childId, relation, requestId}` (one transaction) |
-| Edit partnership | `PUT /trees/{t}/unions/{u}?version=` (existing route, plus `endReason`) |
-| Change child's relationship | `PUT …/unions/{u}/children/{child}` (existing route) |
+| Child to an existing family | `POST /trees/{t}/unions/{u}/children` `{childId, relation, requestId, confirmBiologicalParents}` |
+| Child with a new family | `POST /trees/{t}/unions/with-child` `{partner1Id, partner2Id?, type: UNKNOWN, childId, relation, requestId, confirmBiologicalParents}` (one transaction; `403` `NEEDS_APPROVAL_COMBINED` when it would need approval) |
+| Edit partnership | `PUT /trees/{t}/unions/{u}` with `version` in the body (existing route, plus `endReason`) |
+| Change child's relationship | `PUT …/unions/{u}/children/{child}` (existing route, plus `confirmBiologicalParents`) |
 | Remove a child from a family / a partnership | existing `DELETE` routes with `version` |
-
-Route names are illustrative; FT-113 fixes them.
 
 ## 4. Inspect, edit, remove (FT-120)
 
@@ -271,11 +273,12 @@ family-level values, and editing one parent's type without changing the other's.
    nullable `end_reason` (UNKNOWN, DIVORCE, SEPARATION, DEATH). Existing `DIVORCED`
    becomes Marriage + `end_reason = DIVORCE`, keeping `end_date` exactly as stored
    (often none); `MARRIED`/`PARTNERS`/`UNKNOWN` map one to one with no reason. "Ended"
-   is derived (an end date or an end reason), so no extra column is needed. Recommended
-   home: FT-113, which already touches union writes; it can be split out at approval.
+   is derived (an end date or an end reason), so no extra column is needed. **Done in
+   FT-113** (V13).
 2. **Relationship label rename.** "Birth" becomes "Biological" in the UI only;
-   the stored `BIRTH` value stays (no migration).
-3. **New family from parenthood** is recorded with type Unknown (FT-113's one-step save).
+   the stored `BIRTH` value stays (no migration). **Done in FT-113.**
+3. **New family from parenthood** is recorded with type Unknown (FT-113's one-step save;
+   today's *Link child* form defaults a new union to Unknown).
 4. **Prototype-only simplifications** that implementation must not copy: hand-placed
    card positions (the app keeps automatic layout), every contributor save treated as
    outside the branch, and the simulated conflict.

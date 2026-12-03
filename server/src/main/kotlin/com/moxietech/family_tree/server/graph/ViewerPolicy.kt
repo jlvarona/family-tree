@@ -49,7 +49,7 @@ class ViewerPolicy(private val visibility: PersonVisibility) {
     fun project(union: Union, children: List<UnionChild>, hidden: Set<PersonId>): UnionDto {
         val dto = union.toDto(children)
         val hasHiddenPartner = union.partner1Id in hidden || union.partner2Id?.let { it in hidden } == true
-        return if (hasHiddenPartner) dto.copy(startDate = null, endDate = null) else dto
+        return if (hasHiddenPartner) dto.copy(startDate = null, endDate = null, endReason = null) else dto
     }
 
     /** The events of [person] this caller may see: all of them, or none for a hidden person. */

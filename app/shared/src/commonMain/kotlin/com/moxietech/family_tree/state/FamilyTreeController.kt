@@ -7,7 +7,8 @@ import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.proposals.ProposalOperation
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.CreatePersonRequest
-import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.ApiErrorCodes
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
 import com.moxietech.family_tree.api.MergePeopleRequest
 import com.moxietech.family_tree.api.MergePeopleResponse
 import com.moxietech.family_tree.api.PersonDto
@@ -50,6 +51,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
 /**
  * Drives the web workflow: session, routing, loading and the owner's create
@@ -275,10 +278,11 @@ class FamilyTreeController(
     }
 
     /**
-     * Links a child through the union the user chose: an existing union of
-     * exactly these parents, or a new one of the chosen type. If the new union
-     * is created but the child request fails, the error is shown and the form
-     * is pointed at the created union so a retry doesn't create another.
+     * Links a child through the union the user chose: an existing union of exactly these
+     * parents, or a new one of the chosen type. FT-113: a new union and the link are saved
+     * in one step (`createUnionWithChild`), so a failure leaves no union behind, and every
+     * create carries a request ID made once per confirmation and reused while the user
+     * retries that same link, so a retry after a lost response never saves it twice.
      */
     fun linkChild(input: LinkChildInput, onLinked: () -> Unit) {
         val screen = _state.value.treeScreen ?: return
@@ -292,50 +296,65 @@ class FamilyTreeController(
         if (choice is UnionChoice.Existing && unionsForParents(graph, parentId, otherId).none { it.id == choice.unionId }) {
             return formError(FormError.UNION_REQUIRED)
         }
+        val (sent, requestId) = linkRequestFor(input)
         submit { owner, version ->
-            var createdUnionId: String? = null
+            fun done(notice: Notice) {
+                if (linkRequest?.second == requestId) linkRequest = null
+                updateScreen(owner, screen.instance) { it.copy(notice = notice) }
+                if (formIsCurrent(owner, version)) onLinked()
+            }
             try {
-                // FT-014: a write outside the caller's branches may be queued for review
-                // (202) instead of applied; the form closes with a notice saying which part:
-                // a queued union (the child can't be linked to it yet) or the child link.
-                fun queued(what: QueuedChange) {
-                    updateScreen(owner, screen.instance) { it.copy(notice = Notice.ChangeQueued(what)) }
-                    if (formIsCurrent(owner, version)) onLinked()
-                }
-                val unionId = when (choice) {
-                    is UnionChoice.Existing -> choice.unionId
-                    is UnionChoice.New -> when (
-                        val created = api.createUnion(
-                            screen.treeId,
-                            CreateUnionRequest(partner1Id = parentId, partner2Id = otherId, type = choice.type.name),
-                        )
-                    ) {
-                        is WriteResult.Applied -> created.value.id.also { createdUnionId = it }
-                        // No union exists yet, so the child can't be linked to it; the
-                        // reviewer decides on the union first.
-                        is WriteResult.Queued -> null
-                    }
-                }
-                if (!isCurrent(owner)) return@submit
-                if (unionId == null) {
-                    queued(QueuedChange.UNION)
-                } else {
-                    when (api.addChild(screen.treeId, unionId, AddUnionChildRequest(childId, input.relation.name))) {
-                        is WriteResult.Applied -> {
-                            updateScreen(owner, screen.instance) { it.copy(notice = Notice.ChildLinked) }
-                            if (formIsCurrent(owner, version)) onLinked()
+                when (choice) {
+                    is UnionChoice.Existing -> {
+                        val request = AddUnionChildRequest(childId, sent.relation.name, requestId, sent.confirmBiologicalParents)
+                        when (api.addChild(screen.treeId, choice.unionId, request)) {
+                            is WriteResult.Applied -> if (isCurrent(owner)) done(Notice.ChildLinked)
+                            // FT-014: outside the caller's branches the link may be queued for review.
+                            is WriteResult.Queued -> if (isCurrent(owner)) done(Notice.ChangeQueued(QueuedChange.CHILD_LINK))
                         }
-                        is WriteResult.Queued -> queued(QueuedChange.CHILD_LINK)
+                    }
+                    is UnionChoice.New -> {
+                        api.createUnionWithChild(
+                            screen.treeId,
+                            CreateUnionWithChildRequest(
+                                partner1Id = parentId,
+                                partner2Id = otherId,
+                                type = choice.type.name,
+                                childId = childId,
+                                relation = sent.relation.name,
+                                requestId = requestId,
+                                confirmBiologicalParents = sent.confirmBiologicalParents,
+                            ),
+                        )
+                        if (isCurrent(owner)) done(Notice.ChildLinked)
                     }
                 }
             } catch (e: ApiException) {
-                if (formIsCurrent(owner, version)) {
-                    _state.update { it.copy(form = FormState(error = formErrorFor(e.failure), createdUnionId = createdUnionId)) }
-                }
+                if (formIsCurrent(owner, version)) formError(formErrorFor(e))
             }
-            // Either way the graph may have changed (a new union), so show the saved state.
             if (isCurrent(owner)) refreshTree(screen.instance)
         }
+    }
+
+    /**
+     * FT-113: the link the user last confirmed and its request ID. Pressing Save again on the
+     * same values reuses the ID (a retry); any change, including confirming a third biological
+     * parent, is a new confirmation with a new ID. Dropped once the link is saved or queued,
+     * and when the session ends or another account signs in ([resetSession]).
+     */
+    private var linkRequest: Pair<LinkChildInput, String>? = null
+
+    /**
+     * The submission to send for [input] and its request ID. A plain Save of the values the
+     * user already confirmed with *This is correct* retries that confirmed submission (its
+     * confirmation and ID), so a save whose response was lost is replayed, never saved
+     * again (PR #40 review). Changing any value starts a new one without the confirmation.
+     */
+    private fun linkRequestFor(input: LinkChildInput): Pair<LinkChildInput, String> {
+        linkRequest?.let { (previous, id) ->
+            if (previous == input || previous == input.copy(confirmBiologicalParents = true)) return previous to id
+        }
+        return (input to newRequestId()).also { linkRequest = it }
     }
 
     // --- FT-011: accepting an invitation link ---------------------------------------------
@@ -1458,7 +1477,7 @@ class FamilyTreeController(
             try {
                 block(owner, version)
             } catch (e: ApiException) {
-                if (formIsCurrent(owner, version)) formError(formErrorFor(e.failure))
+                if (formIsCurrent(owner, version)) formError(formErrorFor(e))
             } finally {
                 if (formIsCurrent(owner, version)) _state.update { it.copy(form = it.form.copy(submitting = false)) }
             }
@@ -1507,6 +1526,9 @@ class FamilyTreeController(
         CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
 
     private fun resetSession() {
+        // FT-113 (PR #40 review): a confirmation and its request ID belong to the session
+        // that made them; a later session (or another account) confirms for itself.
+        linkRequest = null
         cancelCitationWork()
         sessionScope.cancel()
         sessionScope = newSessionScope()
@@ -1618,6 +1640,20 @@ class FamilyTreeController(
             ApiFailure.UNAVAILABLE -> JoinError.UNAVAILABLE
             ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER -> JoinError.SERVER
         }
+
+        /** FT-113: the server's error code first, when it names something the form explains. */
+        internal fun formErrorFor(e: ApiException): FormError = when (e.code) {
+            ApiErrorCodes.NEEDS_APPROVAL_COMBINED -> FormError.NEEDS_APPROVAL_COMBINED
+            ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS -> FormError.TOO_MANY_BIOLOGICAL_PARENTS
+            ApiErrorCodes.RELATIONSHIP_CYCLE -> FormError.RELATIONSHIP_CYCLE
+            ApiErrorCodes.SAME_PERSON -> FormError.SAME_PERSON
+            ApiErrorCodes.DUPLICATE_CHILD_LINK -> FormError.ALREADY_LINKED
+            else -> formErrorFor(e.failure)
+        }
+
+        /** FT-113: a new request ID, made once per confirmation. */
+        @OptIn(ExperimentalUuidApi::class)
+        internal fun newRequestId(): String = Uuid.random().toString()
 
         internal fun formErrorFor(failure: ApiFailure): FormError = when (failure) {
             ApiFailure.CONFLICT -> FormError.ALREADY_LINKED

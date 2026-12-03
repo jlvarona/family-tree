@@ -1,14 +1,15 @@
 package com.moxietech.family_tree.server.errors
 
-class ValidationException(val errors: List<String>) : RuntimeException(errors.joinToString("; "))
+/** FT-113: [code] is an `ApiErrorCodes` value the client can act on, or null. */
+class ValidationException(val errors: List<String>, val code: String? = null) : RuntimeException(errors.joinToString("; "))
 
 class NotFoundException(message: String) : RuntimeException(message)
 
 /** The caller is authenticated but has no grant covering the requested tree/branch. */
-class ForbiddenException(message: String) : RuntimeException(message)
+class ForbiddenException(message: String, val code: String? = null) : RuntimeException(message)
 
 /** The request conflicts with existing state, such as a link that already exists (FT-070). */
-class ConflictException(message: String) : RuntimeException(message)
+class ConflictException(message: String, val code: String? = null) : RuntimeException(message)
 
 /**
  * FT-001: an update named a version that is no longer the stored one, because

@@ -1,7 +1,9 @@
 package com.moxietech.family_tree.server.graph
 
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
@@ -13,7 +15,15 @@ import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.Union
 import com.moxietech.family_tree.domain.UnionChild
 import com.moxietech.family_tree.domain.UnionId
+import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.relationships.RelationshipProblem
+import com.moxietech.family_tree.relationships.UnionKinds
+import com.moxietech.family_tree.server.collaboration.ChangeProposalRepository
+import com.moxietech.family_tree.server.collaboration.ChangeProposalViews
+import com.moxietech.family_tree.server.errors.ForbiddenException
+import com.moxietech.family_tree.server.graph.RelationshipChecks.toException
+import kotlinx.serialization.json.JsonPrimitive
 import com.moxietech.family_tree.format.GedcomDateParser
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
@@ -67,16 +77,66 @@ object UnionService {
         mode: WriteMode,
     ): WriteOutcome<UnionDto> {
         TreeService.getTreeForEditor(treeId, callerAccountId)
-        val valid = validUnion(request.partner1Id, request.partner2Id, request.type, request.startDate, request.endDate)
+        val valid = validUnion(request)
+        val requestId = WriteRequests.requestUuid(request.requestId)
 
         return withContext(DatabaseDispatcher) {
             transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
                 val treeUuid = Uuid.parse(treeId.value)
                 // Waits for a person merge in this tree, so a retired partner is a 404 (FT-007).
                 val scope = WriteAccess.begin(treeUuid, callerAccountId, ownerTakesSharedLock = true, mode = mode)
-                createUnionIn(scope, treeUuid, request, valid)
+                retrySafe(scope, treeUuid, requestId, WriteRequestOperation.CREATE_UNION, null, ProposalPayloads.of(request)) {
+                    createUnionIn(scope, treeUuid, request.copy(requestId = null), valid)
+                }
             }
         }
+    }
+
+    /**
+     * FT-113: [write] once per [requestId] (none: always). A repeated delivery of the same
+     * request returns what the first one created, shaped for the caller now, with no new
+     * audit entry; a delivery with another body is a `409`.
+     */
+    private fun retrySafe(
+        scope: WriteScope,
+        treeUuid: Uuid,
+        requestId: Uuid?,
+        operation: WriteRequestOperation,
+        target: String?,
+        body: JsonObject,
+        write: () -> WriteOutcome<UnionDto>,
+    ): WriteOutcome<UnionDto> {
+        if (requestId == null) return write()
+        val caller = Uuid.parse(scope.caller.value)
+        when (val claim = WriteRequests.claim(treeUuid, caller, requestId, operation, WriteRequests.fingerprint(operation, target, body))) {
+            is WriteRequests.Claim.Replay -> return replay(scope, treeUuid, claim)
+            WriteRequests.Claim.Fresh -> Unit
+        }
+        val outcome = write()
+        when (outcome) {
+            is WriteOutcome.Applied -> {
+                val unionUuid = Uuid.parse(outcome.value.id)
+                val childUuid = if (operation == WriteRequestOperation.CREATE_UNION) null else body.childUuid()
+                WriteRequests.record(treeUuid, caller, requestId, unionUuid, childUuid, null)
+            }
+            is WriteOutcome.Proposed -> WriteRequests.record(treeUuid, caller, requestId, null, null, Uuid.parse(outcome.proposal.id))
+        }
+        return outcome
+    }
+
+    private fun JsonObject.childUuid(): Uuid = Uuid.parse((getValue("childId") as JsonPrimitive).content)
+
+    /** What a request created, as it is now: the union (and the link), or the queued proposal. */
+    private fun replay(scope: WriteScope, treeUuid: Uuid, claim: WriteRequests.Claim.Replay): WriteOutcome<UnionDto> {
+        claim.proposalId?.let { id ->
+            val record = ChangeProposalRepository.find(treeUuid, id) ?: throw WriteRequests.alreadyApplied()
+            return WriteOutcome.Proposed(ChangeProposalViews.forProposer(record))
+        }
+        val unionUuid = claim.unionId ?: throw WriteRequests.alreadyApplied()
+        val union = UnionRepository.findById(treeUuid, unionUuid) ?: throw WriteRequests.alreadyApplied()
+        val children = UnionRepository.childrenOf(treeUuid, unionUuid)
+        if (claim.childId != null && children.none { it.childId.value == claim.childId.toString() }) throw WriteRequests.alreadyApplied()
+        return WriteOutcome.Applied(projectForCaller(scope, treeUuid, union, children))
     }
 
     /** The union create inside a write transaction [scope] began (live, proposal or approved replay). */
@@ -84,7 +144,7 @@ object UnionService {
         scope: WriteScope,
         treeUuid: Uuid,
         request: CreateUnionRequest,
-        valid: ValidUnion = validUnion(request.partner1Id, request.partner2Id, request.type, request.startDate, request.endDate),
+        valid: ValidUnion = validUnion(request),
         /** FT-016: restoring a deleted union keeps its ID and continues its version. */
         restore: Restore? = null,
     ): WriteOutcome<UnionDto> {
@@ -99,6 +159,7 @@ object UnionService {
                 type = valid.type,
                 startDate = valid.startDate,
                 endDate = valid.endDate,
+                endReason = valid.endReason,
                 id = restore?.id ?: Uuid.random(),
                 version = restore?.version ?: 1,
             )
@@ -126,25 +187,40 @@ object UnionService {
         val type: UnionType,
         val startDate: GedcomDate?,
         val endDate: GedcomDate?,
+        val endReason: UnionEndReason?,
     ) {
         val partners: List<Uuid> get() = listOfNotNull(partner1, partner2)
     }
 
-    private fun validUnion(partner1Id: String, partner2Id: String?, rawType: String, start: String?, end: String?): ValidUnion {
+    private fun validUnion(request: CreateUnionRequest): ValidUnion =
+        validUnion(request.partner1Id, request.partner2Id, request.type, request.startDate, request.endDate, request.endReason)
+
+    private fun validUnion(
+        partner1Id: String,
+        partner2Id: String?,
+        rawType: String,
+        start: String?,
+        end: String?,
+        rawEndReason: String?,
+    ): ValidUnion {
         val partner1Uuid = parseUuidField("partner1Id", partner1Id)
         val partner2Uuid = parseOptionalUuidField("partner2Id", partner2Id)
         // Compare parsed IDs, so two spellings of one UUID count as the same person (FT-070).
-        if (partner1Uuid == partner2Uuid) {
-            throw ValidationException(listOf("A union's two partners must be different people"))
-        }
-        val type = runCatching { UnionType.valueOf(rawType) }.getOrElse {
-            throw ValidationException(listOf("Unknown union type '$rawType'"))
-        }
+        if (partner1Uuid == partner2Uuid) throw samePartners()
+        val kind = unionKind(rawType, rawEndReason)
         val startDate = start?.let { GedcomDateParser.parse(it) }
         val endDate = end?.let { GedcomDateParser.parse(it) }
         Validation.validateDateOrder(startDate, endDate).requireValid()
-        return ValidUnion(partner1Uuid, partner2Uuid, type, startDate, endDate)
+        return ValidUnion(partner1Uuid, partner2Uuid, kind.type, startDate, endDate, kind.endReason)
     }
+
+    /** FT-113: the type and end reason, the former `DIVORCED` read as a marriage ended in divorce. */
+    private fun unionKind(rawType: String, rawEndReason: String?): UnionKinds.Parsed {
+        val errors = mutableListOf<String>()
+        return UnionKinds.parse(rawType, rawEndReason, errors) ?: throw ValidationException(errors)
+    }
+
+    private fun samePartners() = ValidationException(listOf("A union's two partners must be different people"), ApiErrorCodes.SAME_PERSON)
 
     /** FT-012: the caller needs live access to a partner or the child, and no gained reach. */
     suspend fun addChild(
@@ -165,6 +241,7 @@ object UnionService {
         TreeService.getTreeForEditor(treeId, callerAccountId)
         childRelation(request.relation)
         val unionUuid = parseUuidField("unionId", unionId.value)
+        val requestId = WriteRequests.requestUuid(request.requestId)
         // The duplicate check runs after the transaction has rolled back, so the 409
         // is never produced inside the failed write (FT-070).
         return duplicateChildAsConflict(unionUuid) {
@@ -173,17 +250,67 @@ object UnionService {
                     val treeUuid = Uuid.parse(treeId.value)
                     // A new child link is an ancestry edge: serialized with person merges (FT-007).
                     val scope = WriteAccess.begin(treeUuid, callerAccountId, ownerTakesSharedLock = true, mode = mode)
-                    addChildIn(scope, treeUuid, unionUuid, request)
+                    val body = ProposalPayloads.json.encodeToJsonElement(AddUnionChildRequest.serializer(), request) as JsonObject
+                    retrySafe(scope, treeUuid, requestId, WriteRequestOperation.ADD_CHILD, unionUuid.toString(), body) {
+                        addChildIn(scope, treeUuid, unionUuid, request.copy(requestId = null))
+                    }
                 }
             }
         }
     }
 
+    /**
+     * FT-113: a new family and [CreateUnionWithChildRequest.childId]'s link to it in one READ
+     * COMMITTED transaction, through the same union and child-link bodies (locks, checks,
+     * generation, one audit entry each), so either both are saved or neither is. A proposal
+     * holds one change only (until FT-122): when either part would be queued
+     * ([WriteMode.PROPOSE]), the whole save is refused with a `403`
+     * ([ApiErrorCodes.NEEDS_APPROVAL_COMBINED]) and nothing is written or queued. With
+     * proposals off, the usual `403` refusals apply.
+     */
+    internal suspend fun createUnionWithChildOutcome(
+        treeId: TreeId,
+        callerAccountId: AccountId,
+        request: CreateUnionWithChildRequest,
+        mode: WriteMode,
+    ): WriteOutcome<UnionDto> {
+        TreeService.getTreeForEditor(treeId, callerAccountId)
+        val valid = validUnion(request.union)
+        childRelation(request.relation)
+        val childUuid = parseUuidField("childId", request.childId)
+        if (childUuid in valid.partners) throw RelationshipProblem.SAME_PERSON.toException()
+        val requestId = WriteRequests.requestUuid(request.requestId)
+
+        return withContext(DatabaseDispatcher) {
+            transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
+                val treeUuid = Uuid.parse(treeId.value)
+                val scope = WriteAccess.begin(treeUuid, callerAccountId, ownerTakesSharedLock = true, mode = mode)
+                val body = ProposalPayloads.json.encodeToJsonElement(CreateUnionWithChildRequest.serializer(), request) as JsonObject
+                retrySafe(scope, treeUuid, requestId, WriteRequestOperation.CREATE_UNION_WITH_CHILD, null, body) {
+                    val union = createUnionIn(scope, treeUuid, request.union, valid).appliedOrNeedsApproval(scope)
+                    addChildIn(scope, treeUuid, Uuid.parse(union.id), request.child).also { it.appliedOrNeedsApproval(scope) }
+                }
+            }
+        }
+    }
+
+    /** FT-113: a part of the one-step save that would be queued refuses the whole save (rolled back). */
+    private fun WriteOutcome<UnionDto>.appliedOrNeedsApproval(scope: WriteScope): UnionDto = when (this) {
+        is WriteOutcome.Applied -> value
+        is WriteOutcome.Proposed -> throw ForbiddenException(needsApprovalMessage(scope.tree.id.value), ApiErrorCodes.NEEDS_APPROVAL_COMBINED)
+    }
+
+    fun needsApprovalMessage(treeId: String) =
+        "A new family with a child needs approval in tree $treeId, and it can't be queued as one change yet; " +
+            "someone who can approve it must create the family first"
+
     /** FT-070: a duplicate child link, detected after the rollback, is a 409. */
     internal inline fun <T> duplicateChildAsConflict(unionUuid: Uuid, block: () -> T): T = try {
         block()
     } catch (e: SQLException) {
-        if (e.isDuplicateUnionChild()) throw ConflictException("This person is already a child of union $unionUuid")
+        if (e.isDuplicateUnionChild()) {
+            throw ConflictException("This person is already a child of union $unionUuid", ApiErrorCodes.DUPLICATE_CHILD_LINK)
+        }
         throw e
     }
 
@@ -203,8 +330,10 @@ object UnionService {
         // FT-014: a link that already exists would be the FT-070 409 on insert; a proposal for
         // it is refused the same way rather than queued.
         if (UnionRepository.findChild(treeUuid, unionUuid, childUuid) != null) {
-            throw ConflictException("This person is already a child of union $unionUuid")
+            throw ConflictException("This person is already a child of union $unionUuid", ApiErrorCodes.DUPLICATE_CHILD_LINK)
         }
+        // FT-113: the same person twice, a cycle, or a third biological parent unconfirmed.
+        RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, relation, request.confirmBiologicalParents)
         return scope.tentatively({
             ProposalDraft(ProposalOperation.ADD_CHILD, unionUuid.toString(), null, ProposalPayloads.of(request))
         }) {
@@ -280,17 +409,13 @@ object UnionService {
         // The stored union, from this transaction, before anything in the body counts
         // (FT-012): a caller outside the branch learns nothing about the body's values.
         scope.requireRelationship(before.partnerUuids())
-        val type = runCatching { UnionType.valueOf(request.type) }.getOrElse {
-            throw ValidationException(listOf("Unknown union type '${request.type}'"))
-        }
+        val kind = unionKind(request.type, request.endReason)
         val startDate = request.startDate?.let { GedcomDateParser.parse(it) }
         val endDate = request.endDate?.let { GedcomDateParser.parse(it) }
         Validation.validateDateOrder(startDate, endDate).requireValid()
         val partner1Uuid = parseUuidField("partner1Id", request.partner1Id)
         val partner2Uuid = parseOptionalUuidField("partner2Id", request.partner2Id)
-        if (partner1Uuid == partner2Uuid) {
-            throw ValidationException(listOf("A union's two partners must be different people"))
-        }
+        if (partner1Uuid == partner2Uuid) throw samePartners()
         TreeScopedLookups.requirePerson(treeUuid, partner1Uuid)
         partner2Uuid?.let { TreeScopedLookups.requirePerson(treeUuid, it) }
         scope.requireRelationship(listOfNotNull(partner1Uuid, partner2Uuid))
@@ -301,6 +426,10 @@ object UnionService {
             listOfNotNull(partner1Uuid, partner2Uuid),
         )
         if (before.version != request.version) throw staleVersion("Union", before.id.value)
+        // FT-113: new partners must not be the family's children or below them, nor give a
+        // biological child a third biological parent unless confirmed.
+        val partners = listOfNotNull(partner1Uuid, partner2Uuid)
+        if (partners.toSet() != before.partnerUuids().toSet()) RelationshipChecks.requirePartners(scope, treeUuid, unionUuid, partners, request.confirmBiologicalParents)
         return scope.tentatively({
             ProposalDraft(ProposalOperation.UPDATE_UNION, unionUuid.toString(), before.version, ProposalPayloads.of(request))
         }) {
@@ -310,9 +439,10 @@ object UnionService {
                 expectedVersion = request.version,
                 partner1Id = partner1Uuid,
                 partner2Id = partner2Uuid,
-                type = type,
+                type = kind.type,
                 startDate = startDate,
                 endDate = endDate,
+                endReason = kind.endReason,
             ) ?: throw staleVersion("Union", before.id.value)
             // Partners can change (FT-010).
             GraphGeneration.advance(treeUuid)
@@ -388,6 +518,10 @@ object UnionService {
         val relation = childRelation(request.relation)
         val entityId = "$unionUuid:$childUuid"
         if (link.version != request.version) throw staleVersion("Child link", entityId)
+        // FT-113: becoming biological can give the child a third biological parent.
+        if (relation != link.relation) {
+            RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, relation, request.confirmBiologicalParents, relinking = true)
+        }
         return scope.tentatively({
             ProposalDraft(ProposalOperation.UPDATE_CHILD, entityId, link.version, ProposalPayloads.of(request))
         }) {
@@ -463,6 +597,8 @@ object UnionService {
             if (RecordDeletion.unionIsReferenced(treeUuid, unionUuid)) throw referenced("Union", before.id.value)
             if (UnionRepository.delete(treeUuid, unionUuid, expected) == 0) throw staleVersion("Union", before.id.value)
             if (RecordDeletion.isCited(treeUuid, RecordDeletion.UNION, unionUuid)) throw referenced("Union", before.id.value)
+            // FT-113: a request that created this union never replays it again.
+            WriteRequests.forgetUnion(treeUuid, unionUuid)
             GraphGeneration.advance(treeUuid)
             // Removing a link only shrinks branches, but it can leave a person the caller
             // created without relationships, which would make them the caller's again.
@@ -537,6 +673,8 @@ object UnionService {
             if (UnionRepository.deleteChild(treeUuid, unionUuid, childUuid, expected) == 0) {
                 throw staleVersion("Child link", entityId)
             }
+            // FT-113: a request that created this link never replays it, nor a later one of the same key.
+            WriteRequests.forgetChildLink(treeUuid, unionUuid, childUuid)
             GraphGeneration.advance(treeUuid)
             scope.requireNoGainedReach()
             val remaining = UnionRepository.childrenOf(treeUuid, unionUuid)

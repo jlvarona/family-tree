@@ -870,7 +870,9 @@ class GrantPrivacyTest {
             HttpMethod.Put, "${f.path}/unions/${a.id}", Actor.HOME_ONLY,
             encode(UpdateUnionRequest(f.id("uncle"), f.id("aunt"), "DIVORCED", startDate = "1971", version = a.version)),
         ).decoded<UnionDto>()
-        assertEquals("DIVORCED", kept.type)
+        // FT-113: the legacy DIVORCED is a marriage ended in divorce; how it ended is hidden with the dates.
+        assertEquals("MARRIED", kept.type)
+        assertNull(kept.endReason)
         assertEquals(setOf(f.id("uncle"), f.id("aunt")), setOf(kept.partner1Id, kept.partner2Id))
         assertEquals(listOf(f.id("cousin")), kept.children.map { it.childId })
         assertNull(kept.startDate, "aunt is hidden from the writer")

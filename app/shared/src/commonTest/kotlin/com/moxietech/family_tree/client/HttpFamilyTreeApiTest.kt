@@ -100,6 +100,25 @@ class HttpFamilyTreeApiTest {
     }
 
     @Test
+    fun theOneStepSavePostsToItsRouteAndErrorsKeepOnlyTheirCode() = runTest {
+        val union = """{"id":"u1","treeId":"t1","partner1Id":"a","partner2Id":null,"type":"UNKNOWN","startDate":null,"endDate":null,""" +
+            """"children":[{"childId":"c","relation":"BIRTH","version":7}],"version":1}"""
+        val refused = """{"message":"A new family with a child needs approval in tree t1","code":"NEEDS_APPROVAL_COMBINED"}"""
+        val api = api(Tokens(), HttpStatusCode.Created to union, HttpStatusCode.Forbidden to refused, HttpStatusCode.Conflict to "not json")
+        val request = com.moxietech.family_tree.api.CreateUnionWithChildRequest("a", null, "UNKNOWN", childId = "c", relation = "BIRTH", requestId = "r1")
+
+        assertEquals("u1", api.createUnionWithChild("t1", request).id)
+        assertEquals("http://localhost:3000/api/v1/trees/t1/unions/with-child", seen.last().first)
+        assertTrue("\"requestId\":\"r1\"" in sent.last().second.orEmpty())
+
+        val forbidden = assertFailsWith<ApiException> { api.createUnionWithChild("t1", request) }
+        assertEquals(ApiFailure.FORBIDDEN to "NEEDS_APPROVAL_COMBINED", forbidden.failure to forbidden.code)
+        // A body that isn't an error response still gives the failure, with no code.
+        val conflict = assertFailsWith<ApiException> { api.createUnionWithChild("t1", request) }
+        assertEquals(ApiFailure.CONFLICT to null, conflict.failure to conflict.code)
+    }
+
+    @Test
     fun capabilitiesAndProposalDecisionsUseTheTreeScopedRoutes() = runTest {
         val proposal = """{"id":"p1","treeId":"t1","operation":"UPDATE_PERSON","status":"APPLIED","reason":"OUTSIDE_BRANCH",""" +
             """"proposerAccountId":"me","createdAt":"2026-11-22T00:00:00Z","fields":[],"version":2}"""

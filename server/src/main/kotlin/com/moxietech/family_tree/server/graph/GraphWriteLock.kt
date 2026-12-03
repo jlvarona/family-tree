@@ -54,6 +54,24 @@ internal object GraphWriteLock {
     fun exclusive(treeId: Uuid) = acquire(treeId, "pg_advisory_xact_lock")
 
     /**
+     * FT-113: serializes the writers that check the shape of the tree's relationships
+     * (cycles, biological parents: `:core` `RelationshipRules`) before changing it: child-link
+     * create and update, a union update that changes partners, the one-step family save. The
+     * owner holds this lock only shared, so two of the owner's writes could otherwise each
+     * pass the check and together close a loop. Always taken after [shared] or [exclusive],
+     * never before, so the order stays fixed. A separate key space from the graph lock
+     * (PostgreSQL's two-integer form), exclusive for the rest of the transaction.
+     */
+    fun relationships(treeId: Uuid) {
+        val key = key(treeId)
+        val high = (key ushr 32).toInt()
+        val low = key.toInt()
+        transaction {
+            exec("select pg_advisory_xact_lock($high, $low)") { rs -> rs.next() }
+        }
+    }
+
+    /**
      * FT-012: whether the current transaction holds the exclusive lock for [treeId]
      * (`pg_locks` shows a bigint advisory key as its high half in `classid`, its low half
      * in `objid`, and `objsubid` 1). Used to check a precondition, never to decide access.

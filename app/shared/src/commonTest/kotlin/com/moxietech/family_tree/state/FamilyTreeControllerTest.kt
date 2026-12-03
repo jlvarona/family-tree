@@ -32,6 +32,9 @@ import com.moxietech.family_tree.media.MediaRules
 import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
+import com.moxietech.family_tree.api.ApiErrorCodes
+import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.DuplicateCandidateDto
 import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.MergePeopleRequest
@@ -65,6 +68,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 // Aliased so FakeApi's own graph()/person() members can't capture these calls.
@@ -235,9 +240,29 @@ class FamilyTreeControllerTest {
             return WriteResult.Applied(created)
         }
 
+        /** FT-113: every child-link and one-step request as sent (request IDs, confirmations). */
+        val addChildRequests = mutableListOf<AddUnionChildRequest>()
+        val withChildRequests = mutableListOf<CreateUnionWithChildRequest>()
+
+        /** Each addChild / one-step save fails with the next queued exception (with its code), if any. */
+        val addChildErrors = ArrayDeque<ApiException>()
+        val withChildErrors = ArrayDeque<ApiException>()
+
+        override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto {
+            calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${request.relation}"
+            withChildRequests += request
+            withChildErrors.removeFirstOrNull()?.let { throw it }
+            val created = unionOf("u-new-${++unionCount}", request.partner1Id, request.partner2Id, type = request.type)
+                .copy(children = listOf(UnionChildDto(request.childId, request.relation)))
+            graph = graph.copy(unions = graph.unions + created)
+            return created
+        }
+
         override suspend fun addChild(treeId: String, unionId: String, request: AddUnionChildRequest): WriteResult<UnionDto> {
             calls += "addChild:$unionId:${request.childId}:${request.relation}"
+            addChildRequests += request
             addChildFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            addChildErrors.removeFirstOrNull()?.let { throw it }
             if (queueChild) return queued("ADD_CHILD")
             return WriteResult.Applied(graph.unions.single { it.id == unionId })
         }
@@ -564,42 +589,170 @@ class FamilyTreeControllerTest {
     }
 
     @Test
-    fun newUnionIsCreatedWithTheChosenTypeEvenWhenOneExists() = runTest {
+    fun aNewUnionAndTheChildAreSavedInOneStepWithTheChosenType() = runTest {
         val controller = openTree()
+        var closed = false
 
-        controller.linkChild(LinkChildInput("mum", "dad", UnionChoice.New(UnionType.PARTNERS), "kid", ChildRelation.BIRTH)) {}
+        controller.linkChild(LinkChildInput("mum", "dad", UnionChoice.New(UnionType.PARTNERS), "kid", ChildRelation.BIRTH)) { closed = true }
         runCurrent()
 
-        assertTrue("createUnion:mum+dad:PARTNERS" in api.calls)
-        assertTrue("addChild:u-new-1:kid:BIRTH" in api.calls)
-        assertTrue(api.calls.none { it.startsWith("addChild:u1") })
+        assertTrue(closed)
+        assertTrue("withChild:mum+dad:PARTNERS:kid:BIRTH" in api.calls)
+        assertTrue(api.calls.none { it.startsWith("createUnion") || it.startsWith("addChild") })
+        assertNotNull(api.withChildRequests.single().requestId)
+        assertEquals(Notice.ChildLinked, controller.state.value.treeScreen?.notice)
     }
 
     @Test
-    fun retryAfterTheChildRequestFailsReusesTheCreatedUnion() = runTest {
-        api.addChildFailures += ApiFailure.UNAVAILABLE
+    fun aRetryOfTheSameLinkReusesItsRequestIdAndANewConfirmationGetsANewOne() = runTest {
+        api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
         val controller = openTree()
         var closed = false
         val input = LinkChildInput("mum", null, UnionChoice.New(UnionType.UNKNOWN), "kid", ChildRelation.BIRTH)
 
         controller.linkChild(input) { closed = true }
         runCurrent()
-
-        val form = controller.state.value.form
-        assertEquals(FormError.UNAVAILABLE, form.error, "the failure is shown, not dropped")
-        assertEquals("u-new-1", form.createdUnionId)
-        assertEquals(false, form.submitting)
+        assertEquals(FormState(error = FormError.UNAVAILABLE), controller.state.value.form, "the failure is shown, not dropped")
         assertEquals(false, closed)
-        assertTrue(controller.state.value.treeScreen!!.graph.valueOrNull!!.unions.any { it.id == "u-new-1" }, "graph reloaded")
 
-        // The dialog switches to the created union; the retry links through it.
-        controller.linkChild(input.copy(union = UnionChoice.Existing(form.createdUnionId!!))) { closed = true }
+        // Save again on the same values: the same request, so a lost response can't save it twice.
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        assertTrue(closed)
+        val (first, retry) = api.withChildRequests
+        assertEquals(first.requestId, retry.requestId)
+
+        // The next link is a new confirmation, even with the same values.
+        controller.linkChild(input) {}
+        runCurrent()
+        assertNotEquals(first.requestId, api.withChildRequests.last().requestId)
+        assertEquals(FormState(), controller.state.value.form)
+    }
+
+    @Test
+    fun aNewFamilyThatNeedsApprovalIsRefusedWithAnExplanation() = runTest {
+        api.withChildErrors += ApiException(ApiFailure.FORBIDDEN, ApiErrorCodes.NEEDS_APPROVAL_COMBINED)
+        val controller = openTree()
+        var closed = false
+
+        controller.linkChild(LinkChildInput("mum", "dad", UnionChoice.New(UnionType.PARTNERS), "kid", ChildRelation.BIRTH)) { closed = true }
         runCurrent()
 
+        assertEquals(false, closed)
+        assertEquals(FormState(error = FormError.NEEDS_APPROVAL_COMBINED), controller.state.value.form)
+        assertTrue(api.calls.none { it.startsWith("createUnion") || it.startsWith("addChild") }, "nothing is queued in two parts")
+    }
+
+    @Test
+    fun aThirdBiologicalParentIsSavedOnlyOnceConfirmed() = runTest {
+        api.addChildErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
+        val controller = openTree()
+        var closed = false
+        val input = LinkChildInput("mum", "dad", UnionChoice.Existing("u1"), "kid", ChildRelation.BIRTH)
+
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        assertEquals(FormState(error = FormError.TOO_MANY_BIOLOGICAL_PARENTS), controller.state.value.form)
+        assertEquals(false, closed)
+
+        controller.linkChild(input.copy(confirmBiologicalParents = true)) { closed = true }
+        runCurrent()
         assertTrue(closed)
-        assertEquals(1, api.calls.count { it.startsWith("createUnion") })
-        assertEquals(listOf("addChild:u-new-1:kid:BIRTH", "addChild:u-new-1:kid:BIRTH"), api.calls.filter { it.startsWith("addChild") })
-        assertEquals(FormState(), controller.state.value.form)
+        val (warned, confirmed) = api.addChildRequests
+        assertEquals(false, warned.confirmBiologicalParents)
+        assertEquals(true, confirmed.confirmBiologicalParents)
+        assertNotEquals(warned.requestId, confirmed.requestId)
+    }
+
+    @Test
+    fun aPlainSaveAfterALostConfirmedSaveRetriesTheConfirmedOne() = runTest {
+        api.withChildErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
+        api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+        api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+        val controller = openTree()
+        var closed = false
+        val input = LinkChildInput("mum", null, UnionChoice.New(UnionType.UNKNOWN), "kid", ChildRelation.BIRTH)
+
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        controller.linkChild(input.copy(confirmBiologicalParents = true)) { closed = true }
+        runCurrent()
+        assertEquals(FormState(error = FormError.UNAVAILABLE), controller.state.value.form, "the confirmed save's response was lost")
+
+        // This is correct is gone with the warning; Save sends the form's values unconfirmed.
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        val (_, confirmed, retry) = api.withChildRequests
+        assertEquals(true, retry.confirmBiologicalParents, "the confirmed submission is resent")
+        assertEquals(confirmed.requestId, retry.requestId, "so a save that went through is replayed, not saved again")
+
+        // Changing a value is a new submission: a new ID, and the confirmation is dropped.
+        controller.linkChild(input.copy(relation = ChildRelation.ADOPTED)) { closed = true }
+        runCurrent()
+        assertTrue(closed)
+        val changed = api.withChildRequests.last()
+        assertEquals(false, changed.confirmBiologicalParents)
+        assertNotEquals(confirmed.requestId, changed.requestId)
+    }
+
+    @Test
+    fun aConfirmationIsNotCarriedIntoTheNextSession() = runTest {
+        val tooMany = ApiException(ApiFailure.CONFLICT, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
+        val controller = openTree()
+        val input = LinkChildInput("mum", null, UnionChoice.New(UnionType.UNKNOWN), "kid", ChildRelation.BIRTH)
+
+        /** Warned, confirmed, and the confirmed save's response lost: the confirmed submission. */
+        fun confirmedAndLost(): CreateUnionWithChildRequest {
+            api.withChildErrors += tooMany
+            api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+            controller.linkChild(input) {}
+            runCurrent()
+            controller.linkChild(input.copy(confirmBiologicalParents = true)) {}
+            runCurrent()
+            assertEquals(FormState(error = FormError.UNAVAILABLE), controller.state.value.form)
+            return api.withChildRequests.last()
+        }
+
+        /** The same values saved from a fresh form: asked again, with a new request. */
+        fun savedAfresh(confirmed: CreateUnionWithChildRequest) {
+            api.withChildErrors += tooMany
+            controller.linkChild(input) {}
+            runCurrent()
+            val fresh = api.withChildRequests.last()
+            assertEquals(false, fresh.confirmBiologicalParents, "this session never confirmed it")
+            assertNotEquals(confirmed.requestId, fresh.requestId)
+            assertEquals(FormState(error = FormError.TOO_MANY_BIOLOGICAL_PARENTS), controller.state.value.form)
+        }
+
+        // Signed out and back in as the same account.
+        val first = confirmedAndLost()
+        controller.signOut()
+        runCurrent()
+        signIn()
+        savedAfresh(first)
+
+        // Another account signing in on the same device.
+        val second = confirmedAndLost()
+        signIn("someone-else")
+        savedAfresh(second)
+
+        // Within one session a plain Save still retries the confirmed submission.
+        val third = confirmedAndLost()
+        controller.linkChild(input) {}
+        runCurrent()
+        val retry = api.withChildRequests.last()
+        assertEquals(true, retry.confirmBiologicalParents)
+        assertEquals(third.requestId, retry.requestId)
+    }
+
+    @Test
+    fun serverRelationshipCodesBecomeTheirFormErrors() {
+        fun error(code: String?, failure: ApiFailure = ApiFailure.INVALID) = FamilyTreeController.formErrorFor(ApiException(failure, code))
+        assertEquals(FormError.RELATIONSHIP_CYCLE, error(ApiErrorCodes.RELATIONSHIP_CYCLE))
+        assertEquals(FormError.SAME_PERSON, error(ApiErrorCodes.SAME_PERSON))
+        assertEquals(FormError.ALREADY_LINKED, error(ApiErrorCodes.DUPLICATE_CHILD_LINK, ApiFailure.CONFLICT))
+        assertEquals(FormError.ALREADY_LINKED, error(ApiErrorCodes.REQUEST_ALREADY_APPLIED, ApiFailure.CONFLICT))
+        assertEquals(FormError.INVALID, error(null))
     }
 
     @Test
@@ -615,22 +768,6 @@ class FamilyTreeControllerTest {
         assertEquals(Notice.ChangeQueued(QueuedChange.CHILD_LINK), controller.state.value.treeScreen?.notice)
         assertEquals(FormState(), controller.state.value.form)
         assertEquals(2, api.calls.count { it == "graph:$TREE_ID" }, "the tree is reloaded and shows it unchanged")
-    }
-
-    @Test
-    fun aUnionQueuedForReviewIsNotFollowedByAChildLink() = runTest {
-        api.queueUnion = true
-        val controller = openTree()
-        var closed = false
-
-        controller.linkChild(LinkChildInput("mum", "dad", UnionChoice.New(UnionType.PARTNERS), "kid", ChildRelation.BIRTH)) { closed = true }
-        runCurrent()
-
-        assertTrue(closed)
-        assertTrue("createUnion:mum+dad:PARTNERS" in api.calls)
-        assertTrue(api.calls.none { it.startsWith("addChild") }, "there is no union to link the child to yet")
-        assertEquals(Notice.ChangeQueued(QueuedChange.UNION), controller.state.value.treeScreen?.notice)
-        assertEquals(null, controller.state.value.form.createdUnionId)
     }
 
     // --- FT-014: capability snapshot and the proposal panel --------------------------

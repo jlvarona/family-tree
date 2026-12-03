@@ -602,7 +602,9 @@ class ChangeProposalTest {
         assertEquals(before, graph(f))
         client.approve(f, queued, Actor.OWNER, listOf("UNION_TYPE")).decoded<ChangeProposalDto>()
         val after = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == g.id }
-        assertEquals("DIVORCED", after.type)
+        // FT-113: a legacy DIVORCED proposal approves as a marriage ended in divorce.
+        assertEquals("MARRIED", after.type)
+        assertEquals("DIVORCE", after.endReason)
         assertEquals("1940", after.startDate?.displayText)
         assertNull(after.endDate)
         assertEquals(g.partner1Id, after.partner1Id)

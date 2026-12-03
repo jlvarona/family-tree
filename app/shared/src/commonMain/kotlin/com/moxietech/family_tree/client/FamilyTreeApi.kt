@@ -14,6 +14,8 @@ import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.CreateMediaUploadRequest
 import com.moxietech.family_tree.api.CreateTreeRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
+import com.moxietech.family_tree.api.ApiErrorCodeDto
 import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.MediaDownloadDto
 import com.moxietech.family_tree.api.MediaDto
@@ -65,10 +67,11 @@ enum class ApiFailure {
 }
 
 /**
- * Carries only the failure kind. Server error text is English and may name
- * IDs, so it isn't shown or kept.
+ * Carries only the failure kind and, FT-113, the server's error [code] (an
+ * `ApiErrorCodes` value) when it gave one. Server error text is English and may
+ * name IDs, so it isn't shown or kept.
  */
-class ApiException(val failure: ApiFailure) : Exception("API call failed: $failure")
+class ApiException(val failure: ApiFailure, val code: String? = null) : Exception("API call failed: $failure${code?.let { " ($it)" }.orEmpty()}")
 
 /**
  * FT-014: what a graph write did. Writes outside the caller's branches can be queued as a
@@ -126,6 +129,13 @@ interface FamilyTreeApi {
 
     /** FT-014: [WriteResult.Queued] when the link was queued for review (`202`) instead of made. */
     suspend fun addChild(treeId: String, unionId: String, request: AddUnionChildRequest): WriteResult<UnionDto>
+
+    /**
+     * FT-113: a new family and a child's link to it in one step (`POST …/unions/with-child`):
+     * both are saved or neither. Never queued: when it needs approval the server answers
+     * `403` with `ApiErrorCodes.NEEDS_APPROVAL_COMBINED`.
+     */
+    suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto
 
     /**
      * Merges two records of one person (FT-007, owner only). A `409` means either
@@ -280,6 +290,13 @@ class HttpFamilyTreeApi(
         UnionDto.serializer(),
     )
 
+    override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto = post(
+        "/trees/${seg(treeId)}/unions/with-child",
+        CreateUnionWithChildRequest.serializer(),
+        request,
+        UnionDto.serializer(),
+    )
+
     /** FT-014: `202 Accepted` carries the queued proposal; any other success the applied record. */
     private suspend fun <T> decodeWrite(response: HttpResponse, result: DeserializationStrategy<T>): WriteResult<T> =
         if (response.status == HttpStatusCode.Accepted) {
@@ -399,7 +416,7 @@ class HttpFamilyTreeApi(
                 continue
             }
             if (response.status.isSuccess()) return response
-            throw ApiException(failureFor(response.status))
+            throw ApiException(failureFor(response.status), errorCode(response))
         }
     }
 
@@ -422,6 +439,15 @@ class HttpFamilyTreeApi(
         is TokenResult.Token -> result
         TokenResult.Expired -> throw ApiException(ApiFailure.SESSION_EXPIRED)
         TokenResult.Unavailable -> throw ApiException(ApiFailure.UNAVAILABLE)
+    }
+
+    /** FT-113: the error response's code, if it has one; only the code is read, never the message. */
+    private suspend fun errorCode(response: HttpResponse): String? = try {
+        json.decodeFromString(ApiErrorCodeDto.serializer(), response.bodyAsText()).code
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
     }
 
     /** Percent-encodes an ID for one path segment, including `/` and `?`. */

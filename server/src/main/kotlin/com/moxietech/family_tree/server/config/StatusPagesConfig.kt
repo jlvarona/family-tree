@@ -12,20 +12,25 @@ import io.ktor.server.response.respond
 import kotlinx.serialization.Serializable
 
 @Serializable
-data class ApiErrorResponse(val message: String, val fieldErrors: List<String> = emptyList())
+data class ApiErrorResponse(
+    val message: String,
+    val fieldErrors: List<String> = emptyList(),
+    /** FT-113: an `ApiErrorCodes` value for errors a client explains or acts on; omitted otherwise. */
+    val code: String? = null,
+)
 
 fun StatusPagesConfig.configureErrorMapping() {
     exception<ValidationException> { call, cause ->
-        call.respond(HttpStatusCode.BadRequest, ApiErrorResponse(cause.message ?: "Invalid request", cause.errors))
+        call.respond(HttpStatusCode.BadRequest, ApiErrorResponse(cause.message ?: "Invalid request", cause.errors, cause.code))
     }
     exception<NotFoundException> { call, cause ->
         call.respond(HttpStatusCode.NotFound, ApiErrorResponse(cause.message ?: "Not found"))
     }
     exception<ForbiddenException> { call, cause ->
-        call.respond(HttpStatusCode.Forbidden, ApiErrorResponse(cause.message ?: "Forbidden"))
+        call.respond(HttpStatusCode.Forbidden, ApiErrorResponse(cause.message ?: "Forbidden", code = cause.code))
     }
     exception<ConflictException> { call, cause ->
-        call.respond(HttpStatusCode.Conflict, ApiErrorResponse(cause.message ?: "Conflict"))
+        call.respond(HttpStatusCode.Conflict, ApiErrorResponse(cause.message ?: "Conflict", code = cause.code))
     }
     // FT-008: the object store failed or refused; the request can be retried. The cause
     // (bucket, endpoint) is not sent.

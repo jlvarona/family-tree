@@ -2,6 +2,7 @@ package com.moxietech.family_tree.server.graph
 
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
 import com.moxietech.family_tree.domain.PersonId
@@ -35,6 +36,14 @@ fun Route.unionRoutes(proposals: ChangeProposalSettings = ChangeProposalSettings
                 requireTreeWriter(treeId, account.id)
                 val request = call.receive<CreateUnionRequest>()
                 call.respondOutcome(UnionService.createUnionOutcome(treeId, account.id, request, mode), HttpStatusCode.Created)
+            }
+            // FT-113: a new family and a child's link to it, both or nothing (never queued).
+            post("/with-child") {
+                val account = call.currentAccount()
+                val treeId = call.requireTreeId()
+                requireTreeWriter(treeId, account.id)
+                val request = call.receive<CreateUnionWithChildRequest>()
+                call.respondOutcome(UnionService.createUnionWithChildOutcome(treeId, account.id, request, mode), HttpStatusCode.Created)
             }
             get {
                 val account = call.currentAccount()

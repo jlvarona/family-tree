@@ -73,6 +73,9 @@ object UnionTable : Table("union_record") {
     val endDateEarliest = gedcomDate("end_date_earliest").nullable()
     val endDateLatest = gedcomDate("end_date_latest").nullable()
     val version = long("version")
+
+    /** FT-113 (V13): how the relationship ended, or null. */
+    val endReason = text("end_reason").nullable()
     override val primaryKey = PrimaryKey(id)
 }
 

@@ -73,6 +73,7 @@ internal object ProposalTargets {
                 "type" to JsonPrimitive(union.type.name),
                 "startDate" to JsonPrimitive(union.startDate?.displayText),
                 "endDate" to JsonPrimitive(union.endDate?.displayText),
+                "endReason" to JsonPrimitive(union.endReason?.name),
             ),
         )
         return CurrentRecord(values, union.version, peopleOf(treeUuid, union.partnerUuids()) ?: return null)
