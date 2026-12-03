@@ -11,7 +11,7 @@ up to date in place, not logged chronologically.
 
 ## 2026-12-03 — FT-123 Brand the hosted Keycloak sign-in pages
 
-Status: **Done** (story complete; awaiting the user's review) on
+Status: **Done** (reviewed; user authorized merge after test isolation) on
 `codex/FT-123-keycloak-login-theme`.
 
 - Added `ops/keycloak/themes/family-tree`: the app's green-and-cream palette, a local
@@ -59,6 +59,19 @@ Status: **Done** (story complete; awaiting the user's review) on
 - Rebased on merged FT-114 (PR #41), preserving both session entries and reconciling
   the board to **Done 46 · To do 20 · Draft 7**. The delivery/validation decision now
   names the date and user requests. FT-124–FT-126 remain unperformed draft follow-ups.
+- **Test isolation follow-up (2026-12-03):** user requested the reviewer's separate
+  test setup before merge. Moved the live suite to `server/src/keycloakTest` and the
+  explicit `:server:keycloakTest` task; Playwright is only on that source set's
+  classpath. Normal server tests/check neither resolve its driver bundle nor discover
+  the suite. Removed the assumption-based opt-in flags; explicit execution runs all
+  five checks and always regenerates evidence. CI now checks non-skipped execution
+  and eight screenshots and uploads HTML/JUnit/screenshots for 14 days (including
+  available failure evidence). README commands and architecture are updated.
+  **Verified:** normal core/server tests and the dedicated five-test Keycloak suite
+  pass; the isolated suite passes on both supported Keycloak versions. Gradle's
+  dependency insight finds no Playwright on `testRuntimeClasspath`, and the normal
+  `:server:check` task graph excludes browser compilation/execution. The CI evidence
+  verifier passes locally (five tests, zero skipped, all eight screenshots).
 
 ---
 
@@ -3388,6 +3401,9 @@ handled by the existing Keycloak sign-in flow.
    policy, email delivery, registration, recovery or MFA settings.
 6. Document what is shared and what differs between platforms, plus the evidence
    actually collected. Track deployment and device validation separately.
+7. Isolate Playwright and the live suite from normal server-test/check classpaths in
+   an explicit `keycloakTest` source set/task. Regenerate live evidence on invocation;
+   CI must verify non-skipped browser execution and retain reports/screenshots.
 
 **Platform contract:**
 

@@ -17,7 +17,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.AfterClass
-import org.junit.Assume.assumeTrue
 import org.junit.BeforeClass
 import org.junit.Test
 import org.testcontainers.containers.GenericContainer
@@ -40,7 +39,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * FT-067 live check, opt-in (`-PkeycloakIt=true`): a disposable Keycloak 26
+ * FT-067 live check, opt-in (`:server:keycloakTest`): a disposable Keycloak 26
  * imports this repo's realm, the seeded dev user signs in to the browser
  * client `family-tree-web` through authorization code + PKCE, and the issued
  * tokens are sent to the production [module] (backed by a disposable Postgres).
@@ -52,8 +51,9 @@ import kotlin.test.assertTrue
  * - an access token for the same user from `admin-cli`, which has no audience
  *   mapper, gets `401`.
  *
- * FT-123 adds an opt-in rendered-theme matrix (`-PkeycloakBrowserIt=true`, after
- * `:server:installKeycloakTestBrowser`). `-PkeycloakImage` selects another test image.
+ * FT-123 adds the rendered-theme matrix. Install Chromium explicitly with
+ * `:server:installKeycloakTestBrowser`; `-PkeycloakImage` selects another test image.
+ * This source set and Playwright are absent from the ordinary server-test classpath.
  */
 class KeycloakBrowserTokenTest {
 
@@ -73,12 +73,9 @@ class KeycloakBrowserTokenTest {
         private var postgres: PostgreSQLContainer<*>? = null
         private var dataSource: HikariDataSource? = null
 
-        private val enabled = System.getProperty("family_tree.keycloakIt") == "true"
-
         @JvmStatic
         @BeforeClass
         fun setUp() {
-            assumeTrue("Opt-in: run with -PkeycloakIt=true", enabled)
             val realm = listOf("../ops/keycloak/realm-export.json", "ops/keycloak/realm-export.json")
                 .map(::File).first { it.isFile }
             val kc = KeycloakContainer()
@@ -127,8 +124,6 @@ class KeycloakBrowserTokenTest {
     /** FT-123: real CSS/media-query regression; HTTP-only tests cannot detect these failures. */
     @Test
     fun `the rendered theme stays readable under light and dark system preferences`() {
-        assumeTrue("Install Chromium and run with -PkeycloakIt=true -PkeycloakBrowserIt=true",
-            System.getProperty("family_tree.keycloakBrowserIt") == "true")
         // Browser installation is explicit, so ordinary server tests never download browsers.
         Playwright.create(Playwright.CreateOptions().setEnv(mapOf("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" to "1"))).use { playwright ->
             playwright.chromium().launch(BrowserType.LaunchOptions().setHeadless(true)).use { browser ->

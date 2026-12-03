@@ -835,28 +835,31 @@ S3-compatible service. Try another image with `-PobjectStoreImage=<image:tag>`.
 containers. The Compose guard on the local store is checked by hand (see "Checking the
 guard" under [Photo storage](#photo-storage)).
 
-`KeycloakBrowserTokenTest` is opt-in. It starts a disposable Keycloak 26 and Postgres
+`KeycloakBrowserTokenTest` lives in the isolated `server/src/keycloakTest` source set,
+run only by the explicit `:server:keycloakTest` task. It starts a disposable Keycloak 26 and Postgres
 on random ports (nothing already running is touched), imports
 `ops/keycloak/realm-export.json` and the `family-tree` theme, checks both languages,
 theme assets and invalid-password feedback, signs the dev user in to `family-tree-web` with
 authorization code + PKCE, and sends the tokens to the API: the access token gets
 `200`, the ID token and an `admin-cli` token without the API audience get `401`.
 
-```bash
-./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true
-```
-
-For rendered theme checks, first install Chromium, then enable the browser test
+The suite always runs all five authentication/theme checks, including the browser
+matrix. First install Chromium, then run the dedicated task
 (use `gradlew.bat` on Windows):
 
 ```bash
 ./gradlew :server:installKeycloakTestBrowser
-./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true -PkeycloakBrowserIt=true
+./gradlew :server:keycloakTest
 ```
 
 On a Linux CI runner, add `-PplaywrightWithDeps=true` to the install task to install
-Chromium's OS dependencies. Browser installation is explicit; ordinary server tests
-do not install or launch a browser. Playwright's version is in the Gradle catalog.
+Chromium's OS dependencies. Browser installation is explicit. Playwright and its
+large driver bundle belong only to `keycloakTestImplementation`; ordinary `:server:test`
+and `check` do not resolve them, discover the live suite, or install/launch a browser.
+The dedicated task is not attached to `check`, has no assumption-based skip flags,
+and regenerates its live results and screenshots on every explicit invocation.
+Playwright's version is in the Gradle catalog. The former `-PkeycloakIt` and
+`-PkeycloakBrowserIt` flags are replaced by this separate task.
 To check the other supported Keycloak version, append
 `"-PkeycloakImage=quay.io/keycloak/keycloak:26.7.1"` to the test command (default: `26.0`;
 the quotes also keep PowerShell from splitting the image name).
@@ -870,6 +873,15 @@ The same computed component colors must be used in both color preferences.
 Screenshots of the real invalid-password pages are saved under
 `server/build/reports/keycloak-theme/<version>/`; computed contrast measurements
 are recorded in the JUnit test output. No credentials or tokens are captured.
+Dedicated reports are under `server/build/reports/tests/keycloakTest/` and
+`server/build/test-results/keycloakTest/`. To confirm dependency isolation:
+
+```bash
+./gradlew :server:dependencyInsight --dependency playwright --configuration testRuntimeClasspath
+```
+
+This must report no matching dependencies; `keycloakTestRuntimeClasspath` contains
+Playwright instead.
 
 **Gradle fails with `PKIX path building failed` or can't resolve plugins?** HTTPS
 scanning in some antivirus products (AVG, Avast and others) re-signs TLS traffic with
@@ -919,6 +931,10 @@ checks on Keycloak `26.0` and `26.7.1` when theme, realm, authentication-test, b
 workflow files change. It also runs on manual workflow dispatch. It uses disposable
 containers and the repository's seeded test realm; no deployed Keycloak is touched.
 Other pull requests retain the usual core/server checks without installing Chromium.
+Each theme job verifies that the live suite and browser case actually executed with
+no skipped tests and all eight screenshots. It uploads HTML/JUnit reports and the
+screenshots as `keycloak-theme-<version>-attempt-<n>` artifacts, retained for 14 days,
+including available evidence after a test failure.
 
 The [main ruleset](https://github.com/jlvarona/family-tree/rules/27332094) requires
 **`Core and server tests`** from GitHub Actions before merging.

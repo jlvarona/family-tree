@@ -146,6 +146,10 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
   contrast and compare light/dark appearance on disposable Keycloak 26.0 and 26.7.1 in
   the dedicated CI job (README commands); optional authentication flows still need the
   deployment/platform walkthroughs.
+  These checks live in the isolated `server/src/keycloakTest` source set and explicit
+  `:server:keycloakTest` task; only its classpath contains Playwright. Ordinary server
+  tests/check do not resolve the browser driver. CI verifies execution and uploads
+  test reports/screenshots; the live task always regenerates its evidence.
 
 - Compose Multiplatform everywhere; web via Wasm (JS fallback target exists).
 - **Web is desktop-first**: full-width tree canvas, side panel for the selected person, mini-map, keyboard navigation. Mobile layouts are separate, not stretched.

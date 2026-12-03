@@ -18,15 +18,20 @@ kotlin {
 }
 
 tasks.test {
-    // Opt-in live check against a disposable Keycloak container (KeycloakBrowserTokenTest):
-    // ./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true
-    systemProperty("family_tree.keycloakIt", providers.gradleProperty("keycloakIt").getOrElse("false"))
-    systemProperty("family_tree.keycloakBrowserIt", providers.gradleProperty("keycloakBrowserIt").getOrElse("false"))
-    providers.gradleProperty("keycloakImage").orNull?.let { systemProperty("family_tree.keycloakImage", it) }
     // FT-008: the S3-compatible image used by the media round-trip tests (MediaTestStore).
     // Override with -PobjectStoreImage=<image:tag> to try another release.
     providers.gradleProperty("objectStoreImage").orNull?.let { systemProperty("family_tree.objectStoreImage", it) }
 }
+
+// FT-123: opt-in live/browser checks have their own classpath. Ordinary test/check
+// never resolves Playwright or its driver bundle, and never discovers this suite.
+val keycloakTest by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output
+    runtimeClasspath += sourceSets.main.get().output
+}
+configurations[keycloakTest.implementationConfigurationName].extendsFrom(configurations.testImplementation.get())
+configurations[keycloakTest.runtimeOnlyConfigurationName].extendsFrom(configurations.testRuntimeOnly.get())
+kotlin.target.compilations.getByName("keycloakTest").associateWith(kotlin.target.compilations.getByName("main"))
 
 dependencies {
     api(project(":core"))
@@ -57,14 +62,26 @@ dependencies {
     testImplementation(libs.kotlin.testJunit)
     testImplementation(libs.testcontainers)
     testImplementation(libs.testcontainers.postgresql)
-    testImplementation(libs.playwright)
+    add(keycloakTest.implementationConfigurationName, libs.playwright)
+}
+
+tasks.register<Test>("keycloakTest") {
+    group = "verification"
+    description = "Run the isolated live Keycloak authentication and Chromium theme suite."
+    testClassesDirs = keycloakTest.output.classesDirs
+    classpath = keycloakTest.runtimeClasspath
+    shouldRunAfter(tasks.test)
+    // Live service checks and screenshot evidence must be regenerated on each explicit run.
+    outputs.upToDateWhen { false }
+    outputs.doNotCacheIf("Live Keycloak and browser evidence") { true }
+    providers.gradleProperty("keycloakImage").orNull?.let { systemProperty("family_tree.keycloakImage", it) }
 }
 
 // Install only Chromium for the opt-in theme checks; normal server tests need no browser.
 tasks.register<JavaExec>("installKeycloakTestBrowser") {
     group = "verification"
     description = "Install Chromium for Keycloak theme tests (add -PplaywrightWithDeps=true on Linux CI)."
-    classpath = configurations.testRuntimeClasspath.get()
+    classpath = configurations[keycloakTest.runtimeClasspathConfigurationName]
     mainClass.set("com.microsoft.playwright.CLI")
     args("install", "chromium")
     if (providers.gradleProperty("playwrightWithDeps").getOrElse("false").toBoolean()) args("--with-deps")

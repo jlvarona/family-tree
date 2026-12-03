@@ -67,7 +67,7 @@ jobs:
         run: |
           if [ "$EVENT_NAME" = workflow_dispatch ] || ! git diff --quiet "$BASE_SHA" HEAD -- \
             ops/keycloak/ docker-compose.yml server/build.gradle.kts gradle/libs.versions.toml \
-            server/src/test/kotlin/com/moxietech/family_tree/server/config/KeycloakBrowserTokenTest.kt \
+            server/src/keycloakTest/ \
             server/src/main/kotlin/com/moxietech/family_tree/server/config/ \
             app/shared/src/commonMain/kotlin/com/moxietech/family_tree/auth/ \
             .github/workflows/ci.yml; then
@@ -93,6 +93,37 @@ jobs:
         env:
           KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:${{ matrix.keycloak }}
         run: >-
-          bash ./gradlew --no-daemon --stacktrace :server:test
-          --tests '*KeycloakBrowserTokenTest' -PkeycloakIt=true -PkeycloakBrowserIt=true
+          bash ./gradlew --no-daemon --stacktrace :server:keycloakTest
           "-PkeycloakImage=$KEYCLOAK_IMAGE"
+
+      - name: Verify browser execution evidence
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KEYCLOAK_VERSION: ${{ matrix.keycloak }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          result = Path('server/build/test-results/keycloakTest/TEST-com.moxietech.family_tree.server.config.KeycloakBrowserTokenTest.xml')
+          suite = ET.parse(result).getroot()
+          assert int(suite.get('tests', 0)) >= 5, 'Live suite did not execute'
+          assert all(int(suite.get(key, 0)) == 0 for key in ['skipped', 'failures', 'errors']), suite.attrib
+          browser = next(case for case in suite.findall('testcase') if 'the rendered theme stays readable' in case.get('name', ''))
+          assert browser.find('skipped') is None, 'Browser check was skipped'
+          images = Path('server/build/reports/keycloak-theme') / os.environ['KEYCLOAK_VERSION']
+          assert len(list(images.glob('*.png'))) == 8, 'Missing browser screenshots'
+          print('Verified live suite, browser execution and all eight screenshots')
+          PY
+
+      - name: Upload Keycloak test evidence
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: keycloak-theme-${{ matrix.keycloak }}-attempt-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            server/build/reports/tests/keycloakTest/
+            server/build/test-results/keycloakTest/
+            server/build/reports/keycloak-theme/${{ matrix.keycloak }}/
