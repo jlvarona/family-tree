@@ -9,6 +9,19 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-02 — E8 Milestone A approved and ordered
+
+Status: planning only; no application, API, database or platform behavior changed.
+
+- **Decided by the user:** order E8 Milestone A ahead of FT-030 (Stripe), following
+  FT-110's contract ([`docs/design/relationship-editing.md`](design/relationship-editing.md)).
+- **Board:** FT-113 #18, FT-114 #19, FT-115 #20, FT-120 #21, FT-116 #22, FT-117 #23,
+  FT-118 #24, FT-121 #25 (its Milestone A walkthrough), all `To do`. FT-030 onward move
+  from #18–#31 to #26–#39. Milestone B (FT-111, FT-112), FT-122 and the standalone FT-119
+  stay `Draft`. Totals: Done 43 · To do 22 · Draft 4.
+- **Next:** FT-113, the one-step family-and-child save with request-ID retries for every
+  create, plus the partner-type migration recommended there by FT-110.
+
 ## 2026-12-02 — FT-110 Relationship editing contract and prototype
 
 Status: **Done** (story complete; approved by the user for merge) on
@@ -2758,7 +2771,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (43)** · **In progress (0)** · **To do (14)** · **Blocked (0)** · **Draft (12)**
+**Done (43)** · **In progress (0)** · **To do (22)** · **Blocked (0)** · **Draft (4)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -2805,31 +2818,31 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
 | — | FT-023 | Camera upload | E3 | P3 | Done |
 | — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
-| 18 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 19 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
-| 20 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 21 | FT-040 | Comments | E5 | P3 | To do |
-| 22 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
-| 23 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
-| 24 | FT-051 | Memory prompts | E6 | P3 | To do |
-| 25 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
-| 26 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
-| 27 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 28 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
-| 29 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
-| 30 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 31 | FT-018 | Depth control for side views | E2 | P3 | To do |
-| — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Draft |
-| — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Draft |
-| — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Draft |
-| — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Draft |
-| — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Draft |
-| — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Draft |
-| — | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Draft |
+| 18 | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | To do |
+| 19 | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | To do |
+| 20 | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | To do |
+| 21 | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | To do |
+| 22 | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | To do |
+| 23 | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | To do |
+| 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
+| 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
+| 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
+| 27 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
+| 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 29 | FT-040 | Comments | E5 | P3 | To do |
+| 30 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
+| 31 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
+| 32 | FT-051 | Memory prompts | E6 | P3 | To do |
+| 33 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
+| 34 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
+| 35 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 36 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
+| 37 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
+| 38 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 39 | FT-018 | Depth control for side views | E2 | P3 | To do |
 | — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Draft |
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Draft |
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Draft |
-| — | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | Draft |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 
 Start with the API security fixes. Complete FT-072 before
@@ -3045,10 +3058,10 @@ desktop/shared build repair.
   latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
   adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
   entry).
-- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #29` — the defense-in-depth
+- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #37` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
-- **FT-018 Depth control for side views.** `To do · P3 · #31` — a "generations up" control
+- **FT-018 Depth control for side views.** `To do · P3 · #39` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -3071,25 +3084,25 @@ desktop/shared build repair.
 ### E4 — Phase 4: Billing and import
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #18`
-- **FT-031 GEDCOM 7 import.** `To do · P3 · #19`
-- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #20`
+  `To do · P3 · #26`
+- **FT-031 GEDCOM 7 import.** `To do · P3 · #27`
+- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #28`
 
 ### E5 — Phase 5: Collaboration depth
 
-- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #21`
+- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #29`
 - **FT-041 Live presence / WebSocket-pushed updates**, so collaborators see each
-  other's edits without refreshing. `To do · P3 · #22`
+  other's edits without refreshing. `To do · P3 · #30`
 
 ### E6 — Phase 6: Delight
 
-- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #23`
+- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #31`
 - **FT-051 Memory prompts** — text and voice answers added to a person's bio.
-  `To do · P3 · #24`
-- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #25`
-- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #26`
-- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #27`
-- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #28`
+  `To do · P3 · #32`
+- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #33`
+- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #34`
+- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #35`
+- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #36`
 
 ### E7 — Hardening & housekeeping
 
@@ -3100,7 +3113,7 @@ desktop/shared build repair.
   status without bearer tokens, request bodies, or SQL bind values containing
   names, dates, locations, or notes.
 - **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
-  `To do · P3 · #30` — once something actually needs to query into them (deferred
+  `To do · P3 · #38` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 - **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
   decision (decisions table, "Source types (FT-062)"): the original seven stay, and
@@ -3235,7 +3248,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 is `Done` (2026-12-02); FT-111–FT-122 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 is `Done` (2026-12-02). The rest of Milestone A (FT-113, FT-114, FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -3261,7 +3274,7 @@ usability fix does not wait for the model change:
 - **Outside E8:** FT-119 (a signed-in native desktop host) is a standalone story; it
   reuses E8's shared editor when it lands and does not block closing E8.
 
-When approved, Milestone A is ordered ahead of FT-030 (Stripe) on the board.
+Milestone A is ordered ahead of FT-030 (Stripe) on the board: #18–#25 (approved by the user, 2026-12-02).
 
 #### Intended experience
 
@@ -3524,7 +3537,7 @@ regressions. Verify the agreed legacy assertions survive byte-for-byte where req
 
 #### FT-113 — Save a new family and child link in one step
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
+`To do · P2 · #18 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
 per-parent types after FT-111/FT-112.
 
 **User story.** As an editor, saving the relationship I reviewed either completes
@@ -3610,7 +3623,7 @@ review content, and the editor's queued state.
 
 #### FT-114 — Shared contextual relationship editor and person chooser
 
-`Draft · P2 · E8 (Milestone A; per-parent fields in Milestone B)` · **Depends on:**
+`To do · P2 · #19 · E8 (Milestone A; per-parent fields in Milestone B)` · **Depends on:**
 FT-110, FT-113 (per-parent fields: FT-111/FT-112).
 
 **User story.** As an editor, I describe the connection between preselected people
@@ -3666,7 +3679,7 @@ and navigating away or signing out while a person search/save is outstanding.
 
 #### FT-115 — Family connectors, relationship selection, and draft previews
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114 (mixed per-parent display: FT-111).
+`To do · P2 · #20 · E8 (Milestone A)` · **Depends on:** FT-114 (mixed per-parent display: FT-111).
 
 **User story.** As someone viewing the tree, I can see which family a connection
 belongs to and select or preview it without precisely targeting a thin line.
@@ -3697,7 +3710,7 @@ trees; manual pointer/touch checks are owned by FT-116–FT-118.
 
 #### FT-116 — Web: pointer, keyboard, touch, and browser navigation
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`To do · P2 · #22 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As a browser user, I can connect people with a mouse, touch, or
 keyboard and navigate the editor without losing work unexpectedly.
@@ -3726,7 +3739,7 @@ dirty navigation, and failed save/retry. Record any browser-specific limitations
 
 #### FT-117 — Android: tap-to-connect and Back navigation
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`To do · P2 · #23 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As an Android phone/tablet user, I can add a relationship with taps
 while the tree stays easy to browse and Android Back behaves predictably.
@@ -3756,7 +3769,7 @@ resize, failed requests, and process recreation during editing/saving.
 
 #### FT-118 — iOS: tap-to-connect, dismissal, and VoiceOver
 
-`Draft · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`To do · P2 · #24 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As an iPhone/iPad user, I can connect family members with taps and
 leave a sheet or return to the tree without accidentally discarding my draft.
@@ -3787,7 +3800,7 @@ of any deferred platform acceptance rather than claiming it was tested.
 
 #### FT-120 — Inspect, edit, and remove existing relationships
 
-`Draft · P2 · E8 (Milestone A; per-parent edits in Milestone B)` · **Depends on:**
+`To do · P2 · #21 · E8 (Milestone A; per-parent edits in Milestone B)` · **Depends on:**
 FT-113, FT-114, FT-115; exercised by FT-116–FT-118.
 
 **User story.** As an editor, I can correct or remove a family connection directly
@@ -3823,7 +3836,7 @@ versions, repeated families, private subjects, queued edits, and revert.
 
 #### FT-121 — Relationship workflow walkthrough, per milestone
 
-`Draft · P2 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
+`To do · P2 · #25 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
 FT-113–FT-118, FT-120; Milestone B: FT-111, FT-112 and the per-parent changes).
 
 **User story.** As a tree owner or collaborator, I can trust that the new interaction
