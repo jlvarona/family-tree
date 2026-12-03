@@ -48,6 +48,7 @@ services:
       - "${FAMILY_TREE_KEYCLOAK_PORT:-8081}:8080"
     volumes:
       - ./ops/keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - ./ops/keycloak/themes/family-tree:/opt/keycloak/themes/family-tree:ro
 
   # FT-008: a local S3-compatible photo store, so presigned uploads and downloads can
   # be verified without AWS. SeaweedFS `weed mini` checks SigV4 signatures, keeps the

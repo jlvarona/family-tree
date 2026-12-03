@@ -123,6 +123,64 @@ The server accepts only access tokens whose `aud` contains `OIDC_AUDIENCE` (defa
 and not expired. ID tokens, refresh tokens, tokens without the API audience and tokens
 without an expiry get `401`.
 
+### Branded Keycloak pages (FT-123)
+
+The `family-tree` login theme in [`ops/keycloak/themes/family-tree`](ops/keycloak/themes/family-tree)
+uses the app's green-and-cream palette, a family-tree mark and English/Spanish copy.
+It inherits `keycloak.v2` forms and scripts. Android's Custom Tab, the iOS sign-in
+sheet and web sign-in all use the same realm theme; no app rebuild is needed. Browser
+controls remain visible on mobile. This changes the hosted pages, not the native
+welcome screen, admin console or account console.
+
+For a **fresh local realm**, Docker Compose mounts the theme read-only and the realm
+import selects it, enables English and Spanish, and defaults to English. The language
+picker can switch languages; Keycloak also accepts the OIDC `ui_locales` hint.
+
+For an **existing realm**, `--import-realm` does not update its settings:
+
+1. Install the theme directory at `/opt/keycloak/themes/family-tree` in the Keycloak
+   deployment. In Docker, add the same read-only volume as `docker-compose.yml`, or
+   package the directory in your Keycloak image. Keep the existing deployment's
+   database and configuration. Do not recreate a container with an embedded database
+   just to install the theme. If you use another project's Keycloak, update its
+   deployment rather than starting this project's service on the same port.
+2. In the admin console, select the `family-tree` realm → Realm settings → Themes →
+   Login theme → `family-tree`, then save. Leave the other theme selections alone.
+3. In Realm settings → Localization, enable internationalization, add `en` and `es`
+   as supported locales, and select `en` as the default. Set the realm display name
+   to `Family Tree` under General if desired.
+4. Open a fresh sign-in from the app. Check English, Spanish, password visibility,
+   invalid-password feedback and a successful sign-in on desktop and a phone. Existing
+   sessions may skip the login page; sign out to see it.
+
+Edit `login/resources/css/family-tree.css` for colors/layout, the two
+`login/messages/messages_*.properties` files for copy, and `login/resources/img` for
+the mark/favicon. Assets are local; the theme loads no external fonts or trackers.
+Recovery, registration and MFA pages inherit Keycloak's behavior and appear only
+when enabled in that realm; this change does not enable those features or configure
+email delivery. To roll back, select the previous login theme in Realm settings.
+
+The bundled version is Keycloak 26.0 (`keycloak.v2`, PatternFly 5). Check the theme
+and all enabled authentication flows when upgrading Keycloak. During local theme
+development only, add `--spi-theme-static-max-age=-1 --spi-theme-cache-themes=false
+--spi-theme-cache-templates=false` to `start-dev` and reload the page after edits;
+keep production caching enabled. See [Keycloak's theme guide](https://www.keycloak.org/ui-customization/themes).
+
+The theme deliberately stays light even when the OS prefers dark. Its status colors,
+alert text/backgrounds, borders, focus and disabled states are pinned as well; setting
+CSS `color-scheme` alone does not stop Keycloak 26.0's inherited dark-mode script.
+The templates and authentication scripts remain inherited.
+
+Scope, platform behavior and acceptance evidence are recorded in
+[FT-123](docs/delivery-log.md#ft-123--brand-the-hosted-keycloak-sign-in-pages).
+Existing-realm deployment is tracked separately in
+[FT-124](docs/delivery-log.md#ft-124--roll-out-the-login-theme-to-an-existing-keycloak-realm),
+with device walkthroughs in [FT-125 (Android)](docs/delivery-log.md#ft-125--validate-themed-sign-in-on-android)
+and [FT-126 (iOS)](docs/delivery-log.md#ft-126--validate-themed-sign-in-on-ios).
+Those follow-ups are drafts for review. The theme has been tested in disposable
+Keycloak instances and a browser phone viewport, not in an Android Custom Tab or an
+iOS authentication sheet. No existing realm has been updated by this PR.
+
 ### Updating an existing local realm (FT-067)
 
 `--import-realm` skips a realm that already exists, so a Keycloak started before
@@ -777,15 +835,53 @@ S3-compatible service. Try another image with `-PobjectStoreImage=<image:tag>`.
 containers. The Compose guard on the local store is checked by hand (see "Checking the
 guard" under [Photo storage](#photo-storage)).
 
-`KeycloakBrowserTokenTest` is opt-in. It starts a disposable Keycloak 26 and Postgres
+`KeycloakBrowserTokenTest` lives in the isolated `server/src/keycloakTest` source set,
+run only by the explicit `:server:keycloakTest` task. It starts a disposable Keycloak 26 and Postgres
 on random ports (nothing already running is touched), imports
-`ops/keycloak/realm-export.json`, signs the dev user in to `family-tree-web` with
+`ops/keycloak/realm-export.json` and the `family-tree` theme, checks both languages,
+theme assets and invalid-password feedback, signs the dev user in to `family-tree-web` with
 authorization code + PKCE, and sends the tokens to the API: the access token gets
 `200`, the ID token and an `admin-cli` token without the API audience get `401`.
 
+The suite always runs all five authentication/theme checks, including the browser
+matrix. First install Chromium, then run the dedicated task
+(use `gradlew.bat` on Windows):
+
 ```bash
-./gradlew :server:test --tests "*KeycloakBrowserTokenTest" -PkeycloakIt=true
+./gradlew :server:installKeycloakTestBrowser
+./gradlew :server:keycloakTest
 ```
+
+On a Linux CI runner, add `-PplaywrightWithDeps=true` to the install task to install
+Chromium's OS dependencies. Browser installation is explicit. Playwright and its
+large driver bundle belong only to `keycloakTestImplementation`; ordinary `:server:test`
+and `check` do not resolve them, discover the live suite, or install/launch a browser.
+The dedicated task is not attached to `check`, has no assumption-based skip flags,
+and regenerates its live results and screenshots on every explicit invocation.
+Playwright's version is in the Gradle catalog. The former `-PkeycloakIt` and
+`-PkeycloakBrowserIt` flags are replaced by this separate task.
+To check the other supported Keycloak version, append
+`"-PkeycloakImage=quay.io/keycloak/keycloak:26.7.1"` to the test command (default: `26.0`;
+the quotes also keep PowerShell from splitting the image name).
+
+The browser matrix covers English/Spanish, 360/1280 px widths and light/dark system
+preferences. It submits invalid credentials to the inherited form, measures error
+text contrast (at least 4.5:1), checks password visibility, focus, overflow, hover and
+disabled states, and probes the loaded PatternFly danger/warning/success/info alert
+styles. Alert probes are styling fixtures, not tests of enabled recovery/MFA flows.
+The same computed component colors must be used in both color preferences.
+Screenshots of the real invalid-password pages are saved under
+`server/build/reports/keycloak-theme/<version>/`; computed contrast measurements
+are recorded in the JUnit test output. No credentials or tokens are captured.
+Dedicated reports are under `server/build/reports/tests/keycloakTest/` and
+`server/build/test-results/keycloakTest/`. To confirm dependency isolation:
+
+```bash
+./gradlew :server:dependencyInsight --dependency playwright --configuration testRuntimeClasspath
+```
+
+This must report no matching dependencies; `keycloakTestRuntimeClasspath` contains
+Playwright instead.
 
 **Gradle fails with `PKIX path building failed` or can't resolve plugins?** HTTPS
 scanning in some antivirus products (AVG, Avast and others) re-signs TLS traffic with
@@ -827,9 +923,18 @@ bash ./gradlew --no-daemon --stacktrace :core:jvmTest :server:test
 
 The workflow's token is read-only (`contents: read`), checkout doesn't keep
 credentials, and the actions are GitHub's own (`actions/checkout`,
-`actions/setup-java`) pinned to full commit SHAs. The live Keycloak test stays opt-in
-and is skipped in CI. Every database is a disposable PostgreSQL 16 container and every
+`actions/setup-java`) pinned to full commit SHAs. Every database is a disposable PostgreSQL 16 container and every
 token is signed by a key generated for that test run.
+
+The separate **Keycloak theme tests** matrix runs the live sign-in and Chromium
+checks on Keycloak `26.0` and `26.7.1` when theme, realm, authentication-test, build or
+workflow files change. It also runs on manual workflow dispatch. It uses disposable
+containers and the repository's seeded test realm; no deployed Keycloak is touched.
+Other pull requests retain the usual core/server checks without installing Chromium.
+Each theme job verifies that the live suite and browser case actually executed with
+no skipped tests and all eight screenshots. It uploads HTML/JUnit reports and the
+screenshots as `keycloak-theme-<version>-attempt-<n>` artifacts, retained for 14 days,
+including available evidence after a test failure.
 
 The [main ruleset](https://github.com/jlvarona/family-tree/rules/27332094) requires
 **`Core and server tests`** from GitHub Actions before merging.

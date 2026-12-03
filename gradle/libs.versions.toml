@@ -27,6 +27,8 @@ flyway = "11.9.1"
 postgresql = "42.7.5"
 hikaricp = "6.3.0"
 testcontainers = "1.21.4"
+# FT-123: rendered Keycloak theme checks, including OS dark-mode preferences.
+playwright = "1.65.1"
 # FT-008: S3 client and presigner for photo storage (AWS S3 in production, an
 # S3-compatible service locally and in tests).
 awssdk = "2.58.0"
@@ -34,6 +36,7 @@ awssdk = "2.58.0"
 sqldelight = "2.4.1"
 
 [libraries]
+playwright = { module = "com.microsoft.playwright:playwright", version.ref = "playwright" }
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
 kotlin-testJunit = { module = "org.jetbrains.kotlin:kotlin-test-junit", version.ref = "kotlin" }
 junit = { module = "junit:junit", version.ref = "junit" }

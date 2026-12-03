@@ -6,13 +6,14 @@ name: CI
 on:
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 # Read-only token: the job only checks out code and runs tests.
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -38,8 +39,91 @@ jobs:
       - name: Show Docker version
         run: docker version
 
-      # Live Keycloak stays opt-in (-PkeycloakIt=true); without it
-      # KeycloakBrowserTokenTest is skipped. gradlew isn't committed as
-      # executable, so it runs through bash.
+      # The theme job below runs live Keycloak separately for relevant changes.
+      # gradlew isn't committed as executable, so it runs through bash.
       - name: Run core and server tests
         run: bash ./gradlew --no-daemon --stacktrace :core:jvmTest :server:test
+
+  keycloak-theme-tests:
+    name: Keycloak theme tests (${{ matrix.keycloak }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        keycloak: ['26.0', '26.7.1']
+    steps:
+      - name: Check out
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Detect theme and authentication test changes
+        id: changes
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT_NAME" = workflow_dispatch ] || ! git diff --quiet "$BASE_SHA" HEAD -- \
+            ops/keycloak/ docker-compose.yml server/build.gradle.kts gradle/libs.versions.toml \
+            server/src/keycloakTest/ \
+            server/src/main/kotlin/com/moxietech/family_tree/server/config/ \
+            app/shared/src/commonMain/kotlin/com/moxietech/family_tree/auth/ \
+            .github/workflows/ci.yml; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up JDK 21
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
+        with:
+          distribution: zulu
+          java-version: '21'
+          cache: gradle
+
+      - name: Install Chromium and Linux browser dependencies
+        if: steps.changes.outputs.run == 'true'
+        run: bash ./gradlew --no-daemon :server:installKeycloakTestBrowser -PplaywrightWithDeps=true
+
+      - name: Check live sign-in and rendered theme
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KEYCLOAK_IMAGE: quay.io/keycloak/keycloak:${{ matrix.keycloak }}
+        run: >-
+          bash ./gradlew --no-daemon --stacktrace :server:keycloakTest
+          "-PkeycloakImage=$KEYCLOAK_IMAGE"
+
+      - name: Verify browser execution evidence
+        if: steps.changes.outputs.run == 'true'
+        env:
+          KEYCLOAK_VERSION: ${{ matrix.keycloak }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          result = Path('server/build/test-results/keycloakTest/TEST-com.moxietech.family_tree.server.config.KeycloakBrowserTokenTest.xml')
+          suite = ET.parse(result).getroot()
+          assert int(suite.get('tests', 0)) >= 5, 'Live suite did not execute'
+          assert all(int(suite.get(key, 0)) == 0 for key in ['skipped', 'failures', 'errors']), suite.attrib
+          browser = next(case for case in suite.findall('testcase') if 'the rendered theme stays readable' in case.get('name', ''))
+          assert browser.find('skipped') is None, 'Browser check was skipped'
+          images = Path('server/build/reports/keycloak-theme') / os.environ['KEYCLOAK_VERSION']
+          assert len(list(images.glob('*.png'))) == 8, 'Missing browser screenshots'
+          print('Verified live suite, browser execution and all eight screenshots')
+          PY
+
+      - name: Upload Keycloak test evidence
+        if: always() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: keycloak-theme-${{ matrix.keycloak }}-attempt-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            server/build/reports/tests/keycloakTest/
+            server/build/test-results/keycloakTest/
+            server/build/reports/keycloak-theme/${{ matrix.keycloak }}/
