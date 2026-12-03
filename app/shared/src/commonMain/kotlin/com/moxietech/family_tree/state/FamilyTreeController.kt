@@ -1291,7 +1291,10 @@ class FamilyTreeController(
             else -> null
         }
         _state.update { state ->
+            // PR #41 review: picking on the tree ends when the tree screen does; the draft
+            // returns to its form (as Back would), so Save works on the person page.
             val editor = state.editor?.takeIf { routeTree != null && Route.sameId(it.treeId, routeTree) }
+                ?.let { if (it.view is EditorView.PickOnTree && route !is Route.Tree) it.copy(view = EditorView.Form, error = null) else it }
             state.copy(route = route, form = FormState(), joinScreen = null, editor = editor)
         }
         if (_state.value.auth !is AuthState.SignedIn) return

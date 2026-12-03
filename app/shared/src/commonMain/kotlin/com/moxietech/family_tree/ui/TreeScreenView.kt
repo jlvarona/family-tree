@@ -192,7 +192,8 @@ private fun TreeContent(
                     viewer = viewer,
                     label = label,
                     onSelect = controller::selectPerson,
-                    onOpen = { controller.navigate(Route.Person(screen.treeId, it)) },
+                    // PR #41 review: no leaving for a person page while picking on the tree.
+                    onOpen = if (editor == null) ({ controller.navigate(Route.Person(screen.treeId, it)) }) else null,
                     onCenter = controller::centerOn,
                     onSide = controller::showSideOf,
                     onMerge = if (viewer.canWrite && graph.people.size >= 2 && editor == null) ({ controller.startMerge(it) }) else null,
@@ -476,7 +477,7 @@ private fun SelectedPersonPanel(
     viewer: Viewer,
     label: (PersonDto) -> String,
     onSelect: (String) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
     onMerge: ((String) -> Unit)?,
@@ -507,7 +508,7 @@ private fun PersonSummary(
     viewer: Viewer,
     label: (PersonDto) -> String,
     onSelect: (String) -> Unit,
-    onOpen: (String) -> Unit,
+    onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
 ) {
@@ -528,7 +529,7 @@ private fun PersonSummary(
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onOpen(person.id) }) { Text(stringResource(Res.string.open_page)) }
+            if (onOpen != null) Button(onClick = { onOpen(person.id) }) { Text(stringResource(Res.string.open_page)) }
             OutlinedButton(onClick = { onCenter(person.id) }) { Text(stringResource(Res.string.center_here)) }
         }
         val family = remember(graph, person.id) { familyOf(graph, person.id) }

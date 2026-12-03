@@ -849,6 +849,32 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun leavingTheTreeWhilePickingReturnsTheDraftToItsFormAndSaveWorks() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        controller.edit(EditorAction.ChoosePerson(PersonSlot.SECOND, "kid"), EditorAction.OpenPickOnTree(PersonSlot.OTHER_PARENT))
+
+        // Changing the view stays on the tree: still picking.
+        controller.showView(TreeViewKind.DESCENDANTS)
+        runCurrent()
+        assertIs<EditorView.PickOnTree>(controller.state.value.editor?.view)
+
+        // PR #41 review: a person page of the same tree ends picking but keeps the draft.
+        controller.navigate(Route.Person(TREE_ID, "mum"))
+        runCurrent()
+        val draft = controller.state.value.editor!!
+        assertEquals(EditorView.Form, draft.view)
+        assertEquals("kid", draft.second)
+
+        controller.edit(EditorAction.SetOtherParent(OtherParent.Unspecified), EditorAction.SetRelation(ChildRelation.ADOPTED))
+        controller.saveRelationship()
+        runCurrent()
+        assertTrue("withChild:mum+null:UNKNOWN:kid:ADOPTED" in api.calls)
+        assertNull(controller.state.value.editor)
+        assertEquals(Notice.RelationshipSaved, controller.state.value.personScreen?.notice)
+    }
+
+    @Test
     fun aPersonCreatedInTheEditorFillsTheChoiceAndStaysIfTheRelationshipIsCancelled() = runTest {
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))

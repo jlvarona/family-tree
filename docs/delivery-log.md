@@ -69,6 +69,8 @@ Status: **Done** (story complete; awaiting the user's review) on
   - One flow at a time: while a draft is open (also while picking on the tree) the
     toolbar keeps only the views, and Merge, the proposals and the activity don't open;
     an open pane keeps the editor from opening. Back always unwinds what is shown.
+  - Leaving the tree screen while picking (a person page of the same tree) returns the
+    draft to its form, so Save works there; the panel hides *Open page* while picking.
 - **UI** (`ui/RelationshipEditorView.kt`): one pane over the tree screen or the person
   page, fieldsets with legends, missing choices marked in text, live-region results;
   the toolbar's *Link child* became *Connect to…* (from the selected person), and the
@@ -84,7 +86,8 @@ Status: **Done** (story complete; awaiting the user's review) on
   `OfflineControllerTest` for reviewing a conflict offline with the real offline cache.
 - **Verified after the review fixes:** `./gradlew :core:jvmTest :app:shared:jvmTest
   :app:shared:testAndroidHostTest :app:shared:wasmJsTest :app:shared:compileKotlinJs`
-  passed: core 123, shared JVM 291, Android host 288, Wasm browser 270.
+  passed: core 123, shared JVM 291, Android host 288, Wasm browser 270; after the second
+  review: core 123, shared JVM 292, Android host 289, Wasm browser 271.
 - **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
   :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug` passed: core 123, shared JVM 288,
   Android host 286, Wasm browser 268; JS compile and the Android debug build. Not run: the iOS build (no Mac) or a manual check in the running
