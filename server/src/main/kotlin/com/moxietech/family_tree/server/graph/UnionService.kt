@@ -426,9 +426,10 @@ object UnionService {
             listOfNotNull(partner1Uuid, partner2Uuid),
         )
         if (before.version != request.version) throw staleVersion("Union", before.id.value)
-        // FT-113: new partners must not be the family's children or below them.
+        // FT-113: new partners must not be the family's children or below them, nor give a
+        // biological child a third biological parent unless confirmed.
         val partners = listOfNotNull(partner1Uuid, partner2Uuid)
-        if (partners.toSet() != before.partnerUuids().toSet()) RelationshipChecks.requirePartners(treeUuid, unionUuid, partners)
+        if (partners.toSet() != before.partnerUuids().toSet()) RelationshipChecks.requirePartners(scope, treeUuid, unionUuid, partners, request.confirmBiologicalParents)
         return scope.tentatively({
             ProposalDraft(ProposalOperation.UPDATE_UNION, unionUuid.toString(), before.version, ProposalPayloads.of(request))
         }) {
@@ -596,6 +597,8 @@ object UnionService {
             if (RecordDeletion.unionIsReferenced(treeUuid, unionUuid)) throw referenced("Union", before.id.value)
             if (UnionRepository.delete(treeUuid, unionUuid, expected) == 0) throw staleVersion("Union", before.id.value)
             if (RecordDeletion.isCited(treeUuid, RecordDeletion.UNION, unionUuid)) throw referenced("Union", before.id.value)
+            // FT-113: a request that created this union never replays it again.
+            WriteRequests.forgetUnion(treeUuid, unionUuid)
             GraphGeneration.advance(treeUuid)
             // Removing a link only shrinks branches, but it can leave a person the caller
             // created without relationships, which would make them the caller's again.
@@ -670,6 +673,8 @@ object UnionService {
             if (UnionRepository.deleteChild(treeUuid, unionUuid, childUuid, expected) == 0) {
                 throw staleVersion("Child link", entityId)
             }
+            // FT-113: a request that created this link never replays it, nor a later one of the same key.
+            WriteRequests.forgetChildLink(treeUuid, unionUuid, childUuid)
             GraphGeneration.advance(treeUuid)
             scope.requireNoGainedReach()
             val remaining = UnionRepository.childrenOf(treeUuid, unionUuid)

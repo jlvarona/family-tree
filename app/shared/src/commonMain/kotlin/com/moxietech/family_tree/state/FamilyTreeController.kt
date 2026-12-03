@@ -296,7 +296,7 @@ class FamilyTreeController(
         if (choice is UnionChoice.Existing && unionsForParents(graph, parentId, otherId).none { it.id == choice.unionId }) {
             return formError(FormError.UNION_REQUIRED)
         }
-        val requestId = linkRequestIdFor(input)
+        val (sent, requestId) = linkRequestFor(input)
         submit { owner, version ->
             fun done(notice: Notice) {
                 if (linkRequest?.second == requestId) linkRequest = null
@@ -306,7 +306,7 @@ class FamilyTreeController(
             try {
                 when (choice) {
                     is UnionChoice.Existing -> {
-                        val request = AddUnionChildRequest(childId, input.relation.name, requestId, input.confirmBiologicalParents)
+                        val request = AddUnionChildRequest(childId, sent.relation.name, requestId, sent.confirmBiologicalParents)
                         when (api.addChild(screen.treeId, choice.unionId, request)) {
                             is WriteResult.Applied -> if (isCurrent(owner)) done(Notice.ChildLinked)
                             // FT-014: outside the caller's branches the link may be queued for review.
@@ -321,9 +321,9 @@ class FamilyTreeController(
                                 partner2Id = otherId,
                                 type = choice.type.name,
                                 childId = childId,
-                                relation = input.relation.name,
+                                relation = sent.relation.name,
                                 requestId = requestId,
-                                confirmBiologicalParents = input.confirmBiologicalParents,
+                                confirmBiologicalParents = sent.confirmBiologicalParents,
                             ),
                         )
                         if (isCurrent(owner)) done(Notice.ChildLinked)
@@ -343,9 +343,17 @@ class FamilyTreeController(
      */
     private var linkRequest: Pair<LinkChildInput, String>? = null
 
-    private fun linkRequestIdFor(input: LinkChildInput): String {
-        linkRequest?.let { (previous, id) -> if (previous == input) return id }
-        return newRequestId().also { linkRequest = input to it }
+    /**
+     * The submission to send for [input] and its request ID. A plain Save of the values the
+     * user already confirmed with *This is correct* retries that confirmed submission (its
+     * confirmation and ID), so a save whose response was lost is replayed, never saved
+     * again (PR #40 review). Changing any value starts a new one without the confirmation.
+     */
+    private fun linkRequestFor(input: LinkChildInput): Pair<LinkChildInput, String> {
+        linkRequest?.let { (previous, id) ->
+            if (previous == input || previous == input.copy(confirmBiologicalParents = true)) return previous to id
+        }
+        return (input to newRequestId()).also { linkRequest = it }
     }
 
     // --- FT-011: accepting an invitation link ---------------------------------------------

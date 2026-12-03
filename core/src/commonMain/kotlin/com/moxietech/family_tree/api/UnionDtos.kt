@@ -56,7 +56,12 @@ data class CreateUnionRequest(
     val requestId: String? = null,
 )
 
-/** Replaces a union's fields (same shape as [CreateUnionRequest]); [version] is the one last read (FT-001). */
+/**
+ * Replaces a union's fields (same shape as [CreateUnionRequest]); [version] is the one last
+ * read (FT-001). FT-113: new partners that would give one of the family's biological
+ * children more than two biological parents are a `409`
+ * ([ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS]) until sent again with [confirmBiologicalParents].
+ */
 @Serializable
 data class UpdateUnionRequest(
     val partner1Id: String,
@@ -66,6 +71,7 @@ data class UpdateUnionRequest(
     val endDate: String? = null,
     val version: Long,
     val endReason: String? = null,
+    val confirmBiologicalParents: Boolean = false,
 )
 
 /**

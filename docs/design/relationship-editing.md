@@ -151,8 +151,8 @@ person on the tree says "Choose two different people." and keeps choosing. The
 ### 3.7 What is sent (FT-113, as built)
 
 Every create carries a `requestId` made once per confirmation and reused on retries.
-A link or relation change that gives a child more than two biological parents is a
-`409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until resent with `confirmBiologicalParents: true`
+A link or relation change, or a change of a family's partners, that gives a child more
+than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until resent with `confirmBiologicalParents: true`
 (the editor's **This is correct**). Errors the editor explains carry a `code`
 (`ApiErrorCodes`).
 

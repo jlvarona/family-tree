@@ -103,6 +103,8 @@ internal object Reverts {
                     endDate = before.endDate?.displayTextOrNull(),
                     version = after<UnionDto>(entry).version,
                     endReason = before.endReason,
+                    // FT-113: the partners being restored were there before, confirmed then.
+                    confirmBiologicalParents = true,
                 )
                 UnionService.updateUnionIn(scope, treeUuid, id, request).applied()
             }

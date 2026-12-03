@@ -67,10 +67,22 @@ internal object RelationshipChecks {
         }
     }
 
-    /** Giving [unionUuid] the partners [partners] (only when they change). */
-    fun requirePartners(treeUuid: Uuid, unionUuid: Uuid, partners: List<Uuid>) {
+    /**
+     * Giving [unionUuid] the partners [partners] (only when they change). New partners are
+     * new biological parents of the family's biological children, so each of them is
+     * checked like a new link (PR #40 review).
+     */
+    fun requirePartners(scope: WriteScope, treeUuid: Uuid, unionUuid: Uuid, partners: List<Uuid>, confirmed: Boolean) {
         val graph = load(treeUuid)
-        RelationshipRules.partnersProblem(graph, unionUuid.toString(), partners.map { it.toString() })?.let { throw it.toException(unionUuid) }
+        val ids = partners.map { it.toString() }
+        RelationshipRules.partnersProblem(graph, unionUuid.toString(), ids)?.let { throw it.toException(unionUuid) }
+        if (confirmed || scope.mode == WriteMode.REVIEW) return
+        val family = graph.family(unionUuid.toString()) ?: return
+        val after = graph.with(family.copy(partners = ids))
+        val warns = family.children.any { (child, relation) ->
+            relation == ChildRelation.BIRTH && RelationshipRules.tooManyBiologicalParents(graph, after, child)
+        }
+        if (warns) throw ConflictException(TOO_MANY_BIOLOGICAL_PARENTS_MESSAGE, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
     }
 
     /** [unionUuid]: the family a duplicate link names, as the FT-070 message always has. */

@@ -32,7 +32,10 @@ Status: **Done** (story complete; awaiting the user's review) on
   (`on conflict do nothing`, so a concurrent delivery waits for the first) and records
   the union, link or proposal it produced in the same transaction. A repeated delivery
   returns the same records with no new audit entry; another body is `409
-  REQUEST_ID_REUSED`; records removed since are `409 REQUEST_ALREADY_APPLIED`. Only the ID
+  REQUEST_ID_REUSED`; records removed since are `409 REQUEST_ALREADY_APPLIED`. Deleting a
+  child link or a family clears the results of the requests that created it (review fix),
+  so an old request never replays a link made again later for the same family and child,
+  or a restored record. Only the ID
   tells a retry apart, so the same pair can still marry twice. Proposals don't store the
   ID or the confirmation (`ProposalPayloads.NOT_STORED`).
 - **Relationship rules** (`:core` `relationships/RelationshipRules`, checked by
@@ -44,7 +47,9 @@ Status: **Done** (story complete; awaiting the user's review) on
   - A duplicate link: `409 DUPLICATE_CHILD_LINK`.
   - A link or relation change giving a child more than two distinct biological parents:
     `409 TOO_MANY_BIOLOGICAL_PARENTS` until resent with `confirmBiologicalParents`.
-    Approving a proposal or reverting a change counts as confirmed.
+    A union update that changes partners is checked the same way for each of the
+    family's biological children (review fix). Approving a proposal or reverting a
+    change counts as confirmed.
   - Error responses carry `code` (`ApiErrorCodes`).
 - **Partner vocabulary (V13).**
   - `UnionType` is `MARRIED`/`PARTNERS`/`UNKNOWN`, with a nullable
@@ -60,12 +65,15 @@ Status: **Done** (story complete; awaiting the user's review) on
   - *Link child* saves a new union with its child in one step: the `createdUnionId`
     workaround and the "union queued, child not linked" notice are gone.
   - Each confirmation has a request ID, reused when the same values are saved again.
+    A plain Save of values already confirmed with **This is correct** resends that
+    confirmed submission with its ID (review fix), so a retry after a lost response
+    never saves twice.
   - `ApiException.code` drives the new form errors and the **This is correct** button.
   - A new union defaults to Unknown.
   - Labels read Marriage, Partnership, Unknown and "Ended: divorce" (person page,
     proposals); "Birth" reads "Biological".
 - **Tests added:**
-  - `OneStepFamilySaveTest` (12 route tests against PostgreSQL):
+  - `OneStepFamilySaveTest` (14 route tests against PostgreSQL):
     - success, with audit and revert;
     - rollback after a cross-tree child, a cycle, the same person, and an unconfirmed
       third biological parent;
@@ -78,12 +86,15 @@ Status: **Done** (story complete; awaiting the user's review) on
     - sharing off;
     - grant removal;
     - cycles, duplicates and the biological-parent warning on the existing routes;
-    - union partner changes;
+    - union partner changes, including a third biological parent (confirmed, approved
+      as a proposal, reverted);
+    - an old request after its link was deleted and made again (link create and the
+      one-step save), and replay after a relation edit;
     - end reasons and their privacy.
   - `UnionEndReasonMigrationTest`.
   - `:core` `RelationshipRulesTest`.
   - Controller tests: the one-step save, request ID reuse, the needs-approval and
-    confirmation flows, and error codes.
+    confirmation flows, a plain Save after a lost confirmed save, and error codes.
   - An API client test.
   - Updated tests: `DIVORCED` inputs now assert `MARRIED` + `DIVORCE`; the cyclic-data
     grant test writes its cycle through the repository.
@@ -91,6 +102,9 @@ Status: **Done** (story complete; awaiting the user's review) on
   - `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
     :app:shared:compileKotlinWasmJs :app:shared:compileKotlinJs` passed.
   - `./gradlew :server:test :app:shared:wasmJsTest` passed: 275 server tests (1 skipped), shared JVM 265, Android host 263.
+  - After the review fixes: `./gradlew :server:test :core:jvmTest :app:shared:jvmTest
+    :app:shared:testAndroidHostTest :app:shared:wasmJsTest` passed: 278 server tests
+    (1 skipped), core 120, shared JVM 266, Android host 264, and the Wasm tests.
   - Not run: the iOS build (no Mac) or a manual check in the running apps.
 - **Next:** FT-114, the shared relationship editor and person chooser.
 

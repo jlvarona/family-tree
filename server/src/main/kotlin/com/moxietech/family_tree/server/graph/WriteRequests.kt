@@ -115,6 +115,31 @@ internal object WriteRequests {
         }
     }
 
+    /**
+     * A child link of [unionId] and [childId] was deleted: requests that created it no longer
+     * replay, even when the same link is created again later (another incarnation of the same
+     * key) or restored by a revert. Their results are cleared in the delete's transaction, so
+     * a retry is a `409` ([ApiErrorCodes.REQUEST_ALREADY_APPLIED]). PR #40 review.
+     */
+    fun forgetChildLink(treeId: Uuid, unionId: Uuid, childId: Uuid) = forget(treeId, unionId, childId)
+
+    /** [unionId] was deleted: as [forgetChildLink], for every request that created it (alone or with a child). */
+    fun forgetUnion(treeId: Uuid, unionId: Uuid) = forget(treeId, unionId, null)
+
+    private fun forget(treeId: Uuid, unionId: Uuid, childId: Uuid?) = withJdbc { c ->
+        c.prepareStatement(
+            """
+            update write_request set union_id = null, child_id = null
+            where tree_id = ? and union_id = ?${if (childId != null) " and child_id = ?" else ""}
+            """.trimIndent(),
+        ).use { st ->
+            st.setUuid(1, treeId)
+            st.setUuid(2, unionId)
+            childId?.let { st.setUuid(3, it) }
+            st.executeUpdate()
+        }
+    }
+
     /** A replayed request whose records have since been removed: never created again. */
     fun alreadyApplied(): ConflictException = ConflictException(ALREADY_APPLIED_MESSAGE, ApiErrorCodes.REQUEST_ALREADY_APPLIED)
 

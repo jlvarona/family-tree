@@ -665,6 +665,37 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun aPlainSaveAfterALostConfirmedSaveRetriesTheConfirmedOne() = runTest {
+        api.withChildErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
+        api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+        api.withChildErrors += ApiException(ApiFailure.UNAVAILABLE)
+        val controller = openTree()
+        var closed = false
+        val input = LinkChildInput("mum", null, UnionChoice.New(UnionType.UNKNOWN), "kid", ChildRelation.BIRTH)
+
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        controller.linkChild(input.copy(confirmBiologicalParents = true)) { closed = true }
+        runCurrent()
+        assertEquals(FormState(error = FormError.UNAVAILABLE), controller.state.value.form, "the confirmed save's response was lost")
+
+        // This is correct is gone with the warning; Save sends the form's values unconfirmed.
+        controller.linkChild(input) { closed = true }
+        runCurrent()
+        val (_, confirmed, retry) = api.withChildRequests
+        assertEquals(true, retry.confirmBiologicalParents, "the confirmed submission is resent")
+        assertEquals(confirmed.requestId, retry.requestId, "so a save that went through is replayed, not saved again")
+
+        // Changing a value is a new submission: a new ID, and the confirmation is dropped.
+        controller.linkChild(input.copy(relation = ChildRelation.ADOPTED)) { closed = true }
+        runCurrent()
+        assertTrue(closed)
+        val changed = api.withChildRequests.last()
+        assertEquals(false, changed.confirmBiologicalParents)
+        assertNotEquals(confirmed.requestId, changed.requestId)
+    }
+
+    @Test
     fun serverRelationshipCodesBecomeTheirFormErrors() {
         fun error(code: String?, failure: ApiFailure = ApiFailure.INVALID) = FamilyTreeController.formErrorFor(ApiException(failure, code))
         assertEquals(FormError.RELATIONSHIP_CYCLE, error(ApiErrorCodes.RELATIONSHIP_CYCLE))
