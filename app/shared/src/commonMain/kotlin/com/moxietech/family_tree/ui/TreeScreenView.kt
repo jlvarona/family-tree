@@ -186,8 +186,9 @@ private fun TreeContent(
     // FT-115: on wider screens it takes the side panel's place, so the tree and the draft's
     // preview stay in sight.
     // FT-116 (§6): when a relationship flow started from a card (the editor, or the drop menu
-    // before it) closes, the keyboard focus returns to that card.
-    val flowSource = editor?.first ?: screen.dropMenu
+    // before it) closes, the keyboard focus returns to that card: the draft's origin, never one
+    // of its relationship roles (PR #45 review: a person dropped on a family is the child).
+    val flowSource = if (editor != null) editor.origin else screen.dropMenu
     var lastFlowSource by remember(screen.instance) { mutableStateOf<String?>(null) }
     LaunchedEffect(flowSource) {
         if (flowSource != null) {

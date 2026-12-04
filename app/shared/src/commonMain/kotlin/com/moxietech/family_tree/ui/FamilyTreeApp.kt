@@ -1,7 +1,14 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
@@ -82,15 +89,17 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
         // the desktop it is zero.
         // FT-116 (§6): Escape unwinds like Back (the editor, a menu or pane, then the selection)
         // and never leaves the screen; a field or menu that uses Escape itself gets it first.
-        Surface(Modifier.fillMaxSize().onKeyEvent { escapeCloses(it, controller) }, color = Palette.background) {
-            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                // FT-116: live-region texts are also announced through the platform (the web).
-                CompositionLocalProvider(LocalCompact provides isCompactWidth(maxWidth), LocalAnnouncer provides controller::announce) {
-                    when (val auth = state.auth) {
-                        AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
-                        is AuthState.SignedOut ->
-                            SignInScreen(auth.reason, invited = state.route is Route.JoinTree, onSignIn = controller::signIn)
-                        is AuthState.SignedIn -> SignedInShell(state, controller)
+        Surface(Modifier.fillMaxSize(), color = Palette.background) {
+            EscapeRoot(keepsFocus = controller.unwindsWithHistory, onEscape = controller::closeTopPane) {
+                BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    // FT-116: live-region texts are also announced through the platform (the web).
+                    CompositionLocalProvider(LocalCompact provides isCompactWidth(maxWidth), LocalAnnouncer provides controller::announce) {
+                        when (val auth = state.auth) {
+                            AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
+                            is AuthState.SignedOut ->
+                                SignInScreen(auth.reason, invited = state.route is Route.JoinTree, onSignIn = controller::signIn)
+                            is AuthState.SignedIn -> SignedInShell(state, controller)
+                        }
                     }
                 }
             }
@@ -98,9 +107,29 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
     }
 }
 
-/** FT-116: Escape closes what is open on the screen; with nothing open it does nothing. */
-internal fun escapeCloses(event: KeyEvent, controller: FamilyTreeController): Boolean =
-    event.type == KeyEventType.KeyDown && event.key == Key.Escape && controller.closeTopPane()
+/**
+ * FT-116: Escape calls [onEscape] (what is open closes; with nothing open, nothing happens).
+ * Key events reach only a focused node and its ancestors, but on the web a click doesn't move
+ * the keyboard focus, and a focused control removed by the flow it opened (a connection handle)
+ * leaves none (PR #45 review). So with [keepsFocus] this root takes the focus whenever nothing
+ * inside holds it; a focused control, field or open menu still gets the key first.
+ */
+@Composable
+internal fun EscapeRoot(keepsFocus: Boolean, onEscape: () -> Boolean, content: @Composable () -> Unit) {
+    val requester = remember { FocusRequester() }
+    var lost by remember { mutableIntStateOf(0) }
+    if (keepsFocus) LaunchedEffect(lost) { runCatching { requester.requestFocus() } }
+    val focus = if (keepsFocus) {
+        Modifier.focusRequester(requester).onFocusChanged { if (!it.hasFocus) lost++ }.focusable()
+    } else {
+        Modifier
+    }
+    Box(
+        Modifier.fillMaxSize()
+            .onKeyEvent { it.type == KeyEventType.KeyDown && it.key == Key.Escape && onEscape() }
+            .then(focus),
+    ) { content() }
+}
 
 @Composable
 private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: () -> Unit) {

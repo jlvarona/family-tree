@@ -65,6 +65,15 @@ Status: **Done** (story complete; awaiting the user's review) on
   compile. No server change, so `:server:test` wasn't rerun. **Not run:** the browser
   end-to-end walkthrough (mouse, keyboard, narrow touch simulation, a real screen reader,
   Back/Forward in Chrome, Firefox and Safari) against a running stack, and the iOS build.
+- **PR #45 review fixes:** Escape reaches the app even after a mouse click opened a flow
+  and removed the control clicked (the handle), as a click moves no focus on the web:
+  `EscapeRoot` keeps the keyboard focus on the app root whenever nothing inside holds it
+  (web only; focused controls, fields and menus still get keys first). Focus returns to
+  the card that started the flow, recorded as `RelationshipDraft.origin` (the person dropped
+  on a family is the child, not the draft's first partner; role swaps keep it), not
+  `first`. Tests: `ui/EscapeRootTest` (with the failing case as a control) and an origin
+  test in `RelationshipEditorTest`. Re-verified: shared JVM 366, Android host 338, Wasm
+  browser 320, the JS compile and the Android debug build.
 - **Known limits:** the drag works with a mouse or a finger on the handle, but phone widths
   show no handles by design; live regions on the web rely on the hidden announcer, since
   the Compose DOM mirror doesn't carry them; the leave prompt's text is the browser's own.

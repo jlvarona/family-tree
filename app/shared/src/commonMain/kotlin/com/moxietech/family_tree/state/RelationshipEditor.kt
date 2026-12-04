@@ -185,6 +185,13 @@ data class RelationshipDraft(
     val serverWarnsBiologicalParents: Boolean = false,
     /** FT-115: opened as *Add a child to this family* ([EditorStart.AddChildTo]); names the title. */
     val startFamily: String? = null,
+    /**
+     * FT-116: the person whose card started the flow (the handle's or shortcut's person, the
+     * person dropped on a family), kept whatever roles the draft later swaps, so the keyboard
+     * focus returns to that card when the flow closes. Null when it started from no card (an
+     * edit or *Add a child* from the family details).
+     */
+    val origin: String? = null,
 )
 
 data class SentSave(val plan: SavePlan, val requestId: String)
@@ -379,6 +386,17 @@ object RelationshipEditor {
     /** A fresh draft for [start] on [graph], or null when the records it names aren't there. */
     fun open(id: Long, treeId: String, start: EditorStart, graph: TreeGraphDto): RelationshipDraft? {
         val people = graph.people.mapTo(HashSet()) { it.id }
+        val origin = when (start) {
+            is EditorStart.Connect -> start.first
+            is EditorStart.Shortcut -> start.first
+            is EditorStart.NewPersonAs -> start.first
+            is EditorStart.AddChildTo -> start.child
+            is EditorStart.EditPartnership, is EditorStart.EditChildLink -> null
+        }?.takeIf { it in people }
+        return opened(id, treeId, start, graph, people)?.copy(origin = origin)
+    }
+
+    private fun opened(id: Long, treeId: String, start: EditorStart, graph: TreeGraphDto, people: Set<String>): RelationshipDraft? {
         return when (start) {
             is EditorStart.Connect -> {
                 if (start.first !in people) return null

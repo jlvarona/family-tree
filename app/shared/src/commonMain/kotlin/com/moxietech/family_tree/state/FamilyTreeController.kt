@@ -214,6 +214,9 @@ class FamilyTreeController(
         }
     }
 
+    /** FT-116: the platform's Back is the browser's history (the web), see [BrowserBridge.unwindsWithHistory]. */
+    val unwindsWithHistory: Boolean get() = bridge.unwindsWithHistory
+
     /** FT-116: a live-region text on screen, for platforms whose live regions don't reach screen readers. */
     fun announce(text: String) = bridge.announce(text)
 
