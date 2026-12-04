@@ -79,6 +79,16 @@ on the same branch, unchanged, as their own commit.
   an offset near the right edge comes back after hide and show (fails without the fix), and
   a scroll made while hidden is kept. Re-verified: shared JVM 390, Android host 348, Wasm
   browser 330, the JS compile and the Android debug build.
+- **PR #48 second review fix (viewport kept off screen):** the chosen offset lived in the
+  canvas's collector, so it was lost when the canvas left the screen while clamped
+  (Activity, Proposals, a merge or the add-person form replace it). It now lives in the
+  screen's `TreeViewport` (`wantedOffset`, with the zoom it belongs to). After a new zoom,
+  the offset shown, after the zoom's own re-measure, is the choice until the user scrolls;
+  the previous commit restored an offset from before the zoom. `ui/SidePanelViewportTest`
+  (4) adds the canvas leaving and returning while the panel is hidden (5567 → 5195 before
+  the fix), and an offset from another zoom not being restored (also failing before).
+  Re-verified: shared JVM 392, Android host 348, Wasm browser 330, the JS compile and the
+  Android debug build.
 - **Next:** the remaining E9 stories (suggested FT-134, FT-130, then FT-131 → FT-133), or
   FT-118 and FT-121 from the scheduled board.
 

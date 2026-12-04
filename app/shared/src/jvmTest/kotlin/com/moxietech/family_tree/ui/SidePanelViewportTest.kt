@@ -64,6 +64,61 @@ class SidePanelViewportTest {
     }
 
     @Test
+    fun theOffsetSurvivesTheCanvasLeavingWhileThePanelIsHidden() = runComposeUiTest {
+        // PR #48 review: Activity, Proposals, a merge or the add-person form replace the canvas
+        // for a while; the screen's viewport keeps the offset the user chose meanwhile.
+        val viewport = TreeViewport()
+        var collapsed by mutableStateOf(false)
+        var canvasShown by mutableStateOf(true)
+        setContent {
+            androidx.compose.foundation.layout.Box(Modifier.size(1280.dp, 700.dp)) {
+                SidePanelLayout(collapsed, 440.dp, SidePanelFocus(), {}, {}, canvas = {
+                    if (canvasShown) TreeCanvas(layout, people, viewer, selectedId = null, rootId = null, onSelect = {}, config = config, viewport = viewport)
+                }) { androidx.compose.foundation.layout.Box(it) }
+            }
+        }
+        waitForIdle()
+        val scroll = viewport.horizontal
+        runOnIdle { runBlocking { scroll.scrollTo(scroll.maxValue - 10) } }
+        waitForIdle()
+        val chosen = scroll.value
+
+        collapsed = true
+        waitForIdle()
+        canvasShown = false // e.g. the activity pane opens
+        waitForIdle()
+        canvasShown = true // and closes
+        waitForIdle()
+        collapsed = false
+        waitForIdle()
+        assertEquals(chosen, scroll.value, "the same part of the tree as before hiding")
+    }
+
+    @Test
+    fun anotherZoomStartsFromTheOffsetShown() = runComposeUiTest {
+        val viewport = TreeViewport()
+        var collapsed by mutableStateOf(false)
+        setContent {
+            androidx.compose.foundation.layout.Box(Modifier.size(1280.dp, 700.dp)) {
+                SidePanelLayout(collapsed, 440.dp, SidePanelFocus(), {}, {}, canvas = {
+                    TreeCanvas(layout, people, viewer, selectedId = null, rootId = null, onSelect = {}, config = config, viewport = viewport)
+                }) { androidx.compose.foundation.layout.Box(it) }
+            }
+        }
+        waitForIdle()
+        runOnIdle { runBlocking { viewport.horizontal.scrollTo(viewport.horizontal.maxValue - 10) } }
+        waitForIdle()
+        collapsed = true
+        waitForIdle()
+        viewport.zoom = 0.8f
+        waitForIdle()
+        val shown = viewport.horizontal.value
+        collapsed = false
+        waitForIdle()
+        assertEquals(shown, viewport.horizontal.value, "an offset chosen at another zoom isn't restored")
+    }
+
+    @Test
     fun aScrollWhileHiddenIsKeptWhenThePanelComesBack() = runComposeUiTest {
         val viewport = TreeViewport()
         var collapsed by mutableStateOf(true)
