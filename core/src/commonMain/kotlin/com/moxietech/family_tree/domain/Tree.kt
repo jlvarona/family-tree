@@ -14,6 +14,8 @@ data class Account(
     val email: String,
     val displayName: String,
     val locale: Locale,
+    /** FT-141: how this person's dates are written; stored dates are unaffected. */
+    val dateFormat: com.moxietech.family_tree.format.DateFormat = com.moxietech.family_tree.format.DateFormat.AUTO,
 )
 
 enum class Locale {

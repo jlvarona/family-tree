@@ -9,6 +9,136 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-141 Choose a preferred date format on the account
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-141-date-format`. The user asked for FT-141 next (2026-12-04).
+
+- **`:core`:**
+  - `format/DateFormats` holds `DateFormat` (`AUTO`, `DAY_MONTH_YEAR`, `MONTH_DAY_YEAR`,
+    `YEAR_MONTH_DAY`, `MONTH_NAME`) and `effective(preference, language, region)`:
+    - a chosen format wins;
+    - `AUTO` follows the region: month/day/year for the US and its territories and the
+      Philippines; year-month-day for CN, JP, KR, KP, TW, HU, LT, MN, SE and CA; any other
+      region (or an unknown one) day/month/year, the most common order;
+    - with no region, Spanish is day/month/year and anything else names the month, which
+      can't be misread.
+  - `DateDisplay.format` takes the format: 12/03/1901, 03/12/1901, 1901-03-12 or 12 Mar 1901;
+    a month alone 03/1901, 1901-03 or Mar 1901; BC with its label. The qualifiers stay
+    words in every format.
+  - `AccountDto.dateFormat` (default `AUTO`, so an older offline copy reads),
+    `Account.dateFormat` and `UpdateDateFormatRequest`.
+- **Server:**
+  - **V15:** `account.date_format` (checked, default `AUTO`) and `account_audit`. The
+    account's own changes can't go in the tree-scoped `audit_log`, as an account belongs
+    to no tree, so this new append-only table records them.
+  - **`PUT /api/v1/me/date-format`:** the caller's own account only, as the route names
+    no account.
+    - An unknown format is a `400`.
+    - `AccountRepository.updateDateFormat` locks the row, updates it and writes the audit
+      in one transaction. Setting the format it already has writes nothing.
+  - **`GET /api/v1/me`:** returns the format.
+- **Client:**
+  - `FamilyTreeController.setDateFormat` applies the change at once (the account in state
+    changes before the answer) and sends it, one change at a time. A failure brings the
+    previous format back with a localized message (`AppState.dateFormatError`). A late
+    answer after sign-out changes nothing.
+  - `ui/Dates.kt` `LocalDateFormat` is provided at the app root from the account and the
+    platform locale (`Locale.current` language and region), so every `shownDate` follows
+    it without reloading.
+- **Account menu (`ui/AccountPanel.kt`):**
+  - The header's **Account** button (its state, open or closed, in its semantics) opens an
+    in-page panel under the header. It is a panel rather than a popup, so the web's
+    accessibility tree follows it.
+  - The panel shows the email, then **Date format** as a radio group. Each choice shows the
+    sample date 12 March 1901 written that way, and Automatic shows the format the locale
+    gives.
+  - A note says only the display changes; then the error, **Sign out** (here even when the
+    account couldn't be loaded) and **Close**.
+  - English and Spanish.
+- **Entry:** keyboard entry in the format is FT-131's; the editor still reads the written
+  forms of FT-140 until then.
+- **Tests added:**
+  - `:core`: `DateFormatsTest` (4: en-US, en-GB, es-MX, es-ES, es-US, JP, an unknown
+    region; no region; a chosen format winning; strict names) and `DateDisplayTest` (each
+    format's order for days, months, years, qualifiers, ranges and BC).
+  - Server `AccountIdentityTest` (2):
+    - read with the account, changed only on the caller's account, audited once per real
+      change, back to `AUTO`;
+    - unknown formats `400` with nothing written, and no token `401`.
+  - `FamilyTreeControllerTest` (3): applied at once, then confirmed, one at a time, and
+    nothing sent for the same value; a failed save undone with its message, then retried;
+    a late answer after sign-out.
+  - Rendered `ui/AccountPanelTest` (2), through the real app:
+    - en-US Automatic shows 03/12/1901 on the family line, and choosing *Month by name*
+      rewrites it at once to 12 Mar 1901;
+    - the panel in Spanish, where Automatic means 12/03/1901 in es-ES.
+- **Verified:** `./gradlew :core:jvmTest :core:jsTest :core:wasmJsTest :server:test
+  :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:wasmJsTest
+  :app:shared:jsBrowserTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123 on JVM, JS and Wasm, server 285, shared JVM
+  417, Android host 362, JS and Wasm browser 344; the JS compile, the Android debug build
+  and the desktop compile.
+- **Not run:** a browser walkthrough (keyboard and screen reader in the panel, several
+  browser locales), which needs the shared server and Keycloak; the iOS build (no Mac).
+- **PR #53 review fixes:**
+  - **Short heights:** the panel had no scrolling, so at 640×360 dp Sign out (moved here
+    from the header) fell off screen. The panel now drops over the page, no taller than
+    the page: its choices scroll and Sign out and Close stay at its bottom.
+  - **Back and Escape:** the panel's state lived in the UI, so Escape and Back unwound the
+    controller's layers under it (an editor closed, the panel stayed). It is now
+    `AppState.accountPanelOpen`, the top layer of `closeTopPane` (`Layer.ACCOUNT`, with its
+    browser history entry), so it closes first and nothing under it changes. Focus returns
+    to **Account**.
+  - **Locale:** Automatic chose the order from the region alone, so `es-US` was
+    month/day/year, against CLDR's `d/M/y`. Language and region now decide together:
+    year-first languages (zh, ja, ko, hu, lt, mn) and regions (CN, JP, KR, KP, TW, HU, LT,
+    MN, SE, CA); month/day/year only for English and Filipino in the US, its territories
+    and the Philippines; day/month/year elsewhere. This follows CLDR's short patterns,
+    since common code can't read the platform's own.
+  - **Tests:** `DateFormatsTest` (es-US day/month/year, fil-PH, en-CA, fr-CA, zh-US),
+    `FamilyTreeControllerTest` (2: the panel as the top layer for Back over an editor, and
+    browser Back closing it first), and rendered `ui/AccountPanelTest` (4: at 640×360 Sign
+    out and Close displayed while the choices scroll; Escape closing the panel before the
+    editor under it and returning focus to Account, then alone).
+  - Re-verified: core 123 on JVM, JS and Wasm; shared JVM 421; Android host 364; JS and
+    Wasm browser 346; the JS compile, the Android debug build and the desktop compile.
+- **PR #53 second review fixes:**
+  - **Automatic reads the platform's pattern.** The region-only rule remained for CA, JP,
+    SE and so on, so `es-CA` was year-month-day, while the browser and CLDR give `12/3/1901`.
+    `ui/PlatformDateOrder` (expect/actual) now reads the platform's own short date pattern
+    for the full locale: `java.text` on the JVM and Android, `Intl.DateTimeFormat` on the
+    web, and `NSDateFormatter` on iOS (written, not compiled here). `DateFormats.orderOfPattern`
+    turns that pattern into an order, and it decides Automatic.
+  - **Fallback mapping:** used only without a platform order, it no longer forces any
+    region's order on every language. Year-first applies to zh, ja, ko, hu, lt, mn and sv,
+    plus en-CA, fr-CA and en-SE; month/day/year to English and Filipino in the US,
+    territories and PH; day/month/year to any other locale with a region (`es-CA`, `es-JP`,
+    `en-LT`).
+  - **Kotlin/JS bug:** Kotlin/JS reprints `js("…")` code and lost the grouping of
+    `new Intl.DateTimeFormat(…).formatToParts(…)…`. The adapter now uses plain statements on
+    both web targets.
+  - **Stale account read:** a refresh's slow `/me`, read before a date-format change,
+    arrived after the save and set the old format back. An account read begun before a
+    change, or while one is saving, now keeps the format chosen since.
+  - **Tests:**
+    - `DateFormatsTest`: es-CA, es-JP and en-LT day/month/year; sv-SE and sv-FI;
+      the platform order winning; patterns and quoted text read.
+    - Common `ui/PlatformDateOrderTest` on the JVM, Android host, JS and Wasm: en-US
+      month/day/year; en-GB, es-US, es-CA and es-ES day/month/year; ja-JP year-month-day.
+    - `FamilyTreeControllerTest`: a slow read begun before the change doesn't undo it,
+      and choosing Automatic afterwards is sent.
+  - Re-verified: core 125 on JVM, JS and Wasm; shared JVM 423; Android host 366; JS and
+    Wasm browser 348; the JS compile, the Android debug build and the desktop compile.
+- **PR #53 third review fix (read during a save):** a `/me` begun while the date-format
+  save was pending captured the already-advanced change counter, and arrived after the save
+  finished, so it looked current and set the old format back. The counter now advances
+  again when a change ends (saved or failed), so such a read is stale too and keeps the
+  chosen format; a read begun after the save settles is taken as it is. New test in
+  `FamilyTreeControllerTest` (fails without the fix: `AUTO` instead of `MONTH_NAME`).
+  Re-verified: shared JVM 424, Android host 367, JS and Wasm browser 349.
+- **Next:** FT-131 (date picker and keyboard entry in the chosen format).
+
 ## 2026-12-04 — FT-140 Store dates as ISO 8601 and validate them in the API
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3653,7 +3783,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (54)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (19)**
+**Done (55)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (18)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3711,6 +3841,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Done |
 | — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Done |
 | — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
+| — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3736,7 +3867,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Draft |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
@@ -3751,7 +3881,7 @@ are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed ac
 were done first at the user's request (2026-12-04); the remaining drafts have no
 execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
 sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
-(date-format preference) → FT-131 (picker and entry) → FT-132 → FT-133.
+(date-format preference, done 2026-12-04) → FT-131 (picker and entry) → FT-132 → FT-133.
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3771,7 +3901,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130 and FT-140 done (2026-12-04); the other stories are unscheduled drafts |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140 and FT-141 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -5232,7 +5362,7 @@ accessibility tools were actually verified.
 ### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. FT-129, FT-134, FT-130 and FT-140 are built (2026-12-04); the other stories are still planning only,
+decisions table. FT-129, FT-134, FT-130, FT-140 and FT-141 are built (2026-12-04); the other stories are still planning only,
 with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
@@ -5371,7 +5501,7 @@ accepts a date it can't read.
 
 #### FT-141 — Choose a preferred date format on the account
 
-`Draft · P2 · E9` · **Depends on:** FT-140.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-141-choose-a-preferred-date-format-on-the-account)) · **Depends on:** FT-140.
 
 **User story.** As a user, my dates appear in my locale's usual format by default,
 and I can choose another format that then follows me on every device.
@@ -5721,7 +5851,8 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 [`V9__invitations.sql`](../server/src/main/resources/db/migration/V9__invitations.sql) …
 [`V13__union_end_reason_and_write_requests.sql`](../server/src/main/resources/db/migration/V13__union_end_reason_and_write_requests.sql),
 [`V14__IsoDates.kt`](../server/src/main/kotlin/db/migration/V14__IsoDates.kt) (FT-140, a Kotlin
-migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath).
+migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath),
+[`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141).
 
 ### Entity-relationship diagram
 
@@ -5734,7 +5865,16 @@ erDiagram
         text email
         text display_name
         text locale
+        text date_format
         timestamptz created_at
+    }
+    ACCOUNT_AUDIT {
+        uuid id PK
+        uuid account_id FK
+        text field
+        text before_value
+        text after_value
+        timestamptz at
     }
     TREE {
         uuid id PK
@@ -5955,7 +6095,14 @@ Identified by `(oidc_issuer, oidc_subject)` (V3): unique as a pair, both or neit
 set, and immutable once set (trigger `account_identity_immutable`). Both are null only
 on legacy accounts awaiting resolution, which no request can reach. `email` is
 profile data refreshed from the token, *not* unique since V3. `locale` is constrained
-to `en`/`es`.
+to `en`/`es`. `date_format` (V15, FT-141) is the account's `DateFormat`: `AUTO` (default:
+the platform locale decides), `DAY_MONTH_YEAR`, `MONTH_DAY_YEAR`, `YEAR_MONTH_DAY` or
+`MONTH_NAME`.
+
+**`account_audit`** (V15, FT-141) — the account's own changes, which can't go in the
+tree-scoped `audit_log` (an account belongs to no tree): `account_id → account`, the
+`field`, `before_value`, `after_value` and `at`. Immutable and append-only, written in the
+change's transaction; today only `dateFormat`.
 
 **`account_identity_resolution`** (V3) — one row per legacy account an operator bound
 with `resolve_legacy_account`: the identity, the evidence for the mapping, the

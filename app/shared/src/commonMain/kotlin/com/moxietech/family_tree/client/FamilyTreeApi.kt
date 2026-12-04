@@ -31,6 +31,7 @@ import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
+import com.moxietech.family_tree.api.UpdateDateFormatRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
 import com.moxietech.family_tree.auth.AccessTokenSource
 import com.moxietech.family_tree.domain.CitationTarget
@@ -91,6 +92,9 @@ sealed interface WriteResult<out T> {
  */
 interface FamilyTreeApi {
     suspend fun me(): AccountDto
+
+    /** FT-141: sets the caller's own date format (a `DateFormat` name); the account as now stored. */
+    suspend fun updateDateFormat(dateFormat: String): AccountDto
 
     suspend fun trees(): List<TreeDto>
 
@@ -266,6 +270,12 @@ class HttpFamilyTreeApi(
     private val api = baseUrl.trimEnd('/') + "/api/v1"
 
     override suspend fun me(): AccountDto = get("/me", AccountDto.serializer())
+
+    override suspend fun updateDateFormat(dateFormat: String): AccountDto =
+        decode(
+            send(HttpMethod.Put, "/me/date-format", json.encodeToString(UpdateDateFormatRequest.serializer(), UpdateDateFormatRequest(dateFormat))),
+            AccountDto.serializer(),
+        )
 
     override suspend fun trees(): List<TreeDto> = get("/trees", ListSerializer(TreeDto.serializer()))
 

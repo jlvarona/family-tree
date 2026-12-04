@@ -501,4 +501,18 @@
     <string name="date_period_to">until %1$s</string>
     <string name="date_bc">%1$s BC</string>
     <string name="editor_problem_invalid_date">A date can’t be read. Write it like 1998, abt 1890, 12 Mar 2004, bet 1880 and 1885 or from 1880 to 1885.</string>
+    <!-- FT-141: the account menu and the date format -->
+    <string name="account_menu">Account</string>
+    <string name="account_menu_open">Open</string>
+    <string name="account_menu_closed">Closed</string>
+    <string name="account_close">Close</string>
+    <string name="date_format_title">Date format</string>
+    <string name="date_format_auto">Automatic, from your language and region</string>
+    <string name="date_format_day_month_year">Day/month/year</string>
+    <string name="date_format_month_day_year">Month/day/year</string>
+    <string name="date_format_year_month_day">Year-month-day</string>
+    <string name="date_format_month_name">Month by name</string>
+    <string name="date_format_example">for example %1$s</string>
+    <string name="date_format_note">This changes how dates are shown to you on every device. The dates themselves don’t change.</string>
+    <string name="date_format_error">Your date format couldn’t be saved, so the previous one is back. Try again.</string>
 </resources>

@@ -57,4 +57,17 @@ class DateDisplayTest {
         assertEquals("about 1890", DateDisplay.format("abt 1890", english))
         assertEquals("sometime in spring", DateDisplay.format("sometime in spring", english))
     }
+    @Test
+    fun eachFormatWritesTheDayMonthAndYearInItsOrder() {
+        // FT-141: the qualifiers stay words in every format; only the date itself changes.
+        mapOf(
+            DateFormat.DAY_MONTH_YEAR to listOf("12/03/1901", "03/1901", "1901", "about 03/1901", "between 1880 and 1885", "05/02/45 BC"),
+            DateFormat.MONTH_DAY_YEAR to listOf("03/12/1901", "03/1901", "1901", "about 03/1901", "between 1880 and 1885", "02/05/45 BC"),
+            DateFormat.YEAR_MONTH_DAY to listOf("1901-03-12", "1901-03", "1901", "about 1901-03", "between 1880 and 1885", "0045-02-05 BC"),
+            DateFormat.MONTH_NAME to listOf("12 Mar 1901", "Mar 1901", "1901", "about Mar 1901", "between 1880 and 1885", "5 Feb 45 BC"),
+        ).forEach { (format, shown) ->
+            val values = listOf("1901-03-12", "1901-03", "1901", "1901-03~", "[1880..1885]", "-0044-02-05")
+            assertEquals(shown, values.map { DateDisplay.format(it, english, format) }, format.name)
+        }
+    }
 }

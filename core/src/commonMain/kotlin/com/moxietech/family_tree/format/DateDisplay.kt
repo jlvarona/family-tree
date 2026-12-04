@@ -25,39 +25,45 @@ data class DateLabels(
 /**
  * FT-140: a stored date as people read it: "12 Mar 1901", "about 1890", "between 1880 and
  * 1885", "1880–1885". Never the raw ISO text, never a part that wasn't recorded, never less
- * uncertain than stored. FT-141 adds the user's preferred order; until then a day is shown
- * as day, month name, year in both languages.
+ * uncertain than stored. FT-141: each date is written in the person's [DateFormat]
+ * (12/03/1901, 03/12/1901, 1901-03-12 or 12 Mar 1901; a month alone 03/1901, 1901-03 or
+ * Mar 1901); the qualifiers stay words in every format.
  */
 object DateDisplay {
 
     /** [value] for display; a value from before FT-140 is read through [DateText], and an unreadable one is shown as it is. */
-    fun format(value: String, labels: DateLabels): String {
+    fun format(value: String, labels: DateLabels, format: DateFormat = DateFormat.MONTH_NAME): String {
         val date = IsoDates.parse(value) ?: DateText.toIso(value)?.let(IsoDates::parse) ?: return value
         return when (date) {
-            is IsoDate.Point -> if (date.approximate) fill(labels.about, point(date, labels)) else point(date, labels)
-            is IsoDate.Before -> fill(labels.before, point(date.point, labels))
-            is IsoDate.After -> fill(labels.after, point(date.point, labels))
-            is IsoDate.Between -> fill(labels.between, point(date.start, labels), point(date.end, labels))
+            is IsoDate.Point -> if (date.approximate) fill(labels.about, point(date, labels, format)) else point(date, labels, format)
+            is IsoDate.Before -> fill(labels.before, point(date.point, labels, format))
+            is IsoDate.After -> fill(labels.after, point(date.point, labels, format))
+            is IsoDate.Between -> fill(labels.between, point(date.start, labels, format), point(date.end, labels, format))
             is IsoDate.Period -> {
                 val start = date.start
                 val end = date.end
                 when {
-                    start != null && end != null -> fill(labels.period, point(start, labels), point(end, labels))
-                    start != null -> fill(labels.periodFrom, point(start, labels))
-                    else -> fill(labels.periodTo, point(end!!, labels))
+                    start != null && end != null -> fill(labels.period, point(start, labels, format), point(end, labels, format))
+                    start != null -> fill(labels.periodFrom, point(start, labels, format))
+                    else -> fill(labels.periodTo, point(end!!, labels, format))
                 }
             }
         }
     }
 
-    private fun point(p: IsoDate.Point, labels: DateLabels): String {
-        // ISO year 0 is 1 BC, -1 is 2 BC, and so on.
-        val year = if (p.year <= 0) fill(labels.bc, (1 - p.year).toString()) else p.year.toString()
-        return buildString {
-            p.day?.let { append(it).append(' ') }
-            p.month?.let { append(labels.months[it - 1]).append(' ') }
-            append(year)
+    private fun point(p: IsoDate.Point, labels: DateLabels, format: DateFormat): String {
+        // ISO year 0 is 1 BC, -1 is 2 BC, and so on: written with its BC number and the BC label.
+        val bc = p.year <= 0
+        val year = (if (bc) 1 - p.year else p.year).toString()
+        val day = p.day?.toString()?.padStart(2, '0')
+        val month = p.month?.toString()?.padStart(2, '0')
+        val body = when (format) {
+            DateFormat.DAY_MONTH_YEAR -> listOfNotNull(day, month, year).joinToString("/")
+            DateFormat.MONTH_DAY_YEAR -> listOfNotNull(month, day, year).joinToString("/")
+            DateFormat.YEAR_MONTH_DAY -> listOfNotNull(year.padStart(4, '0'), month, day).joinToString("-")
+            DateFormat.MONTH_NAME, DateFormat.AUTO -> listOfNotNull(p.day?.toString(), p.month?.let { labels.months[it - 1] }, year).joinToString(" ")
         }
+        return if (bc) fill(labels.bc, body) else body
     }
 
     private fun fill(template: String, first: String, second: String = ""): String =

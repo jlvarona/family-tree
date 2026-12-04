@@ -1,5 +1,12 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.foundation.layout.heightIn
+import family_tree.app.shared.generated.resources.account_menu_closed
+import family_tree.app.shared.generated.resources.account_menu_open
+import family_tree.app.shared.generated.resources.account_menu
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -172,28 +179,37 @@ private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: (
 
 @Composable
 private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
-    Column(Modifier.fillMaxSize()) {
-        Header(state, state.account.valueOrNull, controller)
-        HorizontalDivider(color = Palette.border)
-        state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
-        if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
-        Box(Modifier.fillMaxSize()) {
-            when (val account = state.account) {
-                Loadable.Loading -> LoadingPane()
-                is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
-                is Loadable.Ready -> when (val route = state.route) {
-                    Route.Trees -> TreeListScreen(state.trees, state.form, controller)
-                    is Route.Tree -> state.treeScreen?.takeIf { it.treeId == route.treeId }
-                        ?.let { TreeScreenView(it, account.value, state, controller) }
-                        ?: LoadingPane()
-                    is Route.Person -> state.personScreen
-                        ?.takeIf { it.treeId == route.treeId && it.personId == route.personId }
-                        ?.let { PersonPage(it, account.value, controller) }
-                        ?: LoadingPane()
-                    is Route.JoinTree -> state.joinScreen
-                        ?.takeIf { it.treeId == route.treeId }
-                        ?.let { JoinTreeScreen(it, controller) }
-                        ?: LoadingPane()
+    // FT-141: every date below is written in the account's format (Automatic: the platform locale's).
+    // The account panel's state is the controller's, so Back and Escape close it first (PR #53 review).
+    CompositionLocalProvider(LocalDateFormat provides effectiveDateFormat(state.account.valueOrNull?.dateFormat)) {
+        Column(Modifier.fillMaxSize()) {
+            Header(state, state.account.valueOrNull, controller, accountOpen = state.accountPanelOpen, onAccount = controller::toggleAccountPanel)
+            HorizontalDivider(color = Palette.border)
+            state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
+            if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val panelHeight = maxHeight
+                when (val account = state.account) {
+                    Loadable.Loading -> LoadingPane()
+                    is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
+                    is Loadable.Ready -> when (val route = state.route) {
+                        Route.Trees -> TreeListScreen(state.trees, state.form, controller)
+                        is Route.Tree -> state.treeScreen?.takeIf { it.treeId == route.treeId }
+                            ?.let { TreeScreenView(it, account.value, state, controller) }
+                            ?: LoadingPane()
+                        is Route.Person -> state.personScreen
+                            ?.takeIf { it.treeId == route.treeId && it.personId == route.personId }
+                            ?.let { PersonPage(it, account.value, controller) }
+                            ?: LoadingPane()
+                        is Route.JoinTree -> state.joinScreen
+                            ?.takeIf { it.treeId == route.treeId }
+                            ?.let { JoinTreeScreen(it, controller) }
+                            ?: LoadingPane()
+                    }
+                }
+                // PR #53 review: over the page and no taller than it, so Sign out and Close stay reachable.
+                if (state.accountPanelOpen) {
+                    AccountPanel(state.account.valueOrNull, state, controller, Modifier.fillMaxWidth().heightIn(max = panelHeight))
                 }
             }
         }
@@ -237,7 +253,7 @@ private fun OfflineBanner(savedAt: Long, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun Header(state: AppState, account: AccountDto?, controller: FamilyTreeController) {
+private fun Header(state: AppState, account: AccountDto?, controller: FamilyTreeController, accountOpen: Boolean = false, onAccount: () -> Unit = {}) {
     val compact = LocalCompact.current
     Row(
         modifier = Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = screenPadding(), vertical = 12.dp),
@@ -275,10 +291,21 @@ private fun Header(state: AppState, account: AccountDto?, controller: FamilyTree
             Text(account.email, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(4.dp))
+        // FT-141: the account menu (date format, sign out), an in-page panel below the header.
+        val expanded = stringResource(if (accountOpen) Res.string.account_menu_open else Res.string.account_menu_closed)
+        val button: @Composable () -> Unit = { Text(stringResource(Res.string.account_menu)) }
+        // PR #53 review: when the panel closes (Close, Back, Escape) the focus comes back here.
+        val accountFocus = remember { FocusRequester() }
+        var wasOpen by remember { mutableStateOf(accountOpen) }
+        LaunchedEffect(accountOpen) {
+            if (wasOpen && !accountOpen) runCatching { accountFocus.requestFocus() }
+            wasOpen = accountOpen
+        }
+        val described = Modifier.focusRequester(accountFocus).semantics { stateDescription = expanded }
         if (compact) {
-            TextButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+            TextButton(onClick = onAccount, modifier = described, content = { button() })
         } else {
-            OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+            OutlinedButton(onClick = onAccount, modifier = described, content = { button() })
         }
     }
 }

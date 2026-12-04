@@ -1,5 +1,11 @@
 package com.moxietech.family_tree.server.identity
 
+import kotlinx.serialization.json.Json
+import com.moxietech.family_tree.api.AccountDto
+import io.ktor.http.contentType
+import io.ktor.http.ContentType
+import io.ktor.client.request.setBody
+import io.ktor.client.request.put
 import com.moxietech.family_tree.domain.Locale
 import com.moxietech.family_tree.module
 import com.moxietech.family_tree.server.config.AppDatabase
@@ -95,6 +101,63 @@ class AccountIdentityTest {
         }
         assertEquals(1, ids.toSet().size, "every parallel first request resolves the same account")
         assertEquals(1L, dataSource.accountsWithIdentity(ISSUER, "parallel-subject"))
+    }
+
+    // --- FT-141: the account's date format ----------------------------------------------
+
+    private suspend fun io.ktor.client.HttpClient.setDateFormat(token: String, body: String) = put("/api/v1/me/date-format") {
+        bearerAuth(token)
+        contentType(ContentType.Application.Json)
+        setBody(body)
+    }
+
+    private fun audits(accountId: String): Long =
+        dataSource.query("select count(*) from account_audit where account_id = ?", java.util.UUID.fromString(accountId))!!.toLong()
+
+    @Test
+    fun `a date format is read with the account, changed only by its owner and audited`() = testApplication {
+        application { module(settings) }
+        val alice = token("ft141-alice", "ft141-alice@example.com")
+        val bob = token("ft141-bob", "ft141-bob@example.com")
+        val before = client.me(alice)
+        assertEquals("AUTO", before.dateFormat, "the default follows the platform's locale")
+        val bobBefore = client.me(bob)
+
+        val changed = client.setDateFormat(alice, """{"dateFormat":"MONTH_NAME"}""")
+        assertEquals(HttpStatusCode.OK, changed.status, changed.bodyAsText())
+        assertEquals("MONTH_NAME", Json.decodeFromString<AccountDto>(changed.bodyAsText()).dateFormat)
+        assertEquals("MONTH_NAME", client.me(alice).dateFormat, "read with the account from then on")
+        assertEquals("AUTO", client.me(bob).dateFormat, "nobody else's account changes")
+        assertEquals(1, audits(before.id))
+        assertEquals(
+            "dateFormat|AUTO|MONTH_NAME",
+            dataSource.query("select field || '|' || before_value || '|' || after_value from account_audit where account_id = ?", java.util.UUID.fromString(before.id)),
+        )
+
+        // The same value again writes and audits nothing; AUTO goes back to the locale.
+        client.setDateFormat(alice, """{"dateFormat":"MONTH_NAME"}""")
+        assertEquals(1, audits(before.id))
+        client.setDateFormat(alice, """{"dateFormat":"AUTO"}""")
+        assertEquals("AUTO", client.me(alice).dateFormat)
+        assertEquals(2, audits(before.id))
+        assertEquals(0, audits(bobBefore.id))
+    }
+
+    @Test
+    fun `an unknown date format is refused and changes nothing`() = testApplication {
+        application { module(settings) }
+        val carol = token("ft141-carol", "ft141-carol@example.com")
+        val account = client.me(carol)
+        for (bad in listOf("""{"dateFormat":"DMY"}""", """{"dateFormat":"month_name"}""", """{"dateFormat":""}""", """{}""")) {
+            assertEquals(HttpStatusCode.BadRequest, client.setDateFormat(carol, bad).status, bad)
+        }
+        assertEquals("AUTO", client.me(carol).dateFormat)
+        assertEquals(0, audits(account.id))
+        // Without a token the route isn't reachable at all.
+        assertEquals(HttpStatusCode.Unauthorized, client.put("/api/v1/me/date-format") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"dateFormat":"MONTH_NAME"}""")
+        }.status)
     }
 
     @Test

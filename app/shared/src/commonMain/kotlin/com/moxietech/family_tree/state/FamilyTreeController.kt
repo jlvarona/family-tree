@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.activity.RevertStatus
 import com.moxietech.family_tree.api.ApproveProposalRequest
@@ -155,6 +156,8 @@ class FamilyTreeController(
      * in its history instead.
      */
     fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
+        // FT-141 (PR #53 review): the account panel, over everything, closes first; nothing under it changes.
+        Layer.ACCOUNT -> true.also { closeAccountPanel() }
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
         // FT-129: when the draft stays open (a nested view unwound, the discard question), a
         // hidden side panel is shown again so the step Back took is visible.
@@ -181,6 +184,7 @@ class FamilyTreeController(
 
     /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
     private fun topLayer(state: AppState): Layer? {
+        if (state.accountPanelOpen) return Layer.ACCOUNT
         if (state.editor != null) return Layer.EDITOR
         if (state.removal != null) return Layer.REMOVAL
         val route = state.route
@@ -200,7 +204,7 @@ class FamilyTreeController(
         }
     }
 
-    private enum class Layer { EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+    private enum class Layer { ACCOUNT, EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
 
     private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
 
@@ -257,6 +261,54 @@ class FamilyTreeController(
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
     }
+
+    /**
+     * FT-141: the account's own date format. It applies at once to every date shown (the
+     * account in state changes before the answer), and the server's answer then confirms it. If
+     * the save fails, the previous format comes back and the account panel says so. Only one
+     * change is sent at a time; a late answer for another session is dropped.
+     */
+    fun setDateFormat(format: DateFormat) {
+        val current = _state.value.account.valueOrNull ?: return
+        if (_state.value.dateFormatSaving || current.dateFormat == format.name) return
+        dateFormatChanges++
+        _state.update { it.copy(account = Loadable.Ready(current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
+        inSession { owner ->
+            try {
+                val saved = api.updateDateFormat(format.name)
+                // PR #53 review: advanced again on completion, so a read begun while this was pending is stale too.
+                dateFormatChanges++
+                applyIf(owner) { it.copy(account = Loadable.Ready(saved), dateFormatSaving = false) }
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
+                dateFormatChanges++
+                applyIf(owner) { state ->
+                    val shown = state.account.valueOrNull
+                    state.copy(
+                        account = if (shown?.id == current.id) Loadable.Ready(shown.copy(dateFormat = current.dateFormat)) else state.account,
+                        dateFormatSaving = false,
+                        dateFormatError = e.failure,
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissDateFormatError() = _state.update { it.copy(dateFormatError = null) }
+
+    /**
+     * FT-141 (PR #53 review): advanced when a date-format change starts and again when it ends,
+     * so an account read begun before it or while it was pending can tell it is stale.
+     */
+    private var dateFormatChanges = 0L
+
+    /** FT-141: the header's *Account* button: opens the account panel, or closes it. */
+    fun toggleAccountPanel() {
+        if (_state.value.accountPanelOpen) closeAccountPanel() else _state.update { it.copy(accountPanelOpen = true) }
+    }
+
+    /** FT-141: *Close*, Back or Escape: the panel closes and its message goes. */
+    fun closeAccountPanel() = _state.update { it.copy(accountPanelOpen = false, dateFormatError = null) }
 
     /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
     fun recoverFromUnexpectedFailure() {
@@ -1729,8 +1781,20 @@ class FamilyTreeController(
     }
 
     private fun loadAccount() = inSession { owner ->
+        val started = dateFormatChanges
         val result = load { api.me() }
-        applyIf(owner) { it.copy(account = result) }
+        applyIf(owner) { state ->
+            // PR #53 review: a read that began before a date-format change (or while one is saving)
+            // keeps the format chosen since; only the change's own answer sets it.
+            val shown = state.account.valueOrNull
+            val stale = started != dateFormatChanges || state.dateFormatSaving
+            val account = if (stale && result is Loadable.Ready && shown != null && shown.id == result.value.id) {
+                Loadable.Ready(result.value.copy(dateFormat = shown.dateFormat), result.savedAt)
+            } else {
+                result
+            }
+            state.copy(account = account)
+        }
         // Citations wait for the viewer: request them now if a person page is still open.
         if (isCurrent(owner) && result is Loadable.Ready) {
             _state.value.personScreen?.takeIf { isOnRoute(_state.value.route, it) }?.let { loadPageCitations(it.instance) }

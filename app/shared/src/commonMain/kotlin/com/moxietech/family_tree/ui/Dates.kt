@@ -1,6 +1,11 @@
 package com.moxietech.family_tree.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.text.intl.Locale
+import com.moxietech.family_tree.format.DateFormat
+import com.moxietech.family_tree.format.DateFormats
 import com.moxietech.family_tree.format.DateDisplay
 import com.moxietech.family_tree.format.DateLabels
 import family_tree.app.shared.generated.resources.Res
@@ -45,9 +50,25 @@ internal fun dateLabels(): DateLabels = DateLabels(
     bc = stringResource(Res.string.date_bc),
 )
 
-/** FT-140: a stored date as people read it (never the stored ISO text), or null for none. */
+/**
+ * FT-141: the format dates are written in for the signed-in person: their account's choice,
+ * or for Automatic their platform locale's (provided by [FamilyTreeApp]). Never `AUTO`.
+ */
+internal val LocalDateFormat = staticCompositionLocalOf { DateFormat.MONTH_NAME }
+
+/** FT-141: [preference] (a `DateFormat` name from the account) resolved against the platform's locale. */
+@Composable
+internal fun effectiveDateFormat(preference: String?): DateFormat {
+    val locale = Locale.current
+    val chosen = DateFormats.of(preference) ?: DateFormat.AUTO
+    // PR #53 review: Automatic follows the platform's own pattern for the full locale when it has one.
+    val platform = if (chosen == DateFormat.AUTO) remember(locale) { platformDateOrder(locale.toLanguageTag()) } else null
+    return DateFormats.effective(chosen, locale.language, locale.region, platform)
+}
+
+/** FT-140: a stored date as people read it (never the stored ISO text), or null for none; FT-141: in the person's format. */
 @Composable
 internal fun shownDate(value: String?): String? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-    return DateDisplay.format(text, dateLabels())
+    return DateDisplay.format(text, dateLabels(), LocalDateFormat.current)
 }
