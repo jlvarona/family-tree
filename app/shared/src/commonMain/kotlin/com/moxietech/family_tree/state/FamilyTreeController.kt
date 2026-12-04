@@ -145,7 +145,9 @@ class FamilyTreeController(
      */
     fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
-        Layer.EDITOR -> editorBack()
+        // FT-129: when the draft stays open (a nested view unwound, the discard question), a
+        // hidden side panel is shown again so the step Back took is visible.
+        Layer.EDITOR -> editorBack().also { if (_state.value.editor != null) showSidebar() }
         // FT-120 (§6): a removal's confirmation closes before the family details it belongs to;
         // while it is being sent, Back waits for the answer.
         Layer.REMOVAL -> true.also { if (_state.value.removal?.sending != true) cancelRemoval() }
@@ -279,12 +281,32 @@ class FamilyTreeController(
         }
     }
 
+    // --- FT-129: hiding and showing the side panel -----------------------------------------
+
+    /**
+     * Hides the tree screen's side panel (wider layouts). Selection, zoom, scrolling and an
+     * open draft stay as they are; nothing is saved or discarded.
+     */
+    fun hideSidebar() = setSidebarCollapsed(true)
+
+    /** Shows the side panel again; with a draft open this is *Resume editing*. */
+    fun showSidebar() = setSidebarCollapsed(false)
+
+    private fun setSidebarCollapsed(collapsed: Boolean) {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        if (screen.sidebarCollapsed != collapsed) updateTreeScreen(screen.instance) { it.copy(sidebarCollapsed = collapsed) }
+    }
+
     fun selectPerson(personId: String?) {
         // FT-114: while the editor waits for *Pick on tree*, a tapped card fills its slot instead.
+        // FT-129: the draft's form it returns to is shown, even if the panel was hidden meanwhile.
         val draft = _state.value.editor
         val picking = draft?.view as? EditorView.PickOnTree
         if (draft != null && picking != null) {
-            if (personId != null) pickOnTree(draft, picking, personId)
+            if (personId != null) {
+                pickOnTree(draft, picking, personId)
+                showSidebar()
+            }
             return
         }
         if (_state.value.removal?.sending == true) return
@@ -303,7 +325,10 @@ class FamilyTreeController(
         val draft = _state.value.editor
         val picking = draft?.view as? EditorView.PickOnTree
         if (draft != null && picking != null) {
-            if (target != null) pickFamilyOnTree(draft, picking, target)
+            if (target != null) {
+                pickFamilyOnTree(draft, picking, target)
+                showSidebar()
+            }
             return
         }
         val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
@@ -587,7 +612,13 @@ class FamilyTreeController(
      */
     fun openRelationshipEditor(start: EditorStart) {
         val current = _state.value
-        if (current.editor != null || current.removal?.sending == true) return
+        // FT-129: a hidden draft is never replaced; asking for another flow shows it again
+        // (*Resume editing*), where Cancel offers the usual discard question.
+        if (current.editor != null) {
+            if (current.editor.view !is EditorView.PickOnTree) showSidebar()
+            return
+        }
+        if (current.removal?.sending == true) return
         val treeId = routeTreeId() ?: return
         // A merge, the proposals or the activity pane on screen is closed first (one flow at a time).
         val panes = current.treeScreen?.takeIf { current.route is Route.Tree }
@@ -598,7 +629,12 @@ class FamilyTreeController(
         _state.update { state ->
             // FT-115: the drop menu, if open, is replaced by the flow it led to.
             // FT-120: so does a removal's confirmation in the family details it was opened from.
-            state.copy(editor = draft, removal = null, treeScreen = state.treeScreen?.let { if (it.dropMenu != null) it.copy(dropMenu = null) else it })
+            // FT-129: a flow started while the side panel is hidden shows it, as the editor lives there.
+            state.copy(
+                editor = draft,
+                removal = null,
+                treeScreen = state.treeScreen?.let { if (it.dropMenu != null || it.sidebarCollapsed) it.copy(dropMenu = null, sidebarCollapsed = false) else it },
+            )
         }
     }
 

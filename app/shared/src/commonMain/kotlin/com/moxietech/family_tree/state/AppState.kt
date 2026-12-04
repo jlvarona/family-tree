@@ -72,6 +72,13 @@ data class TreeScreen(
     val selectedFamily: CanvasTarget? = null,
     /** FT-115: a drop on empty canvas from this person: *New person as [name]'s partner / child / parent*. */
     val dropMenu: String? = null,
+    /**
+     * FT-129: the side panel (the selected person, the family details or the relationship
+     * editor) is hidden on a wider layout, so the tree takes its width. Hiding never saves or
+     * discards: the draft stays in [AppState.editor] and *Resume editing* shows it again.
+     * Phones have no side panel and ignore it.
+     */
+    val sidebarCollapsed: Boolean = false,
 )
 
 /**

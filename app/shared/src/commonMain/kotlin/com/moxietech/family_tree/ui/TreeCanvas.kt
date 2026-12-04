@@ -119,6 +119,46 @@ internal class TreeViewport {
 
     /** FT-116: the person whose card takes the keyboard focus next (the source of a flow that closed). */
     var returnFocusTo by mutableStateOf<String?>(null)
+
+    /**
+     * FT-129 (PR #48 review): the scroll offsets the user chose ([holdOffsetAcrossResizes]), kept
+     * here with the screen rather than in the canvas, so they outlast the canvas leaving the
+     * screen (the activity, proposals, a merge, the add-person form) while it is clamped. They
+     * belong to [offsetZoom]; another zoom starts from the offsets shown.
+     */
+    internal val wantedOffset = intArrayOf(-1, -1)
+    internal var offsetZoom = 1f
+}
+
+/**
+ * FT-129 (PR #48 review): keeps the offset the user chose while the scroll range changes size.
+ * A scroll state clamps its value when the viewport grows (the side panel hidden), and that
+ * clamped value would stay after the viewport shrinks back. Here a scroll of the user's (or a
+ * reveal's) is remembered, a clamp to the end of a smaller range is not, and every change of
+ * the range scrolls back to the remembered offset as far as the new range allows. The offset
+ * is kept in [store] at [axis] (the screen's [TreeViewport]), so a canvas composed again
+ * continues from it.
+ */
+internal suspend fun ScrollState.holdOffsetAcrossResizes(store: IntArray, axis: Int) {
+    // -1: nothing chosen yet (a new viewport, or a new zoom). Until the user scrolls, the offset
+    // shown is the choice, also after the zoom's own re-measure clamps it.
+    var adopting = store[axis] < 0
+    var lastValue = value
+    var lastMax = maxValue
+    snapshotFlow { value to maxValue }.collect { (current, max) ->
+        val resized = max != lastMax
+        val scrolled = !resized && current != lastValue
+        if (adopting) {
+            store[axis] = current
+            if (scrolled) adopting = false
+        } else if (scrolled && !(current == max && current < store[axis])) {
+            store[axis] = current
+        }
+        lastValue = current
+        lastMax = max
+        val target = store[axis].coerceAtMost(max)
+        if (resized && target != current) scrollTo(target)
+    }
 }
 
 /**
@@ -184,6 +224,16 @@ internal fun TreeCanvas(
     val privateLabel = stringResource(Res.string.private_person)
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
+    // FT-129 (PR #48 review): a wider canvas (the side panel hidden) clamps the scroll offset;
+    // the offset the user chose comes back when the canvas narrows again. A zoom starts afresh.
+    LaunchedEffect(viewport, zoom) {
+        if (viewport.offsetZoom != zoom) {
+            viewport.offsetZoom = zoom
+            viewport.wantedOffset.fill(-1)
+        }
+        launch { viewport.horizontal.holdOffsetAcrossResizes(viewport.wantedOffset, 0) }
+        launch { viewport.vertical.holdOffsetAcrossResizes(viewport.wantedOffset, 1) }
+    }
     BringIntoView(layout, selectedFamily, viewport, config)
     Box(
         modifier

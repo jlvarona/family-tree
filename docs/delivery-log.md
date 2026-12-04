@@ -9,6 +9,89 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-129 Collapse and resume the web tree sidebar
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-129-collapse-sidebar`. The user asked for FT-129 to be implemented next
+(2026-12-04), ahead of the suggested E9 sequence; the E9 and E10 drafts are committed
+on the same branch, unchanged, as their own commit.
+
+- **State** (`TreeScreen.sidebarCollapsed`; `FamilyTreeController.hideSidebar` /
+  `showSidebar`): the flag belongs to the tree screen, so it survives a view change and a
+  visit to a person page and back, and goes with another tree, the screen and the session.
+  Hiding never saves or discards. The draft, its errors and its step are already controller
+  state (`AppState.editor`), so showing the panel brings back exactly what was there.
+- **Protections kept:**
+  - Back and Escape unwind as before (`closeTopPane`). When the draft stays open after the
+    step (a nested view back to the form, or the discard question), the panel is shown
+    again, so the question is never answered unseen. An unchanged draft just closes and the
+    panel stays hidden.
+  - Browser Back follows the same order, and a hidden changed draft keeps the leave prompt.
+    A hidden panel is not a layer, so it adds no history entry and isn't something Back
+    closes.
+  - Leaving the tree and signing out drop a hidden draft as before.
+- **One flow at a time:** asking for another flow while a draft is hidden
+  (`openRelationshipEditor`, and so a drop or a shortcut) never replaces it. It shows the
+  hidden draft (*Resume editing*), where Cancel offers the usual discard question. A flow
+  started with the panel hidden and no draft shows the panel, since the editor lives there.
+  A person picked on the tree returns to a visible form.
+- **UI** (`ui/SidePanel.kt`):
+  - `SidePanelLayout` puts **Hide panel ›** at the top of the panel. Hidden, the panel
+    becomes a narrow rail with a **‹** button labelled *Show panel*, and the canvas takes
+    the width with its zoom and scrolling unchanged (nothing refits).
+  - `ResumeEditingBanner` shows above the tree while a draft is hidden ("Your relationship
+    draft is hidden. Nothing was saved or discarded." with **Resume editing**).
+  - Only the user's own toggles move the focus: to *Show panel* after hiding, to
+    *Hide panel* after showing or resuming. They also announce "Side panel hidden" /
+    "Side panel shown" through `LocalAnnouncer`, and both buttons carry the state in
+    their semantics.
+  - The panel opening for a flow, or after Back, leaves the focus where FT-116 puts it.
+  - Phones have no side panel: the sheets are unchanged and ignore the flag.
+- **Strings (EN/ES):** `sidebar_hide`, `sidebar_show`, `sidebar_hidden`, `sidebar_shown`,
+  `resume_editing`, `resume_editing_hint`.
+- **Tests added:**
+  - `FamilyTreeControllerTest` (9): hiding keeps the selection and a changed draft's
+    values, errors and step; another flow shows a hidden draft and doesn't replace it; a
+    flow started while hidden shows the panel; Back with a hidden changed draft shows the
+    discard question; Back with an unchanged one closes it and the panel stays hidden; a
+    pick on the tree returns to a visible form; browser Back and the leave prompt with a
+    hidden draft; leaving the tree and signing out drop it; the flag survives a view
+    change and is not a Back layer.
+  - Rendered `jvmTest` `ui/SidePanelTest` (3): focus moves and announcements on hide and
+    show; no focus move or announcement for a change the user didn't make; *Resume
+    editing*.
+  - `ui/WideSidePanelTest` (2): through the real tree screen at 1280 dp, a hidden draft
+    resumed unchanged, and the selected-person panel hidden and shown with its selection.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 388 (374 before), Android host
+  348, Wasm browser 330; the JS compile, the Android debug build and the desktop compile.
+  **Not run:** the story's browser walkthrough (keyboard, pointer, tree navigation, resize,
+  hidden drafts, screen reader), which needs the server and Keycloak; this machine's
+  Postgres and Keycloak are shared with another project.
+- **PR #48 review fix (viewport):** keeping the same `TreeViewport` wasn't enough. A scroll
+  state clamps its offset when the canvas grows, so after scrolling near the right edge,
+  hiding and showing the panel returned to another part of the tree (5567 → 5195 in the
+  test). `ScrollState.holdOffsetAcrossResizes` (`ui/TreeCanvas.kt`, both axes, restarted on
+  zoom) remembers the offset the user chose, ignores a clamp to the end of a smaller range,
+  and scrolls back to it as far as the new range allows whenever the range changes. Rendered
+  `jvmTest` `ui/SidePanelViewportTest` (2) uses the real `TreeCanvas` in `SidePanelLayout`:
+  an offset near the right edge comes back after hide and show (fails without the fix), and
+  a scroll made while hidden is kept. Re-verified: shared JVM 390, Android host 348, Wasm
+  browser 330, the JS compile and the Android debug build.
+- **PR #48 second review fix (viewport kept off screen):** the chosen offset lived in the
+  canvas's collector, so it was lost when the canvas left the screen while clamped
+  (Activity, Proposals, a merge or the add-person form replace it). It now lives in the
+  screen's `TreeViewport` (`wantedOffset`, with the zoom it belongs to). After a new zoom,
+  the offset shown, after the zoom's own re-measure, is the choice until the user scrolls;
+  the previous commit restored an offset from before the zoom. `ui/SidePanelViewportTest`
+  (4) adds the canvas leaving and returning while the panel is hidden (5567 → 5195 before
+  the fix), and an offset from another zoom not being restored (also failing before).
+  Re-verified: shared JVM 392, Android host 348, Wasm browser 330, the JS compile and the
+  Android debug build.
+- **Next:** the remaining E9 stories (suggested FT-134, FT-130, then FT-131 → FT-133), or
+  FT-118 and FT-121 from the scheduled board.
+
 ## 2026-12-03 — FT-117 Android: tap-to-connect and Back navigation
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3295,7 +3378,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (50)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (10)**
+**Done (51)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3349,6 +3432,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
 | — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
 | — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
+| — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3374,6 +3458,22 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
+| — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Draft |
+| — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
+| — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
+| — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
+| — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Draft |
+| — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
+| — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
+| — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
+| — | FT-138 | Find and merge people across historical names | E10 | P2 | Draft |
+| — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
+
+E9 records the web improvements requested on 2026-12-04. Its interaction decisions
+are confirmed. FT-129 (collapse) was done first at the user's request (2026-12-04); the
+other five drafts have no execution slots yet. Suggested sequence for them: FT-134
+(failure recovery), FT-130 (unreachable Save), then FT-131 → FT-132 → FT-133 (dates).
+This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -3392,6 +3492,8 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129 done (2026-12-04); the other stories are unscheduled drafts |
+| **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -4839,6 +4941,363 @@ screens as the web, including the relationship workflow.
 **Verification:** JVM desktop build and a launched-app walkthrough with pointer,
 keyboard, window resize/close and sign-in/out. Record which operating systems and
 accessibility tools were actually verified.
+
+---
+
+### E9 — Web client usability and failure recovery (In progress)
+
+User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
+decisions table. FT-129 is built (2026-12-04); the other stories are still planning only,
+with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
+sheet and navigation behavior. All new interface text and accessible labels support
+English and Spanish. Each story ships on its own branch and PR with relevant tests,
+browser verification and documentation updates.
+
+#### FT-129 — Collapse and resume the web tree sidebar
+
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-129-collapse-and-resume-the-web-tree-sidebar)) · **Depends on:** existing FT-115/FT-116 editor and navigation.
+
+**User story.** As a tree editor, I can hide the right sidebar to see more of the
+tree and resume my work without losing it.
+
+**Acceptance criteria:**
+
+- Offer an accessible collapse control on the right sidebar and a discoverable
+  reopen control when hidden. The tree uses the released width, retaining selection,
+  zoom and viewport rather than resetting or fitting the tree automatically.
+- Collapse preserves an unsaved draft in memory and shows **Resume editing** while
+  one exists. Reopening restores entered values, errors and the current editor step.
+  Collapsing never saves or discards. No draft is persisted across reloads or sessions.
+- Cancel, Escape, browser Back and leaving the tree retain the existing unwind and
+  discard protections. A hidden changed draft still triggers reload/close protection.
+- Opening another editor must not silently replace a hidden draft; offer resuming it
+  or the existing discard confirmation. Sign-out still clears session-owned drafts.
+- Return focus to the reopen control after collapsing and to a useful panel control
+  after reopening; announce the expanded/collapsed state to assistive technology.
+
+**Verification:** state tests for collapse/resume and draft protection; browser
+walkthrough with keyboard, pointer, tree navigation and resize, including hidden drafts.
+
+#### FT-130 — Scroll relationship forms with fixed actions
+
+`Draft · P2 · E9` · **Depends on:** existing FT-114/FT-120 forms.
+
+**User story.** As an editor adding a child or changing a relationship, I can reach
+every question and Save/Cancel regardless of the panel height.
+
+**Acceptance criteria:**
+
+- Constrain the editor to its available viewport height. Keep its heading and action
+  footer fixed; scroll the form body independently, with a visible scrollbar when
+  content overflows. Footer actions never cover fields, summaries or error messages.
+- Apply this to add-child, relationship creation/editing and nested new-person/search
+  views. Avoid competing nested scroll regions wherever possible. Long names,
+  translations and expanded validation text must not push actions out of reach.
+- Keyboard focus scrolls fields into view; invalid submissions bring the first invalid
+  field into view. Preserve values while scrolling, resizing or displaying errors.
+- Save remains disabled while saving and preserves existing validation and proposal
+  behavior. Keep mobile sheet keyboard/inset behavior intact where code is shared.
+
+**Verification:** browser walkthroughs at 1280×720 and 1024×600, at 200% zoom and
+phone-width web with the keyboard open, in English and Spanish; rendered layout checks
+for the longest child/relationship form and an expanded validation state.
+
+#### FT-131 — Locale-aware date picker and keyboard entry
+
+`Draft · P2 · E9` · **Depends on:** existing core GEDCOM date parser; coordinate with FT-130.
+
+**User story.** As an editor, I can select an exact date with a calendar or type a
+date in my selected locale without losing genealogical uncertainty.
+
+**Acceptance criteria:**
+
+- Provide a reusable date input with a calendar picker and keyboard entry. Exact
+  date order, separators, labels and display follow the app's selected locale,
+  with an explicit format hint. Do not assume the browser locale overrides the app.
+- Format valid exact-date input as it is entered without disrupting caret movement,
+  deletion, paste or incomplete input. Invalid dates get a localized field error;
+  do not silently swap month/day or change a date when the locale changes.
+- Allow rapid year navigation and direct historical-year entry in the picker.
+  Retain year-only, month/year, approximate, before/after and range dates supported
+  by the core model. The calendar never fills missing parts or removes uncertainty;
+  dates outside its supported range remain editable using keyboard entry.
+- Convert locale input to the existing core/API date representation and back without
+  altering its meaning. Keep shared parsing/validation in core; preserve existing data.
+- Use the control for relationship start/end dates and existing editable date fields;
+  FT-132 uses the same control for life dates. Support keyboard and screen readers.
+
+**Verification:** meaningful locale/date conversion tests (ambiguous numeric dates,
+leap days, partial/uncertain/range dates, historical dates and locale changes), plus
+browser keyboard/paste/calendar walkthroughs in both supported languages.
+
+#### FT-132 — Capture optional birth and death dates
+
+`Draft · P2 · E9` · **Depends on:** FT-131 and existing event writes/proposals.
+
+**User story.** As a contributor, I can record the birth and death information I
+know when creating or editing a person, including inside a relationship flow.
+
+**Acceptance criteria:**
+
+- Offer optional birth-date entry on person creation/editing and nested new-person
+  forms. Offer optional death-date entry when the person is marked deceased.
+  A deceased person may have an unknown death date; a birth date may also be unknown.
+- Never invent dates, missing components, or death dates from relationship endings.
+  Support partial and uncertain dates through FT-131. Warn or validate using known
+  bounds without treating uncertain dates as exact evidence of an impossible order.
+- Reuse person BIRTH/DEATH events, permissions, audit and proposal behavior; do not
+  add competing date columns to Person. Never overwrite or silently select between
+  conflicting existing events: surface the recorded facts for explicit selection/editing.
+- Present living/deceased changes explicitly because they affect privacy. If changing
+  to living conflicts with a recorded death event, explain it and require an explicit
+  correction; never silently delete an event or expose a hidden person's facts.
+- Define and document the save unit before implementation: person/life-date changes
+  must not leave an unreported partial save or duplicate events on retry. Any required
+  transaction/proposal extension uses server checks and new migrations where needed.
+- Refresh the person page and tree facts after successful saves; failed saves preserve
+  input, and queued proposals are clearly distinguished from applied life dates.
+
+**Verification:** create/edit flows with no dates, exact/partial dates and deceased
+without a death date; existing/conflicting events; authorized/queued/refused writes;
+failure/retry and privacy regression coverage for any API changes.
+
+#### FT-133 — Toggle responsive life dates on tree cards
+
+`Draft · P2 · E9` · **Depends on:** FT-132; reuse existing events for previously recorded facts.
+
+**User story.** As a tree viewer, I can see recorded birth/death dates on cards and
+hide them when I want a simpler tree.
+
+**Acceptance criteria:**
+
+- Dates start visible. Provide an accessible **Show dates** toggle, remembered on
+  that browser, and apply it consistently across full, ancestor, descendant and side views.
+  It changes presentation only and never modifies tree data or permissions.
+- Show full recorded dates, formatted for the selected locale, where card space
+  permits; fall back to years when needed. Keep approximate/range qualifiers meaningful
+  in both forms; never imply an exact year or date from uncertain or missing facts.
+- Omit unknown dates without fabricated values. Distinguish birth from death, and
+  keep names, selection indicators and relationship handles usable without overlap.
+- Use only server-authorized facts. Redacted cards expose no dates through text,
+  tooltips, accessibility labels or cached data. Do not make one request per card;
+  document the batched/tree projection if the current graph lacks the necessary events.
+- Reuse the person page's life-fact interpretation; unresolved conflicting events
+  must not yield a silently invented authoritative date. Toggling preserves viewport.
+
+**Verification:** layout checks for long names, narrow cards, full/partial/uncertain
+dates and absent facts; browser toggle persistence and zoom checks; privacy and
+request-count checks for the chosen data projection.
+
+#### FT-134 — Recover from web failures without exposing internals
+
+`Draft · P2 · E9` · **Depends on:** existing API error mapping and page/controller state.
+
+**Reported defect:** opening a person page produced a browser-visible `Failed to fetch`
+exception and Ktor/coroutine stack trace. **Corrected report (2026-12-04):** the failure
+is consistent for some people and absent for others; the earlier report that retry
+resolved it is superseded. The user supplied one failing and one working example in
+chat. Do not classify this as a transient outage. The trace alone does not establish
+whether the cause is in the server, request handling or person-specific data.
+
+**User story.** As a user, I receive a clear recovery screen when a page cannot load
+and retain my work when a save fails, without seeing implementation details.
+
+**Acceptance criteria:**
+
+- Compare the failing and working person pages under the same account/session and
+  tree. Identify which request or page operation fails, comparing person details,
+  events, family relationships, citations and media requests as applicable. Inspect
+  request status, response decoding and correlated server diagnostics; investigate
+  record-specific values and missing/invalid related data rather than assuming an outage.
+- Fix the identified root cause and add a regression with synthetic fixtures for
+  both the affected record shape and a working control. Repeatedly opening either
+  page must succeed; improved error wording alone does not resolve this defect.
+  Record evidence and unresolved limits if the original cause cannot be reproduced.
+- A failed page load shows the standard localized error page with Retry and a way
+  back to the tree. Retrying successfully restores the requested page without a tab reload.
+- A failed write shows a localized inline error and retains the draft. Retry remains
+  user-controlled and respects existing retry-safe writes; never blindly replay a save.
+- Map expected validation, permission, sign-in, missing-record, conflict and network
+  failures to useful safe messages/actions. Unexpected exceptions get a standard
+  fallback; API bodies, raw exception messages, stack traces, SQL and internal URLs
+  never appear in product UI or browser overlays in the production build.
+- Handle asynchronous failures at their owning operation and provide a last-resort
+  application fallback for unexpected uncaught failures. Keep diagnostics separate
+  from display text and follow existing logging/privacy rules; preserve cancellation.
+- Check the whole web client's error surfaces, not only the person page. Keep offline
+  read behavior and session-expiry handling coherent with the existing client.
+
+**Verification:** person-specific failing/control regression coverage and repeated
+navigation between both pages; deterministic request-failure/retry tests for loading,
+write failures preserving drafts, known API errors and unexpected exceptions; browser
+checks in a production build with the server unreachable and then restored. Assert
+rendered errors contain no injected internal exception details.
+
+---
+
+### E10 — Person names over time (Draft)
+
+Requested **2026-12-04**: preserve a person's birth name and subsequent names,
+including changes after marriage, separation, remarriage or for other reasons.
+A person remains the same person throughout; names are historical facts rather
+than replacements that erase what came before. This is planned work only.
+
+**Current limitation:** Person stores one set of given names and paternal/maternal
+surnames. The audit log records edits but is not a user-maintained name history:
+the date somebody entered a correction is not when a person began using a name.
+
+**Proposed contract for review (not yet a recorded design decision):** each name
+retains structured parts, optional dates of use, a category/reason and optional notes
+and evidence. A return to a previous name can be recorded as another period of use.
+Unknown dates stay unknown; overlapping usage may be legitimate. Relationship events
+must not infer a new surname from a partner's name, sex or relationship status.
+
+**Open user choices (asked in chat):**
+
+1. Heading/card name: explicitly choose a display name per person (recommended),
+   always use the birth name, or select the latest dated name automatically.
+2. Include nicknames, professional names and spelling variants now, or limit this
+   epic to birth names and changes over time.
+3. Optionally link a change to a relationship record as well as an optional reason
+   and date (recommended), or keep reasons/dates without relationship links.
+
+**Suggested delivery:** FT-135 → FT-136 → FT-137 → FT-138. FT-139 follows the relevant
+GEDCOM import/export stories; it does not block manually maintained name history.
+No implementation slots are assigned and the current roadmap is unchanged.
+
+#### FT-135 — Agree the person name-history model and display rules
+
+`Draft · P2 · E10` · **Depends on:** the open user choices above.
+
+**User story.** As a family historian, I can represent the names a person used at
+different times without losing their identity or inventing dates or reasons.
+
+**Acceptance criteria:**
+
+- Record the user's display-name, alternate-name and relationship-link decisions
+  before implementation. Define categories and reasons without assuming all changes
+  are legal changes or that a marriage, separation or remarriage changes a name.
+- Design names as structured given names, paternal surname and maternal surname,
+  using core formatting. A change can affect given names, either surname or all parts;
+  do not assume a surname is inherited from a partner or split it heuristically.
+- Specify optional exact/partial/uncertain dates or periods, unknown chronology,
+  concurrent usage and returning to the same name in a later period. Do not enforce
+  disjoint periods or invent a sequence from the order entries were created.
+- Distinguish correcting a typo in a recorded name from recording an actual change
+  of name. Both are audited; a correction must not fabricate a life event.
+- Specify birth-name identification, chosen display name and fallback rules, how
+  disputed facts are represented, and what happens when a displayed name is removed.
+- Design per-name evidence/citations, proposal fields, merge/revert behavior and
+  migration/API compatibility. Existing names remain recorded names with unknown
+  category/dates unless explicitly identified; never label them birth names by default.
+- Review the design against synthetic examples: birth → married → resumed birth
+  name → remarried; a change by personal choice; two surnames; unknown dates;
+  concurrent names; a spelling correction and conflicting documentary evidence.
+
+**Verification:** reviewed contract and examples in the decisions/design docs, with
+testable core rules and an explicit migration/API plan. No schema is applied here.
+
+#### FT-136 — Persist and authorize person name history
+
+`Draft · P2 · E10` · **Depends on:** FT-135.
+
+**User story.** As an authorized contributor, I can save names and their history
+with the same protection and review rules as the person's other facts.
+
+**Acceptance criteria:**
+
+- Implement the agreed core model/DTOs, server routes/service/repository and new
+  Flyway migrations. Every record/reference is tenant-scoped; preserve existing
+  names and their display through migration without invented historical facts.
+- Provide versioned create/read/update/remove operations and the agreed display-name
+  operation. Keep display-name changes consistent with the person's main API fields,
+  legacy update paths and retry behavior; do not maintain divergent sources of truth.
+- Enforce person-level write authority server-side. Out-of-branch changes become
+  proposals under the existing sharing policy; all writes are audited. Integrate
+  activity/revert and conflict handling according to the FT-135 contract.
+- Redact every historical/alternate name, reason, note, date and citation of a private
+  person, including list/search/proposal responses. Optional relationship links must
+  not reveal a hidden partner or another tree's records.
+- Support the agreed per-name evidence without losing existing person citations;
+  define reference handling on removal and keep it consistent with audited reverts.
+
+**Verification:** core tests plus route/repository tests for migration preservation,
+tenant isolation, privacy, grants/proposals, stale versions, retries, citations and
+display-name consistency. Cover real historical changes separately from corrections.
+
+#### FT-137 — View and edit a person's name history
+
+`Draft · P2 · E10` · **Depends on:** FT-136; use FT-131's date control when available.
+
+**User story.** As a tree member, I can understand a person's recorded names and,
+when authorized, add a change without overwriting earlier names.
+
+**Acceptance criteria:**
+
+- Add a Names section to the person page showing recorded structured names, their
+  known dates/periods, category/reason, notes and sources. Clearly mark unknown or
+  disputed chronology; do not order undated facts as if their dates were known.
+- Offer distinct actions for Add name/change and Correct recorded details. Support
+  repeated use of a former name and the display-name rule approved in FT-135.
+- Allow birth-name entry and subsequent changes, including personal-choice reasons;
+  implement alternate-name categories and optional relationship links only as agreed.
+  Date and reason entry must not require a marriage or other relationship to exist.
+- Apply the display-name rule consistently to tree cards, headings, selectors and
+  relationship summaries. Keep historical names discoverable on the person page
+  without crowding every tree card with the full history.
+- Show applied/queued/conflicting changes clearly, preserve failed drafts and honor
+  the scroll/fixed-actions and navigation contract. Localize all labels in ES/EN;
+  support keyboard and screen readers and preserve shared mobile layouts.
+
+**Verification:** rendered/controller tests and browser walkthroughs for the FT-135
+examples, correction versus change, privacy, proposal outcomes and failed saves.
+
+#### FT-138 — Find and merge people across historical names
+
+`Draft · P2 · E10` · **Depends on:** FT-136/FT-137 and existing duplicate/merge rules.
+
+**User story.** As a researcher, I can find the same person by an earlier name and
+avoid creating a duplicate because their displayed name changed.
+
+**Acceptance criteria:**
+
+- Include authorized historical names in person search, relationship pickers and
+  duplicate matching. Return one person per result, identifying the matched recorded
+  name when useful; hidden names must not leak through matches, ranking or counts.
+- Evaluate matching in core using the agreed name structure and existing corroboration
+  rules. A shared former surname alone must not automatically merge two people.
+- Extend merge review to retain both people's name history, evidence and periods,
+  with explicit display-name selection and conflict choices. Do not collapse separate
+  periods simply because their name text matches or discard alternative evidence.
+- Preserve version/audit/proposal/reference behavior and avoid breaking existing
+  graph links. Keep browser cache/offline projections consistent with authorized names.
+
+**Verification:** historical-name search and ranking tests, privacy tests, duplicate
+scoring examples and merge regressions for repeated names, periods and citations.
+
+#### FT-139 — Preserve name history through GEDCOM import and export
+
+`Draft · P3 · E10` · **Depends on:** FT-135/FT-136; FT-031/FT-127/FT-128 for import,
+FT-032 for export. Deliver each integration when its underlying workflow exists.
+
+**User story.** As a tree owner, I can move supported names and their history between
+genealogy tools without silently losing facts.
+
+**Acceptance criteria:**
+
+- Review supported GEDCOM representations for multiple names, categories, dates,
+  notes and sources against the chosen versions; document supported mappings and
+  limitations rather than claiming that all name-history fields round-trip.
+- Extend import preview to show all supported names and let the user review the
+  displayed name. Preserve the approved surname-splitting policy and report unsupported
+  structures or ambiguous chronology rather than inventing a change history.
+- Keep import merge/undo compatible with name records, citations, periods and chosen
+  display names. Resolve clashes explicitly and avoid duplicating names on retries.
+- Export supported facts with their evidence; clearly report anything the destination
+  format cannot express. Do not leak hidden names through export.
+
+**Verification:** synthetic multi-name import/export fixtures for both supported
+versions, supported-field round trips, reported limitations and merge/undo regressions.
 
 ---
 

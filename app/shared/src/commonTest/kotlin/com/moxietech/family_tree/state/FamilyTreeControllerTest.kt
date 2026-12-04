@@ -3303,6 +3303,134 @@ class FamilyTreeControllerTest {
         assertFalse(bridge.warnsOnLeave, "before the sign-out leaves the page")
     }
 
+    // --- FT-129: hiding and resuming the side panel ---------------------------------------
+
+    @Test
+    fun hidingThePanelKeepsTheSelectionAndAChangedDraftExactlyAsItWas() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.saveRelationship()
+        controller.edit(EditorAction.OpenSearch(PersonSlot.SECOND), EditorAction.SetQuery("ki"))
+        val before = controller.state.value.editor!!
+        assertTrue(before.showMissing, "a refused Save left its errors")
+        assertIs<EditorView.Search>(before.view)
+
+        controller.hideSidebar()
+        val hidden = controller.state.value
+        assertTrue(hidden.treeScreen!!.sidebarCollapsed)
+        assertEquals(before, hidden.editor, "hiding never saves, discards or changes the draft")
+        assertEquals("kid", hidden.treeScreen!!.selectedPersonId)
+
+        controller.showSidebar()
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed)
+        assertEquals(before, controller.state.value.editor, "the values, errors and step come back as they were")
+        assertTrue(api.calls.none { it.startsWith("createUnion") })
+    }
+
+    @Test
+    fun anotherFlowNeverReplacesAHiddenDraftItShowsItAgain() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        val draft = controller.state.value.editor!!
+        controller.hideSidebar()
+
+        controller.openRelationshipEditor(EditorStart.Connect("kid"))
+        assertEquals(draft, controller.state.value.editor, "the hidden draft stays")
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "and is shown again (Resume editing)")
+        controller.drop("kid", CanvasTarget.Person("dad"))
+        assertEquals(draft, controller.state.value.editor)
+    }
+
+    @Test
+    fun aFlowStartedWhileThePanelIsHiddenShowsIt() = runTest {
+        val controller = openTree()
+        controller.hideSidebar()
+        controller.drop("kid", CanvasTarget.Person("mum"))
+        assertNotNull(controller.state.value.editor)
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "the editor lives in the panel")
+    }
+
+    @Test
+    fun backWithAHiddenChangedDraftShowsTheDiscardQuestion() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.hideSidebar()
+
+        assertTrue(controller.closeTopPane())
+        assertEquals(EditorView.ConfirmDiscard, controller.state.value.editor?.view)
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "the question is shown, not answered unseen")
+        assertTrue(api.calls.none { it.startsWith("createUnion") })
+    }
+
+    @Test
+    fun backWithAHiddenUnchangedDraftClosesItAndThePanelStaysHidden() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.hideSidebar()
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.editor)
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed)
+    }
+
+    @Test
+    fun aPickOnTheTreeReturnsToAVisibleForm() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        controller.edit(EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+        controller.hideSidebar()
+        controller.selectPerson("kid")
+        assertEquals(EditorView.Form, controller.state.value.editor?.view)
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed)
+    }
+
+    @Test
+    fun aHiddenChangedDraftStillAsksBeforeTheTabCloses() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.hideSidebar()
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave)
+
+        // Browser Back still unwinds it: the discard question, shown in the panel again.
+        bridge.back()
+        runCurrent()
+        assertEquals(EditorView.ConfirmDiscard, controller.state.value.editor?.view)
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed)
+    }
+
+    @Test
+    fun leavingTheTreeOrSigningOutStillDropsAHiddenDraft() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.hideSidebar()
+        controller.navigate(Route.Trees)
+        assertNull(controller.state.value.editor, "leaving the tree drops the draft, hidden or not")
+
+        controller.navigate(Route.Tree(TREE_ID))
+        runCurrent()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.hideSidebar()
+        controller.signOut()
+        assertNull(controller.state.value.editor)
+        assertNull(controller.state.value.treeScreen)
+    }
+
+    @Test
+    fun theHiddenPanelSurvivesAViewChangeButNotAnotherTree() = runTest {
+        val controller = openTree()
+        controller.hideSidebar()
+        controller.showView(TreeViewKind.ANCESTORS)
+        runCurrent()
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "same tree screen, same layout")
+        assertFalse(controller.hasOpenLayer(), "a hidden panel is not something Back closes")
+    }
+
     @Test
     fun backHasSomethingToDoOnlyWhileSomethingIsOpen() = runTest {
         // FT-117: the apps take Back only then, leaving predictive back-to-home to the system.
