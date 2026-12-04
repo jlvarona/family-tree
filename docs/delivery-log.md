@@ -3295,7 +3295,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (50)** · **In progress (0)** · **To do (16)** · **Blocked (0)** · **Draft (7)**
+**Done (50)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (10)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3352,7 +3352,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 27 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
 | 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
 | 29 | FT-040 | Comments | E5 | P3 | To do |
 | 30 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
@@ -3372,6 +3371,9 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
 | — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Draft |
+| — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
+| — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
+| — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -3619,8 +3621,270 @@ desktop/shared build repair.
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
   `To do · P3 · #26`
-- **FT-031 GEDCOM 7 import.** `To do · P3 · #27`
+- **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
+  decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
+  previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
+  The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
 - **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #28`
+
+#### FT-031 — GEDCOM import: read a file and preview it
+
+`Draft · P3 · E4` · **Depends on:** nothing new (uses `:core` dates, names and the
+relationship rules).
+
+**User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
+what would be imported, skipped or questioned, before anything is written to any tree.
+
+**Acceptance criteria:**
+
+- **Versions:** GEDCOM 7.0 and 5.5.1 (user decision). The parser lives in `:core`
+  (pure, no I/O, fully unit tested) and handles levels, cross-references and pointers,
+  `CONT`/`CONC` continuation, UTF-8 with or without a byte-order mark, and UTF-16 with
+  one. 5.5.1 files declared `ANSEL` or `ASCII` are decoded too (user decision,
+  2026-12-04); any other declared character set is refused with a clear message.
+- **What is read** (user decision: people, families, facts and sources):
+  - `INDI`: names (`GIVN`, `SURN`, and the `NAME` value when the parts are missing), sex
+    (`M`, `F`, `X`/`U` → unknown), and events: birth, death, marriage and divorce (on the
+    family), baptism or christening, burial (a cremation is recorded as a burial, as the
+    app has no cremation type; user decision, 2026-12-04), immigration, emigration, residence and occupation; any other event or
+    attribute becomes `OTHER` with its GEDCOM type kept as its description.
+  - Dates through `:core` `GedcomDate` (exact, `ABT`, `BEF`, `AFT`, `BET … AND`,
+    `FROM … TO`); a date that can't be read is kept as its original text and listed.
+  - `PLAC` becomes a place, the same text in the file being one place.
+  - `NOTE` on a person becomes their bio (several joined in file order); notes elsewhere
+    become the event's or family's notes.
+  - `FAM`: partners from `HUSB`/`WIFE` in file order with no family roles inferred (the
+    app's partner model has none), the union type (married when a `MARR` exists, else
+    unknown; a `DIV` sets the divorce end reason), and children from `CHIL`.
+  - **A child's relation** is resolved per child and family: `PEDI` sits on the child's
+    `INDI.FAMC` link to that family, so a child of a birth family and an adoptive family
+    gets each family's own value and nothing carries over between them. `BIRTH` →
+    biological, `ADOPTED` → adopted, `FOSTER` → foster; a link with no `PEDI` at all is
+    biological (the GEDCOM default). An explicit value the app has no relation for
+    (`SEALING`, `OTHER` with or without a `PHRASE`, or an unknown value) is **not
+    imported**: that child link is skipped and listed with its value, so no parentage
+    that the file didn't assert is created; the owner can add it by hand. A link recorded
+    on only one side (`CHIL` without a matching `FAMC`, or the reverse) is imported and
+    listed.
+  - `SOUR` records become sources (title, author, publication); a citation on a fact
+    becomes a citation with its `PAGE` and `QUAY` (0–3 → confidence 0–3).
+- **Surnames** (user decision, 2026-12-04): the app stores a paternal and a maternal
+  surname. A `SURN` with exactly two words, or two `SURN` values, fills both in order;
+  anything else goes to the paternal surname whole, and the preview lists the people whose
+  surnames were split, so the owner can see the rule's effect.
+- **Living people** (user decision; evidence rules from the PR #47 review): a person is
+  deceased only on conservative evidence; everyone else is living, and so private, by
+  default.
+  - *A death, burial or cremation that the file asserts.* The `DEAT`, `BURI` or `CREM`
+    structure has the payload `Y`, a `DATE` or a `PLAC` (GEDCOM 7 §3.3.1). A structure
+    that holds only `AGE`, `CAUS`, notes, sources or nothing at all asserts nothing,
+    so it is not evidence and is listed as "death not asserted". A GEDCOM 7 `NO DEAT`
+    never counts as evidence.
+  - *A birth more than 110 years before the import date, judged on its latest possible
+    date* (`:core` `GedcomDate.latest`). An exact or partial date counts at its last day,
+    `BEF` at its date, `BET … AND` at its `AND` date, and `ABT`/`EST`/`CAL` at the
+    parser's approximate upper bound. A date with no upper bound (`AFT`, `FROM` alone) or
+    an unreadable date is no evidence. So `AFT 1900` stays living, and so does
+    `BET 1905 AND 1925` when the cutoff falls inside the range.
+- **Relationship rules:** the `:core` rules (FT-113) run on the file's graph: someone who
+  would be their own ancestor, a child who is a partner of the same family, the same
+  partner twice and duplicate child links are listed as problems with the records named;
+  more than two biological parents is a warning.
+- **Skipped and reported** (user decision): media (`OBJE` and file references), custom
+  `_TAG` structures, research notes and any other unknown structure, counted by tag; no
+  file a GEDCOM points at is ever fetched.
+- **Preview report:** counts of people, families, child links, events, places, sources and
+  citations; then the problems, warnings and skipped items, each naming the person or
+  family it concerns. The report is plain, localized (English and Spanish) and readable
+  with a screen reader.
+- **Where it runs** (user decision, 2026-12-04): the server parses (the same `:core`
+  code), so FT-127 and FT-128 import exactly what was previewed. The file goes in the
+  request body with a 20 MB cap (about 50,000 people), never to photo storage; the parsed
+  import is kept for its uploader only for 24 hours, then deleted. A file that isn't GEDCOM
+  or is over the cap is refused with a clear message, and nothing is written to any tree
+  in this story.
+- **Who** (user decision, 2026-12-04): any signed-in account can preview a file; only its
+  uploader sees the preview.
+- **Clients:** an *Import GEDCOM* action on the tree list (web and apps) opens the file
+  chooser (the existing `pickFile`, accepting `.ged` files) and shows the report.
+
+**Verification:** `:core` parser and mapping tests on small fixture files for both
+versions (continuation lines, each encoding, broken pointers, unreadable dates, surname
+splitting, rule violations). Fixtures for the living rule: a notes-only `DEAT`, a
+`DEAT Y`, a dated `BURI`, an `AGE`-only `DEAT` and a `CAUS`-only `DEAT` (both stay
+living), a `NO DEAT`, and births of `AFT 1900`, `BEF` and `BET … AND`
+on each side of the 110-year cutoff and across it. Fixtures for relations: one child
+with a birth family and an adoptive family (each keeps its own relation), a
+`PEDI SEALING` and a `PEDI OTHER` (link skipped and listed), a missing `PEDI`
+(biological) and a one-sided link. Server route tests for the
+cap, a non-GEDCOM file, the 24-hour expiry and another account's preview (`404`); a
+rendered test of the report.
+
+#### FT-127 — Import a GEDCOM file as a new tree
+
+`Draft · P3 · E4` · **Depends on:** FT-031.
+
+**User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
+my own, with its people, families, facts and sources.
+
+**Acceptance criteria:**
+
+- From the preview, **Create tree** asks for the tree's name (prefilled from the file
+  name) and creates a tree owned by the importer containing everything the preview said
+  would be imported; problems are skipped as the preview listed them (for example, the
+  child link that would make a cycle), never guessed around.
+- Every record goes through the same server write bodies and checks as a manual edit
+  (validation, tenant isolation, relationship rules) and is audited as usual; the
+  activity feed also shows one "Imported from [file name]" entry naming the counts. A
+  third biological parent the preview warned about is imported as confirmed and stays
+  listed in the report.
+- One transaction for files up to the FT-031 cap, so a failure leaves no partial tree
+  (user decision, 2026-12-04); if that proves too slow for the largest files, a background
+  job with progress is a follow-up story.
+- Retry-safe: the confirmation carries a request ID (as FT-113), so a repeated delivery
+  never creates a second tree.
+- After the import the new tree opens, and the report stays available from it for the
+  24 hours the preview lives.
+- Undoing a new-tree import is deleting that tree (user decision, 2026-12-04); if the app
+  has no tree delete yet, it is added here for the owner, with a confirmation naming the
+  tree.
+- Living people are private as in FT-031; nobody else is a member of the new tree.
+
+**Verification:** server tests for a full import (counts, relations, places, sources and
+citations as previewed), skipped problems, the request ID, a failure rolling back
+completely, audit and activity entries; a client test from preview to the opened tree.
+
+#### FT-128 — Merge a GEDCOM file into an existing tree
+
+`Draft · P3 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+
+**User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
+already there are recognised and filled in from the file, and the rest are added, without
+duplicates.
+
+**Acceptance criteria:**
+
+- **Who** (user decision, 2026-12-04): the tree owner and whole-tree admins, who see
+  everyone in the tree, so matching reveals nobody; contributors (and turning out-of-branch changes into
+  proposals) are a follow-up.
+- **Matching people:** every person in the file is scored against the tree's people with
+  `:core` `DuplicatePersonScorer` (names, dates, places) plus family context (matched
+  parents, partners and children raise the score). A tree person is matched to at most
+  one file person. Three bands (user decision, 2026-12-04): scores above a high threshold
+  are suggested as matches, scores in between are offered as "possible", and the rest are
+  new people; the owner confirms or rejects each, with **Accept all suggested** for the
+  high ones. The two thresholds are set in the story from scoring sample files.
+- **The suggested band needs more than a score** (PR #47 review). The scorer averages
+  only the signals both records have, so identical names with no dates or relatives score
+  as high as a fully corroborated match. A pair is *suggested*, and so covered by
+  **Accept all suggested**, only when all three hold:
+  - *its score is above the high threshold;*
+  - *it is corroborated:* at least one signal besides the name agrees, either a birth or
+    death date whose ranges overlap, or an already matched parent, partner or child.
+    No signal may conflict, such as dates whose ranges don't overlap or a different
+    matched parent;
+  - *it is unambiguous:* it is the best candidate for both people, and no other candidate
+    for either person comes within a set margin of its score.
+
+  Any other pair above the possible threshold is offered as "possible" and needs its own
+  decision. That includes name-only matches and pairs with competing candidates. The
+  review says why: "name only", "no dates to compare" or "also similar to …".
+- **Matching families, places and sources** (PR #47 review). The file families of a
+  matched couple are paired with that couple's families in the tree, as a group.
+  - Each existing family pairs with at most one file family, and the reverse, so two
+    partnerships are never combined into one union. **Keep as a separate family** is
+    always offered for every file family, even when the tree has only one candidate.
+  - The review shows both sides with their type and dates: the file families, and the
+    tree's families as `:core` `FamilyChoices.familiesOf` lists them.
+  - One file family and one existing family whose dates don't conflict are paired by
+    default; the owner can change that.
+  - Every other case is the owner's explicit choice for each file family: an existing
+    family not yet paired, or a separate family. That covers several families on either
+    side (married, divorced and remarried, for example) and dates that conflict. Nothing
+    is chosen automatically, **Accept all suggested** doesn't decide it, and the merge
+    can't be confirmed until every such family is decided.
+  - A couple with no family in the tree gets new families, one per file family.
+
+  Matched families gain the file's missing child links. Places and sources are matched
+  by their normalized name or title and confirmed like people.
+- **Filling in a matched person** (user decision, 2026-12-04): fields empty in the tree
+  are filled from the file. When both have a value and they differ, the tree's value is
+  kept by default and the file's is shown beside it with a per-field choice, as in the
+  merge pane (FT-007). A file event of a type the person already has with a different
+  date or place is skipped by default, with the option to add it as an additional event.
+- **Review before writing:** the review lists new people, matched people with what will
+  change, conflicts with their choices, and the FT-031 problems; nothing is written until
+  **Merge into tree** is confirmed.
+- **Applying:** one transaction under the graph lock. Every matched record is checked at
+  the version the review read; if any changed meanwhile, nothing is written and the
+  changed records are shown again for review (`409`). The relationship rules run on the
+  merged graph; items they refuse are skipped and listed.
+- **Privacy:** imported living people are private as in FT-031; a match never makes a
+  private person visible to anyone who couldn't see them before.
+- **Audit and undo:** every record created or changed carries the import's ID in its
+  audit entries, and the activity feed shows the merge as one entry. **Undo import**
+  reverts the whole merge (user decision, 2026-12-04); otherwise individual records are
+  reverted as today. The undo treats two kinds of records differently (PR #47 review):
+  - *Created records* are the people, families, child links, events, places, sources and
+    citations the import added. The undo deletes them.
+  - *Restored records* are existing records the import changed, such as a matched
+    person's filled-in bio. The undo writes each changed field back to its recorded
+    before value. The record itself stays, and so does everything that already
+    referenced it: a matched person's existing families, events and citations are
+    unaffected, and never block.
+
+  Undo is allowed only when both checks pass:
+  - *no created or restored record changed since,* as FT-016's "superseded" rule;
+  - *nothing created after the import depends on a record the undo will delete.*
+    Examples: a new citation on an imported source, a new event, union or child link on
+    an imported person, a place now used by another event, a grant anchor, a member link
+    or an invitation naming an imported person, or a pending proposal about a created
+    record.
+
+  New references to a restored record don't block, since it survives the undo.
+  An unchanged version is not enough for created records: a new citation doesn't change
+  its source's version.
+
+  The check runs as a preflight in the undo's own transaction under the graph lock, and
+  again as the activity feed decides whether to offer **Undo import**. When it passes:
+  - created records are deleted in dependency order: citations, events, child links,
+    unions, people, then places and sources;
+  - restored fields are written back at the version the import left;
+  - both go through the same write bodies and audit as FT-016.
+
+  Any blocker, including a reference committed concurrently, refuses the whole undo
+  atomically (`409`, nothing changed) with a message naming the dependent records, so
+  later work is never removed or invalidated.
+- Retry-safe with a request ID, as in FT-127.
+
+**Verification:**
+- `:core` tests: match scoring with family context, one-to-one matching, field filling
+  and conflicts. Band fixtures:
+  - identical names with no dates or relatives ("possible", never suggested);
+  - identical names with conflicting dates;
+  - one file person with two equally plausible tree candidates (both "possible");
+  - a corroborated, unambiguous match (suggested).
+- Server tests for a merge:
+  - matched, new and conflicting people, and matched places;
+  - a couple with one family in the tree and one in the file (paired by default, and can
+    be kept separate);
+  - a couple married twice in the tree (merge blocked until the owner picks a family or a
+    separate one; no automatic pick);
+  - two file families for the same couple and one existing family (at most one pairs
+    with it, and both partnerships can be kept, never merged into one union);
+  - a stale matched record (`409`, nothing written);
+  - rule violations skipped, and audit tagging.
+- Server tests for undo:
+  - an untouched import fully reversed, with filled-in fields restored;
+  - a merge that filled a matched person's empty bio: undo is offered, restores the bio,
+    and keeps that person's existing families and events (they don't block);
+  - a new event added afterwards to that matched, restored person (doesn't block);
+  - a changed record (refused);
+  - a new citation on an otherwise unchanged imported source (refused with the citation
+    named, nothing changed);
+  - a new child link to an imported person (refused).
+- Rendered tests of the review: matches with their band reasons, conflicts with choices,
+  a family choice, and accept all.
 
 ### E5 — Phase 5: Collaboration depth
 
