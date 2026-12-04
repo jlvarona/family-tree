@@ -3,6 +3,7 @@ package com.moxietech.family_tree.server.collaboration
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.CreateEventRequest
@@ -666,6 +667,37 @@ class ChangeProposalTest {
         // The tree owner may approve the expansion.
         client.approve(f, drop, Actor.OWNER).decoded<ChangeProposalDto>()
         assertNull(client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == p.id }.partner2Id)
+    }
+
+    // --- FT-120: removing relationships ---------------------------------------------------
+
+    @Test
+    fun `removing an out-of-branch child link or family is queued, and an approved unlink keeps both people`() = api {
+        val f = newFamily()
+        val family = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == f.union("O") }
+        val link = family.children.single()
+        val before = graph(f)
+        val unlink = client.send(HttpMethod.Delete, "${f.path}/unions/${family.id}/children/${link.childId}?version=${link.version}", Actor.CONTRIBUTOR)
+            .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("DELETE_CHILD", unlink.operation)
+        // The family still has a child, but a queued delete never says so (no hidden dependency revealed).
+        val drop = client.send(HttpMethod.Delete, "${f.path}/unions/${family.id}?version=${family.version}", Actor.CONTRIBUTOR)
+            .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("DELETE_UNION", drop.operation)
+        assertEquals(before, graph(f))
+        // Approved, the family keeps going with no child, and nobody is deleted.
+        client.approve(f, unlink, Actor.OWNER).decoded<ChangeProposalDto>()
+        val after = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == family.id }
+        assertTrue(after.children.isEmpty())
+        for (label in listOf("out1", "out2", "outKid")) {
+            assertEquals(HttpStatusCode.OK, client.send(HttpMethod.Get, "${f.path}/people/${f.id(label)}", Actor.OWNER).status, label)
+        }
+        // The owner removing a family that still has a child live gets the referenced 409, with its code.
+        val sib = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == f.union("P") }
+        client.send(HttpMethod.Delete, "${f.path}/unions/${sib.id}?version=${sib.version}", Actor.OWNER).let { response ->
+            assertEquals(HttpStatusCode.Conflict, response.status)
+            assertEquals(ApiErrorCodes.RECORD_REFERENCED, json.decodeFromString<ApiErrorResponse>(response.bodyAsText()).code)
+        }
     }
 
     // --- Hidden dependencies (review fix) ----------------------------------------------

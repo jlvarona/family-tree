@@ -65,8 +65,9 @@ data class TreeScreen(
     val activity: ActivityState? = null,
     /**
      * FT-115: the highlighted family or child's line ([CanvasTarget.Family] or
-     * [CanvasTarget.ChildLink]); only highlighted, FT-120 adds its details. After a saved
-     * relationship it is the new family. Kept beside [selectedPersonId].
+     * [CanvasTarget.ChildLink]). FT-120: its family details show in the side panel's place (a
+     * sheet on a phone). After a saved relationship it is the new family. Kept beside
+     * [selectedPersonId].
      */
     val selectedFamily: CanvasTarget? = null,
     /** FT-115: a drop on empty canvas from this person: *New person as [name]'s partner / child / parent*. */
@@ -237,6 +238,11 @@ data class PersonScreen(
      * images on screen stay within the photo cache.
      */
     val openScans: List<String> = emptyList(),
+    /**
+     * FT-120: the family whose details are open over this page ([CanvasTarget.Family], or a
+     * [CanvasTarget.ChildLink] marking one child), from the family card's list; dropped with the page.
+     */
+    val selectedFamily: CanvasTarget? = null,
 )
 
 /**
@@ -313,6 +319,12 @@ sealed interface Notice {
      * the branch owner to review (`202`); nothing in the tree changed yet.
      */
     data object RelationshipQueued : Notice
+
+    /** FT-120: a child's link or a partnership was removed; every person stays in the tree. */
+    data object RelationshipRemoved : Notice
+
+    /** FT-120: the removal was queued as a proposal (`202`); nothing on the tree changes until it is approved. */
+    data object RemovalQueued : Notice
 }
 
 /** One near-match from the duplicate check; [name] is null when the UI should show the private placeholder. */
@@ -344,6 +356,12 @@ data class AppState(
      * session ends, and never written to storage.
      */
     val editor: RelationshipDraft? = null,
+    /**
+     * FT-120: a removal confirmed from the family details on screen (tree screen or person
+     * page of its tree). Dropped on sign-out, on any change of route, with the family details
+     * and when edit access is lost.
+     */
+    val removal: RemovalState? = null,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time

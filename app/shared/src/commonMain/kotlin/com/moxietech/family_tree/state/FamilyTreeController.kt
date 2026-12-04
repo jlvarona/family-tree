@@ -124,7 +124,18 @@ class FamilyTreeController(
     fun closeTopPane(): Boolean {
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
         if (_state.value.editor != null) return editorBack()
-        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return false
+        // FT-120 (§6): a removal's confirmation closes before the family details it belongs to;
+        // while it is being sent, Back waits for the answer.
+        _state.value.removal?.let { removal ->
+            if (!removal.sending) cancelRemoval()
+            return true
+        }
+        val route = _state.value.route
+        if (route is Route.Person) {
+            val page = _state.value.personScreen?.takeIf { isOnRoute(route, it) }
+            return if (page?.selectedFamily != null) true.also { closeFamilyDetails() } else false
+        }
+        val screen = _state.value.treeScreen?.takeIf { route is Route.Tree } ?: return false
         return when {
             screen.dropMenu != null -> true.also { cancelDropMenu() }
             screen.merge != null -> true.also { cancelMerge() }
@@ -196,14 +207,16 @@ class FamilyTreeController(
             if (personId != null) pickOnTree(draft, picking, personId)
             return
         }
+        if (_state.value.removal?.sending == true) return
+        _state.update { it.copy(removal = null) }
         updateTreeScreen(null) { it.copy(selectedPersonId = personId, selectedFamily = null) }
     }
 
     /**
      * FT-115: a family or a child's line tapped or focused on the tree ([CanvasTarget.Family]
-     * or [CanvasTarget.ChildLink]; null deselects). It is only highlighted; the selected
-     * person and their panel stay (FT-120 adds the family's details). While the editor waits
-     * for the other parent picked on the tree, a family of the parent fills that choice.
+     * or [CanvasTarget.ChildLink]; null deselects). It is highlighted, and FT-120 shows its
+     * family details in the side panel's place; the selected person stays. While the editor
+     * waits for the other parent picked on the tree, a family of the parent fills that choice.
      */
     fun selectFamily(target: CanvasTarget?) {
         if (target is CanvasTarget.Person) return selectPerson(target.personId)
@@ -221,7 +234,131 @@ class FamilyTreeController(
             is CanvasTarget.ChildLink -> graph?.unions?.any { u -> u.id == target.unionId && u.children.any { it.childId == target.childId } } == true
             is CanvasTarget.Person -> false
         }
-        if (known) updateTreeScreen(screen.instance) { it.copy(selectedFamily = target) }
+        if (!known || _state.value.removal?.sending == true) return
+        // FT-120: a removal being confirmed belongs to the family it was asked on.
+        if (target != screen.selectedFamily) _state.update { it.copy(removal = null) }
+        updateTreeScreen(screen.instance) { it.copy(selectedFamily = target) }
+    }
+
+    // --- FT-120: family details and removing relationships --------------------------------
+
+    /**
+     * Opens the family details for [target] ([CanvasTarget.Family], or a
+     * [CanvasTarget.ChildLink] marking that child) from a list instead of the tree's lines: the
+     * selected-person panel on the tree screen, the family card on a person page. Not while the
+     * editor is open.
+     */
+    fun openFamilyDetails(target: CanvasTarget) {
+        if (target is CanvasTarget.Person) return
+        val current = _state.value
+        if (current.editor != null || current.removal?.sending == true) return
+        when (val route = current.route) {
+            is Route.Tree -> selectFamily(target)
+            is Route.Person -> {
+                val page = current.personScreen?.takeIf { isOnRoute(route, it) } ?: return
+                val graph = page.graph.valueOrNull ?: return
+                if (!FamilyDetails.exists(graph, target)) return
+                _state.update { it.copy(removal = null) }
+                updatePersonScreen(page.instance) { it.copy(selectedFamily = target) }
+            }
+            else -> Unit
+        }
+    }
+
+    /** Closes the family details (and any confirmation in them); on the tree the family is deselected. */
+    fun closeFamilyDetails() {
+        if (_state.value.removal?.sending == true) return
+        _state.update { it.copy(removal = null) }
+        when (val route = _state.value.route) {
+            is Route.Tree -> updateTreeScreen(null) { it.copy(selectedFamily = null) }
+            is Route.Person -> _state.value.personScreen?.takeIf { isOnRoute(route, it) }?.let { page ->
+                updatePersonScreen(page.instance) { it.copy(selectedFamily = null) }
+            }
+            else -> Unit
+        }
+    }
+
+    /**
+     * *Remove from family* or *Remove partnership*: opens the confirmation for [target] at the
+     * version shown. A partnership with children opens refused, naming them; nothing cascades.
+     */
+    fun askRemoval(target: RemovalTarget) {
+        val current = _state.value
+        if (current.editor != null || current.removal?.sending == true || !canEditRelationships()) return
+        val treeId = routeTreeId() ?: return
+        val graph = editorGraph(treeId) ?: return
+        val removal = FamilyDetails.startRemoval(nextInstance++, treeId, graph, target) ?: return
+        _state.update { it.copy(removal = removal) }
+    }
+
+    /** Cancel, *Keep it*, Back or Escape: the confirmation closes and nothing is sent. */
+    fun cancelRemoval() = _state.update { if (it.removal?.sending == true) it else it.copy(removal = null) }
+
+    /**
+     * Sends the confirmed removal at the version read. Applied: the screen says so and reloads
+     * (no person is deleted). Queued: it says it was submitted for approval and nothing is
+     * redrawn. Offline: the confirmation stays and nothing changed; *Remove* tries again. A
+     * stale version reloads the tree. A late answer for another session is dropped.
+     */
+    fun confirmRemoval() {
+        val removal = _state.value.removal ?: return
+        if (!removal.canConfirm || _state.value.editor != null) return
+        if (!canEditRelationships()) {
+            _state.update { if (it.removal?.id == removal.id) it.copy(removal = null) else it }
+            return
+        }
+        if (editorGraph(removal.treeId) == null) return
+        _state.update { if (it.removal?.id == removal.id) it.copy(removal = removal.copy(sending = true, error = null)) else it }
+        inSession { owner ->
+            val result = try {
+                when (val target = removal.target) {
+                    is RemovalTarget.Child -> api.deleteChild(removal.treeId, target.unionId, target.childId, removal.version)
+                    is RemovalTarget.Family -> api.deleteUnion(removal.treeId, target.unionId, removal.version)
+                }
+            } catch (e: ApiException) {
+                if (!isCurrent(owner)) return@inSession
+                val error = FamilyDetails.errorFor(e)
+                _state.update { state ->
+                    state.removal?.takeIf { it.id == removal.id }?.let { state.copy(removal = it.copy(sending = false, error = error)) } ?: state
+                }
+                if (error == RemovalError.CHANGED || error == RemovalError.NOT_FOUND) refreshEditorScreens(removal.treeId)
+                return@inSession
+            }
+            if (isCurrent(owner)) finishRemoval(removal, queued = result is WriteResult.Queued)
+        }
+    }
+
+    private fun finishRemoval(removal: RemovalState, queued: Boolean) {
+        _state.update { if (it.removal?.id == removal.id) it.copy(removal = null) else it }
+        val notice = if (queued) Notice.RemovalQueued else Notice.RelationshipRemoved
+        val target = removal.target
+        // A removed partnership closes its details; a removed child leaves the family's details open.
+        fun next(selected: CanvasTarget?): CanvasTarget? = when {
+            queued || selected == null || unionOf(selected) != target.unionId -> selected
+            target is RemovalTarget.Family -> null
+            selected is CanvasTarget.ChildLink && target is RemovalTarget.Child && selected.childId == target.childId -> CanvasTarget.Family(target.unionId)
+            else -> selected
+        }
+        val route = _state.value.route
+        _state.value.treeScreen?.takeIf { it.treeId == removal.treeId }?.let { screen ->
+            if (route is Route.Tree) updateTreeScreen(screen.instance) { it.copy(notice = notice, selectedFamily = next(it.selectedFamily)) }
+            if (!queued) refreshTree(screen.instance)
+        }
+        _state.value.personScreen?.takeIf { it.treeId == removal.treeId && isOnRoute(route, it) }?.let { page ->
+            updatePersonScreen(page.instance) { it.copy(notice = notice, selectedFamily = next(it.selectedFamily)) }
+            if (!queued) loadPersonFamily(page.instance)
+        }
+    }
+
+    /**
+     * *View relationship* from the editor (an existing partnership of the pair, or the family a
+     * child is already in): the draft, which saved nothing, is left for that family's details.
+     */
+    fun viewExistingRelationship(unionId: String) {
+        val draft = _state.value.editor ?: return
+        if (draft.saving) return
+        _state.update { if (it.editor?.id == draft.id) it.copy(editor = null) else it }
+        openFamilyDetails(CanvasTarget.Family(unionId))
     }
 
     /**
@@ -370,7 +507,7 @@ class FamilyTreeController(
      */
     fun openRelationshipEditor(start: EditorStart) {
         val current = _state.value
-        if (current.editor != null) return
+        if (current.editor != null || current.removal?.sending == true) return
         val treeId = routeTreeId() ?: return
         // A merge, the proposals or the activity pane on screen is closed first (one flow at a time).
         val panes = current.treeScreen?.takeIf { current.route is Route.Tree }
@@ -380,7 +517,8 @@ class FamilyTreeController(
         val draft = RelationshipEditor.open(nextInstance++, treeId, start, graph) ?: return
         _state.update { state ->
             // FT-115: the drop menu, if open, is replaced by the flow it led to.
-            state.copy(editor = draft, treeScreen = state.treeScreen?.let { if (it.dropMenu != null) it.copy(dropMenu = null) else it })
+            // FT-120: so does a removal's confirmation in the family details it was opened from.
+            state.copy(editor = draft, removal = null, treeScreen = state.treeScreen?.let { if (it.dropMenu != null) it.copy(dropMenu = null) else it })
         }
     }
 
@@ -553,7 +691,12 @@ class FamilyTreeController(
         val route = _state.value.route
         _state.value.treeScreen?.takeIf { it.treeId == draft.treeId }?.let { screen ->
             // The selected person and the viewport stay; the canvas brings the new family into view if it is hidden.
-            if (route is Route.Tree) updateTreeScreen(screen.instance) { it.copy(notice = notice, selectedFamily = saved ?: it.selectedFamily) }
+            // FT-120: an edit opened from a child's line keeps that line selected.
+            if (route is Route.Tree) {
+                updateTreeScreen(screen.instance) {
+                    it.copy(notice = notice, selectedFamily = saved?.takeIf { s -> unionOf(it.selectedFamily) != unionOf(s) } ?: it.selectedFamily)
+                }
+            }
             refreshTree(screen.instance)
         }
         _state.value.personScreen?.takeIf { it.treeId == draft.treeId && isOnRoute(route, it) }?.let { page ->
@@ -1401,7 +1544,8 @@ class FamilyTreeController(
                 ?.let { if (it.view is EditorView.PickOnTree && route !is Route.Tree) it.copy(view = EditorView.Form, error = null) else it }
             // FT-115: the drop menu belongs to the tree screen on display.
             val treeScreen = state.treeScreen?.let { if (it.dropMenu != null && route !is Route.Tree) it.copy(dropMenu = null) else it }
-            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen)
+            // FT-120: a removal's confirmation belongs to the screen it was asked on.
+            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen, removal = null)
         }
         if (_state.value.auth !is AuthState.SignedIn) return
         when (route) {
@@ -1850,7 +1994,19 @@ class FamilyTreeController(
         }
     }
 
-    private fun dropEditorOf(treeId: String) = _state.update { if (it.editor?.treeId == treeId) it.copy(editor = null) else it }
+    /** FT-114/FT-120: edit access was lost: the editor and a removal's confirmation close; the details stay, read-only. */
+    private fun dropEditorOf(treeId: String) = _state.update { state ->
+        state.copy(
+            editor = state.editor?.takeUnless { it.treeId == treeId },
+            removal = state.removal?.takeUnless { it.treeId == treeId && !it.sending },
+        )
+    }
+
+    private fun unionOf(target: CanvasTarget?): String? = when (target) {
+        is CanvasTarget.Family -> target.unionId
+        is CanvasTarget.ChildLink -> target.unionId
+        else -> null
+    }
 
     private fun loadPersonFamily(instance: Long) {
         val target = currentPersonScreen(instance) ?: return

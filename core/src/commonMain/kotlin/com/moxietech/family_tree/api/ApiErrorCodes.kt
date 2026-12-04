@@ -31,6 +31,13 @@ object ApiErrorCodes {
      * (until FT-122). Someone who can approve it must create the family first.
      */
     const val NEEDS_APPROVAL_COMBINED = "NEEDS_APPROVAL_COMBINED"
+
+    /**
+     * FT-120: `409` on a delete: another record in the tree still refers to this one (a family's
+     * children, events or citations; a person's relationships …). Nothing was removed; a stale
+     * version has no code.
+     */
+    const val RECORD_REFERENCED = "RECORD_REFERENCED"
 }
 
 /** The part of an error response a client reads: its [code], when the server gave one. */

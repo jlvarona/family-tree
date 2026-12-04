@@ -235,6 +235,12 @@ Non-biological child lines are dashed and labelled (not colour alone).
   access while a confirmation is open closes it.
 - Changing a child's relationship runs the same validation as creating it (§3.5),
   including the biological-parent warning.
+- Partners stay fixed in Milestone A (user decision, 2026-12-03): **Edit partnership**
+  changes type, dates and ending only, so no child is ever moved to another adult. A
+  wrong partner is corrected by removing the children, removing the partnership and
+  creating the right one.
+- Without a line: the selected-person panel and the person page list each family with
+  **Details**. Actions touching a person hidden from the viewer aren't offered.
 
 ## 5. Presentation by surface
 

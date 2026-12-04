@@ -1,5 +1,7 @@
 package com.moxietech.family_tree.server.errors
 
+import com.moxietech.family_tree.api.ApiErrorCodes
+
 /** FT-113: [code] is an `ApiErrorCodes` value the client can act on, or null. */
 class ValidationException(val errors: List<String>, val code: String? = null) : RuntimeException(errors.joinToString("; "))
 
@@ -23,10 +25,14 @@ fun staleVersion(entity: String, id: String): ConflictException =
 /**
  * FT-001: a delete named a record that another record in the same tree still
  * references (a foreign key or a citation). Nothing is written; maps to 409.
- * The message doesn't say what refers to it.
+ * The message doesn't say what refers to it. FT-120: it carries
+ * [ApiErrorCodes.RECORD_REFERENCED], so a client can tell it from a stale version.
  */
 fun referenced(entity: String, id: String): ConflictException =
-    ConflictException("$entity $id is still referenced by other records; remove those references first")
+    ConflictException(
+        "$entity $id is still referenced by other records; remove those references first",
+        code = ApiErrorCodes.RECORD_REFERENCED,
+    )
 
 /**
  * FT-001 delete contract: `?version=N` is required, given once, and N is a

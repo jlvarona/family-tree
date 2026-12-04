@@ -269,6 +269,31 @@ class FamilyTreeControllerTest {
             return WriteResult.Applied(graph.unions.single { it.id == unionId })
         }
 
+        // --- FT-120 ------------------------------------------------------------------------
+        /** Each removal fails with the next queued exception (with its code), if any; [queueRemoval] answers `202`. */
+        val removalErrors = ArrayDeque<ApiException>()
+        var queueRemoval = false
+
+        /** Removes the union from the graph, as the server would, so a reload shows it. */
+        override suspend fun deleteUnion(treeId: String, unionId: String, version: Long): WriteResult<Unit> {
+            calls += "deleteUnion:$unionId:v$version"
+            removalErrors.removeFirstOrNull()?.let { throw it }
+            if (queueRemoval) return queued("DELETE_UNION")
+            graph = graph.copy(unions = graph.unions.filter { it.id != unionId })
+            return WriteResult.Applied(Unit)
+        }
+
+        /** Removes only the child's link; every person stays. */
+        override suspend fun deleteChild(treeId: String, unionId: String, childId: String, version: Long): WriteResult<Unit> {
+            calls += "deleteChild:$unionId:$childId:v$version"
+            removalErrors.removeFirstOrNull()?.let { throw it }
+            if (queueRemoval) return queued("DELETE_CHILD")
+            graph = graph.copy(
+                unions = graph.unions.map { u -> if (u.id == unionId) u.copy(children = u.children.filter { it.childId != childId }) else u },
+            )
+            return WriteResult.Applied(Unit)
+        }
+
         /** FT-113: every child-link and one-step request as sent (request IDs, confirmations). */
         val addChildRequests = mutableListOf<AddUnionChildRequest>()
         val withChildRequests = mutableListOf<CreateUnionWithChildRequest>()
@@ -1068,6 +1093,240 @@ class FamilyTreeControllerTest {
         controller.edit(EditorAction.OpenPickOnTree(PersonSlot.SECOND))
         controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
         assertEquals(EditorError.PICKED_NOT_A_PERSON, controller.state.value.editor?.error)
+    }
+
+    // --- FT-120: family details and removing relationships ---------------------------
+
+    private fun FamilyTreeController.removal(): RemovalState? = state.value.removal
+
+    private fun FamilyTreeController.graphNow(): TreeGraphDto = state.value.treeScreen!!.graph.valueOrNull!!
+
+    @Test
+    fun selectingAChildLineOpensItsFamilyDetailsWithThatChildMarked() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid", "sib"), unionOf("u1", "mum", "dad", "kid", "sib"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        val target = controller.state.value.treeScreen!!.selectedFamily!!
+        val details = FamilyDetails.of(controller.graphNow(), target)!!
+        assertEquals(listOf("mum", "dad"), details.partners)
+        assertEquals(listOf("kid" to true, "sib" to false), details.children.map { it.childId to it.marked })
+
+        // The list equivalent opens the same details without a line.
+        controller.closeFamilyDetails()
+        controller.openFamilyDetails(CanvasTarget.Family("u1"))
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily)
+    }
+
+    @Test
+    fun removingAChildFromAFamilyKeepsEveryPersonAndTheFamilyDetails() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        assertEquals(RemovalTarget.Child("u1", "kid"), controller.removal()?.target)
+        assertTrue(api.calls.none { it.startsWith("deleteChild") }, "nothing is sent before the confirmation")
+
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue("deleteChild:u1:kid:v1" in api.calls)
+        assertNull(controller.removal())
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(Notice.RelationshipRemoved, screen.notice)
+        assertEquals(CanvasTarget.Family("u1"), screen.selectedFamily, "the family's details stay open")
+        assertEquals(listOf("dad", "kid", "mum"), controller.graphNow().people.map { it.id }, "no person is deleted")
+        assertTrue(controller.graphNow().unions.single().children.isEmpty())
+    }
+
+    @Test
+    fun removingAPartnershipWithChildrenIsRefusedBeforeSendingAndNamesThem() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Family("u1"))
+        val removal = controller.removal()!!
+        assertEquals(RemovalError.HAS_CHILDREN, removal.error)
+        assertEquals(listOf("kid"), removal.blockers)
+        assertFalse(removal.canConfirm)
+
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue(api.calls.none { it.startsWith("deleteUnion") }, "nothing cascades or is sent")
+        assertEquals(1, controller.graphNow().unions.size)
+    }
+
+    @Test
+    fun removingAChildlessPartnershipClosesItsDetails() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"), unionOf("u2", "dad", "kid").copy(version = 3))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u2"))
+        controller.askRemoval(RemovalTarget.Family("u2"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue("deleteUnion:u2:v3" in api.calls, "sent at the version read")
+        assertNull(controller.state.value.treeScreen?.selectedFamily)
+        assertEquals(listOf("u1"), controller.graphNow().unions.map { it.id })
+        assertEquals(3, controller.graphNow().people.size)
+    }
+
+    @Test
+    fun aQueuedRemovalChangesNothingOnTheTree() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        api.queueRemoval = true
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        val graphCalls = api.calls.count { it.startsWith("graph:") }
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(Notice.RemovalQueued, screen.notice)
+        assertEquals(CanvasTarget.ChildLink("u1", "kid"), screen.selectedFamily)
+        assertEquals(graphCalls, api.calls.count { it.startsWith("graph:") }, "nothing to redraw")
+        assertEquals(listOf("kid"), controller.graphNow().unions.single().children.map { it.childId })
+    }
+
+    @Test
+    fun offlineKeepsTheConfirmationAndRemoveTriesAgain() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        api.removalErrors += ApiException(ApiFailure.UNAVAILABLE)
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        val kept = controller.removal()!!
+        assertEquals(RemovalError.OFFLINE, kept.error)
+        assertTrue(kept.canConfirm)
+        assertEquals(1, controller.graphNow().unions.single().children.size, "nothing changed")
+
+        controller.confirmRemoval()
+        runCurrent()
+        assertNull(controller.removal())
+        assertEquals(2, api.calls.count { it.startsWith("deleteChild") })
+    }
+
+    @Test
+    fun aReferencedFamilyIsExplainedAndAStaleOneReloadsTheTree() = runTest {
+        api.graph = graphOf(listOf("mum", "dad"), unionOf("u1", "mum", "dad"))
+        api.removalErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.RECORD_REFERENCED)
+        api.removalErrors += ApiException(ApiFailure.CONFLICT)
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Family("u1"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertEquals(RemovalError.REFERENCED, controller.removal()?.error)
+        assertFalse(controller.removal()!!.canConfirm)
+
+        controller.cancelRemoval()
+        controller.askRemoval(RemovalTarget.Family("u1"))
+        val graphCalls = api.calls.count { it.startsWith("graph:") }
+        controller.confirmRemoval()
+        runCurrent()
+        assertEquals(RemovalError.CHANGED, controller.removal()?.error)
+        assertTrue(api.calls.count { it.startsWith("graph:") } > graphCalls, "the latest version is read")
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily, "the family is kept")
+    }
+
+    @Test
+    fun backClosesTheConfirmationThenTheFamilyDetailsThenThePerson() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.removal())
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily)
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.treeScreen?.selectedFamily)
+        assertEquals("kid", controller.state.value.treeScreen?.selectedPersonId)
+        assertTrue(controller.closeTopPane())
+        assertFalse(controller.closeTopPane())
+        assertTrue(api.calls.none { it.startsWith("delete") }, "Back never removes anything")
+    }
+
+    @Test
+    fun viewersGetNoRemovalAndLosingEditAccessClosesAnOpenConfirmation() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        assertNotNull(controller.removal())
+
+        api.capabilities = api.capabilities.copy(isOwner = false, canEdit = false, canWriteTreeWide = false)
+        api.tree = api.tree.copy(ownerAccountId = "someone-else")
+        controller.refresh()
+        runCurrent()
+        assertNull(controller.removal(), "the confirmation closes; nothing is sent")
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily, "the details stay, read-only")
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        assertNull(controller.removal())
+        assertTrue(api.calls.none { it.startsWith("delete") })
+    }
+
+    @Test
+    fun editingFromTheDetailsOpensTheSharedEditorAndClosesAConfirmation() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.openRelationshipEditor(EditorStart.EditChildLink("u1", "kid"))
+        assertNull(controller.removal())
+        assertEquals(EditTarget.ChildLink("u1", "kid", 1), controller.state.value.editor?.editing)
+
+        controller.edit(EditorAction.SetRelation(ChildRelation.ADOPTED))
+        controller.saveRelationship()
+        runCurrent()
+        assertTrue("updateChild:u1:kid:ADOPTED" in api.calls)
+        assertEquals(CanvasTarget.ChildLink("u1", "kid"), controller.state.value.treeScreen?.selectedFamily, "the child's line stays selected")
+    }
+
+    @Test
+    fun viewRelationshipLeavesTheDraftForTheExistingFamily() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.ChoosePerson(PersonSlot.SECOND, "dad"))
+        val check = RelationshipEditor.check(controller.state.value.editor!!, controller.graphNow())
+        assertEquals(listOf("u1"), check.existingPartnerships.map { it.id })
+
+        controller.viewExistingRelationship("u1")
+        assertNull(controller.state.value.editor)
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily)
+        assertTrue(api.calls.none { it.startsWith("createUnion") }, "nothing was saved")
+    }
+
+    @Test
+    fun familyDetailsOnAPersonPageRemoveAChildAndUnwindWithBack() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openPersonPage("kid")
+        controller.openFamilyDetails(CanvasTarget.ChildLink("u1", "kid"))
+        assertEquals(CanvasTarget.ChildLink("u1", "kid"), controller.state.value.personScreen?.selectedFamily)
+
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        val page = controller.state.value.personScreen!!
+        assertEquals(Notice.RelationshipRemoved, page.notice)
+        assertEquals(CanvasTarget.Family("u1"), page.selectedFamily)
+
+        controller.askRemoval(RemovalTarget.Family("u1"))
+        assertTrue(controller.closeTopPane(), "Back closes the confirmation")
+        assertTrue(controller.closeTopPane(), "then the details")
+        assertNull(controller.state.value.personScreen?.selectedFamily)
+        assertFalse(controller.closeTopPane())
+    }
+
+    @Test
+    fun leavingTheScreenDropsAConfirmation() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        assertNull(controller.removal())
     }
 
     // --- FT-014: capability snapshot and the proposal panel --------------------------

@@ -486,9 +486,15 @@ class ActivityTest {
 
         // The union's creation is superseded by its updates; once deleted, it is restored with its ID.
         assertEquals(RevertStatus.SUPERSEDED.name, client.latest(f, f.union, "CREATE").revert)
-        UnionService.deleteChild(f.treeId, UnionId(f.union), PersonId(f.id("kid")), Actor.OWNER.id, listOf(
+        suspend fun removeKid() = UnionService.deleteChild(f.treeId, UnionId(f.union), PersonId(f.id("kid")), Actor.OWNER.id, listOf(
             UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().version.toString(),
         ))
+        // FT-120: *Remove from family* is undone by restoring the link; both people stayed throughout.
+        removeKid()
+        assertEquals(2, count("select count(*) from person where id in (?, ?)", UUID.fromString(f.id("kid")), UUID.fromString(f.id("mum"))))
+        client.revert(f, client.latest(f, link, "DELETE")).decoded<ActivityEntryDto>()
+        assertEquals("BIRTH", UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().relation)
+        removeKid()
         val current = UnionService.listUnions(f.treeId, Actor.OWNER.id).single()
         UnionService.deleteUnion(f.treeId, UnionId(current.id), Actor.OWNER.id, listOf(current.version.toString()))
         client.revert(f, client.latest(f, f.union, "DELETE")).decoded<ActivityEntryDto>()

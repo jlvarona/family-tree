@@ -91,6 +91,7 @@ import family_tree.app.shared.generated.resources.view_descendants
 import family_tree.app.shared.generated.resources.view_full
 import family_tree.app.shared.generated.resources.view_side
 import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.state.EditorView
 import com.moxietech.family_tree.state.RelationshipKind
 import com.moxietech.family_tree.state.RelationshipEditor
@@ -108,6 +109,8 @@ import family_tree.app.shared.generated.resources.add_partner
 import family_tree.app.shared.generated.resources.add_sibling
 import family_tree.app.shared.generated.resources.connect_to
 import family_tree.app.shared.generated.resources.notice_relationship_queued
+import family_tree.app.shared.generated.resources.notice_relationship_removed
+import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -222,8 +225,16 @@ private fun TreeContent(
                     onSide = controller::showSideOf,
                     onMerge = if (viewer.canWrite && graph.people.size >= 2 && editor == null) ({ controller.startMerge(it) }) else null,
                     onRelationship = if (canEdit && editor == null) openEditor else null,
+                    onFamily = if (editor == null) controller::openFamilyDetails else null,
                     modifier = modifier,
                 )
+            }
+            // FT-120: a selected family or child's line shows its details in the panel's place.
+            val family = screen.selectedFamily?.takeIf { editor == null }
+            val details: @Composable (Modifier) -> Unit = { modifier ->
+                family?.let { target ->
+                    FamilyDetailsPane(target, graph, state.removal?.takeIf { it.treeId == screen.treeId }, label, canEdit, FamilyDetailsActions.of(controller), modifier)
+                }
             }
             val margin = screenPadding()
             val canvas: @Composable () -> Unit = {
@@ -244,7 +255,11 @@ private fun TreeContent(
                 // FT-020: on a phone the canvas takes the whole width and the selected person
                 // opens in a bottom sheet; dismissing it (or Back) deselects them.
                 Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) { canvas() }
-                if (selected != null && editor == null) {
+                if (family != null) {
+                    ModalBottomSheet(onDismissRequest = controller::closeFamilyDetails, containerColor = Palette.surface) {
+                        details(Modifier.fillMaxWidth())
+                    }
+                } else if (selected != null && editor == null) {
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, containerColor = Palette.surface) {
                         panel(Modifier.fillMaxWidth())
                     }
@@ -263,6 +278,8 @@ private fun TreeContent(
                             notInView = notInView,
                             modifier = Modifier.width(440.dp).fillMaxHeight(),
                         )
+                    } else if (family != null) {
+                        details(Modifier.width(380.dp).fillMaxHeight())
                     } else {
                         panel(Modifier.width(340.dp).fillMaxHeight())
                     }
@@ -537,16 +554,16 @@ private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, con
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (notice) {
-            Notice.RelationshipSaved -> Text(
-                stringResource(Res.string.notice_relationship_saved),
+            Notice.RelationshipSaved, Notice.RelationshipRemoved -> Text(
+                stringResource(if (notice == Notice.RelationshipSaved) Res.string.notice_relationship_saved else Res.string.notice_relationship_removed),
                 color = Palette.accent,
                 modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             )
-            Notice.RelationshipQueued -> {
+            Notice.RelationshipQueued, Notice.RemovalQueued -> {
                 Text(
-                    stringResource(Res.string.notice_relationship_queued),
+                    stringResource(if (notice == Notice.RemovalQueued) Res.string.notice_removal_queued else Res.string.notice_relationship_queued),
                     color = Palette.accent,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 if (FamilyTreeController.canUseProposals(screen)) {
                     TextButton(onClick = controller::openProposals) { Text(stringResource(Res.string.proposals_open)) }
@@ -584,6 +601,7 @@ private fun SelectedPersonPanel(
     onSide: (String) -> Unit,
     onMerge: ((String) -> Unit)?,
     onRelationship: ((EditorStart) -> Unit)?,
+    onFamily: ((CanvasTarget) -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -594,6 +612,11 @@ private fun SelectedPersonPanel(
             Text(stringResource(Res.string.select_person_hint), color = Palette.muted)
         } else {
             PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter, onSide)
+            // FT-120: each of the person's families opens its details, without selecting a line.
+            if (onFamily != null) {
+                val privateLabel = stringResource(Res.string.private_person)
+                PersonFamilies(person.id, graph, { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }, onFamily)
+            }
             if (onRelationship != null) RelationshipShortcuts(person.id, onRelationship)
             if (onMerge != null) {
                 OutlinedButton(onClick = { onMerge(person.id) }) { Text(stringResource(Res.string.merge_with)) }

@@ -146,6 +146,7 @@ import family_tree.app.shared.generated.resources.editor_title_partner
 import family_tree.app.shared.generated.resources.editor_title_sibling
 import family_tree.app.shared.generated.resources.editor_unspecified
 import family_tree.app.shared.generated.resources.editor_use_person
+import family_tree.app.shared.generated.resources.editor_view_relationship
 import family_tree.app.shared.generated.resources.editor_warn_biological
 import family_tree.app.shared.generated.resources.editor_which_family
 import family_tree.app.shared.generated.resources.end_reason_death
@@ -286,6 +287,12 @@ private fun EditorForm(
                                     check.existingPartnerships.map { familyDetail(it) }.joinToString("; "),
                                 ),
                             )
+                            // FT-120: each existing partnership can be opened instead (the draft saved nothing).
+                            check.existingPartnerships.forEach { union ->
+                                TextButton(onClick = { controller.viewExistingRelationship(union.id) }, enabled = !draft.saving) {
+                                    Text("${stringResource(Res.string.editor_view_relationship)}: ${familyDetail(union)}")
+                                }
+                            }
                         }
                         PartnershipFieldsView(draft, check, marked, act)
                     }
@@ -307,6 +314,12 @@ private fun EditorForm(
 
     check.problem?.takeIf { it != EditorProblem.NO_PARENTS }?.let { problem ->
         Text(problemMessage(problem, draft, check, name), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        // FT-120 (S14): a connection that already exists is refused with a way to it.
+        check.duplicateFamily?.let { family ->
+            OutlinedButton(onClick = { controller.viewExistingRelationship(family) }, enabled = !draft.saving) {
+                Text(stringResource(Res.string.editor_view_relationship))
+            }
+        }
     }
     val warns = (check.warnsBiologicalParents || draft.serverWarnsBiologicalParents) && !draft.confirmBiologicalParents && check.problem == null
     if (warns) {
