@@ -56,6 +56,18 @@ Status: **Done** (story complete; awaiting the user's review) on
   compile. **Not run:** emulator or device walkthroughs (TalkBack, Back and predictive Back,
   rotation, keyboard, tablet resize, failed requests, process death while editing or saving).
   They need the server and Keycloak running; AVDs exist here (Pixel 9 Pro XL).
+- **PR #46 review fixes (sheet):** Material3's own sheet Back only collapsed an expanded
+  sheet (`settleToDismiss` → `partialExpand`, without `onDismissRequest`), so Back from search
+  or the new-person form, or an expanded changed form, didn't unwind the editor. The sheet's
+  Back handling is now off (`shouldDismissOnBackPress = false`) and a common `BackHandler`
+  inside it calls `closeTopPane` (new catalog entry `compose-uiBackhandler`). A sheet created
+  with the draft already in search or a new person (after a rotation) ended half way, as the
+  sheet's own first show won over `expand()`; full height now waits for that show to settle.
+  Tests in `ui/EditorSheetTest` (7): Back from an expanded search and an expanded changed form
+  (both fail without the fix), and a draft already in a new person opening full height; Back
+  is sent through the navigation-event dispatcher as a platform does (test-only catalog entry
+  `navigationevent-compose`). Re-verified: shared JVM 374, Android host 339, Wasm browser 321,
+  the JS compile and the Android debug build.
 - **Next:** FT-118 (iOS), then FT-121.
 
 ## 2026-12-03 — FT-116 Web: pointer, keyboard, touch, and browser navigation

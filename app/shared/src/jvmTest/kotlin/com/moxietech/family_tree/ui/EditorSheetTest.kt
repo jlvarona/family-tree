@@ -1,5 +1,11 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import kotlin.test.assertTrue
+import kotlin.test.assertIs
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -40,9 +46,22 @@ class EditorSheetTest {
     private val tree = TreeGraphDto(TREE_ID, listOf(person("ana", "Ana"), person("luis", "Luis"), person("sofia", "Sofia")), listOf(union("AL", "ana", "luis", "sofia")))
     private val title = "Add a partner for Ana"
 
+    /** The system's Back, as a platform sends it (Android Back, an iOS edge swipe). */
+    private val back = DirectNavigationEventInput()
+
     private fun androidx.compose.ui.test.ComposeUiTest.phone(harness: AppHarness) = setContent {
+        val owner = LocalNavigationEventDispatcherOwner.current
+        DisposableEffect(owner) {
+            owner?.navigationEventDispatcher?.addInput(back)
+            onDispose { owner?.navigationEventDispatcher?.removeInput(back) }
+        }
         // Narrower than 600 dp: the phone layouts.
         Box(Modifier.size(400.dp, 800.dp)) { FamilyTreeApp(harness.controller) }
+    }
+
+    private fun androidx.compose.ui.test.ComposeUiTest.pressBack() {
+        runOnIdle { back.backCompleted() }
+        waitForIdle()
     }
 
     @Test
@@ -99,5 +118,49 @@ class EditorSheetTest {
         assertEquals(EditorView.Form, draft.view)
         assertEquals(UnionType.MARRIED, draft.partnership.type, "the complete draft is kept")
         onNodeWithText(title).assertExists()
+    }
+
+    private val newPersonNote = "Creating the person saves them now, even if you cancel the relationship."
+
+    @Test
+    fun aDraftAlreadyInANewPersonOpensFullHeight() = runComposeUiTest {
+        // PR #46 review: after a rotation the retained draft is already in a nested view; the
+        // sheet's own first show settles half way, and full height must still win.
+        val harness = AppHarness(tree)
+        harness.controller.openRelationshipEditor(EditorStart.NewPersonAs("ana", RelationshipKind.CHILD))
+        phone(harness)
+        waitForIdle()
+        val top = onNodeWithText(newPersonNote).getUnclippedBoundsInRoot().top
+        assertTrue(top < 300.dp, "the new-person form is near the top of the screen, not half way: $top")
+    }
+
+    @Test
+    fun backFromAnExpandedSearchReturnsToTheFormNotJustAHalfSheet() = runComposeUiTest {
+        // PR #46 review: Back goes to the editor, not the sheet's own collapse.
+        val harness = AppHarness(tree)
+        phone(harness)
+        harness.controller.openRelationshipEditor(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS))
+        harness.controller.editRelationship(EditorAction.OpenSearch(PersonSlot.SECOND))
+        waitForIdle()
+        assertIs<EditorView.Search>(harness.controller.state.value.editor?.view)
+        pressBack()
+        assertEquals(EditorView.Form, harness.controller.state.value.editor?.view)
+    }
+
+    @Test
+    fun backFromAnExpandedChangedFormAsksBeforeDiscarding() = runComposeUiTest {
+        val harness = AppHarness(tree)
+        phone(harness)
+        harness.controller.openRelationshipEditor(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS))
+        harness.controller.editRelationship(EditorAction.SetType(UnionType.MARRIED))
+        // Search expands the sheet; returning to the changed form leaves it expanded.
+        harness.controller.editRelationship(EditorAction.OpenSearch(PersonSlot.SECOND))
+        waitForIdle()
+        harness.controller.closeTopPane()
+        waitForIdle()
+        assertEquals(EditorView.Form, harness.controller.state.value.editor?.view)
+        pressBack()
+        assertEquals(EditorView.ConfirmDiscard, harness.controller.state.value.editor?.view)
+        onNodeWithText("Discard this relationship? Nothing has been saved.").assertExists()
     }
 }
