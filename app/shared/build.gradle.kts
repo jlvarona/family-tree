@@ -71,6 +71,8 @@ kotlin {
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
             implementation(libs.compose.ui)
+            // FT-117: Back inside the phone editor sheet goes through the editor (common BackHandler).
+            implementation(libs.compose.uiBackhandler)
             implementation(libs.compose.components.resources)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.androidx.lifecycle.viewmodelCompose)
@@ -90,6 +92,8 @@ kotlin {
             // FT-115 review: rendered canvas tests (taps, focus actions, scrolling) on the desktop JVM.
             implementation(libs.compose.uiTest)
             implementation(compose.desktop.currentOs)
+            // FT-117 review: sends the system's Back to the rendered app, as a platform does.
+            implementation(libs.navigationevent.compose)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)

@@ -199,10 +199,8 @@ private fun TreeContent(
         }
     }
     val editing = editor != null && editor.view !is EditorView.PickOnTree
-    if (editing && compact) {
-        RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView)
-        return
-    }
+    // FT-117: on a phone the editor is a bottom sheet over the tree (below), so the source and
+    // the draft's preview stay in sight; it gives way to the banner while picking on the tree.
     val openEditor: (EditorStart) -> Unit = controller::openRelationshipEditor
 
     when (dialog) {
@@ -219,7 +217,7 @@ private fun TreeContent(
             // FT-114 (PR #41 review): while picking on the tree only the views and the banner
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
             Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null)
-            if (editor != null && !editing) PickOnTreeBanner(editor, controller)
+            if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
             if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
             if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
             val selected = screen.selectedPersonId?.let(peopleById::get)
@@ -277,6 +275,7 @@ private fun TreeContent(
                         panel(Modifier.fillMaxWidth())
                     }
                 }
+                if (editing) RelationshipEditorSheet(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView)
             } else {
                 Row(Modifier.fillMaxSize()) {
                     Box(Modifier.weight(1f).fillMaxHeight().padding(start = margin, end = margin, bottom = margin)) { canvas() }

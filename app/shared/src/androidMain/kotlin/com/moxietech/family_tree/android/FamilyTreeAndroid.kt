@@ -28,6 +28,10 @@ import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /**
@@ -41,6 +45,7 @@ import kotlinx.coroutines.launch
  * - [onNewIntent] hands a redirect to the sign-in; [onResumed] treats a return to the app
  *   without one, while a sign-in was under way, as a cancelled sign-in.
  * - [onBack] closes an open pane, then goes back a route; false means leave the app.
+ * - [backAvailable] says when [onBack] has something to do (FT-117, predictive Back).
  */
 class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private val scope: CoroutineScope) {
     private val appContext = context.applicationContext
@@ -108,6 +113,16 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
     }
 
     fun onBack(): Boolean = controller?.closeTopPane() == true || bridge.back()
+
+    /**
+     * FT-117: true while Back has something to do in the app: something open to close (the
+     * editor, a search, a confirmation, a pane, a selection) or an earlier route. The activity
+     * handles Back only then, so otherwise Android's own (predictive) Back leaves the app.
+     * Every history change comes with a route change, so the state is what to watch.
+     */
+    val backAvailable: Flow<Boolean> = controller?.let { c ->
+        c.state.map { c.hasOpenLayer(it) || bridge.canGoBack }.distinctUntilChanged()
+    } ?: flowOf(false)
 
     fun attach(activity: Activity, launchPicker: () -> Unit, launchCamera: (Uri) -> Unit) = bridge.attach(activity, launchPicker, launchCamera)
 

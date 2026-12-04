@@ -403,7 +403,8 @@
     <string name="editor_error_offline">You’re offline. Saving needs a connection; this draft stays here until you close it.</string>
     <string name="editor_error_offline_person">You’re offline. Creating a person needs a connection; what you typed stays here.</string>
     <string name="editor_picked_private">You can’t choose a private person here.</string>
-    <string name="editor_pick_banner">Tap a person on the tree to choose them.</string>
+    <string name="editor_pick_banner_for">Connecting %1$s: tap a person on the tree to choose them.</string>
+    <string name="editor_pick_banner_other_parent">Choosing %1$s’s other parent: tap a person, or one of the parent’s families, on the tree.</string>
     <string name="editor_back">Back to the relationship</string>
     <string name="editor_search_label">Name</string>
     <string name="editor_no_matches">No one you can see in the tree matches.</string>

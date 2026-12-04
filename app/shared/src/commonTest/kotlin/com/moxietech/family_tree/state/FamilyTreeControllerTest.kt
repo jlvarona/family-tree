@@ -3304,6 +3304,22 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun backHasSomethingToDoOnlyWhileSomethingIsOpen() = runTest {
+        // FT-117: the apps take Back only then, leaving predictive back-to-home to the system.
+        val controller = openTree()
+        assertFalse(controller.hasOpenLayer())
+        controller.selectPerson("kid")
+        assertTrue(controller.hasOpenLayer())
+        controller.openRelationshipEditor(EditorStart.Shortcut("kid", RelationshipKind.PARTNERS))
+        assertTrue(controller.hasOpenLayer())
+        assertTrue(controller.closeTopPane())
+        assertTrue(controller.hasOpenLayer(), "the person is still selected")
+        assertTrue(controller.closeTopPane())
+        assertFalse(controller.hasOpenLayer())
+        assertFalse(controller.closeTopPane())
+    }
+
+    @Test
     fun theAppsKeepTheirOwnBackAndAddNoEntries() = runTest {
         val controller = openTree()
         controller.selectPerson("kid")

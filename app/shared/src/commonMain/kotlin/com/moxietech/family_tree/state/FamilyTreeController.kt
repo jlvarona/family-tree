@@ -159,6 +159,13 @@ class FamilyTreeController(
         null -> false
     }
 
+    /**
+     * FT-117: whether [closeTopPane] has something to close in [state]. The apps enable their
+     * Back handling only while this or a route to go back to is true, so Android's predictive
+     * back-to-home (and leaving the app) is the system's otherwise.
+     */
+    fun hasOpenLayer(state: AppState = _state.value): Boolean = topLayer(state) != null
+
     /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
     private fun topLayer(state: AppState): Layer? {
         if (state.editor != null) return Layer.EDITOR

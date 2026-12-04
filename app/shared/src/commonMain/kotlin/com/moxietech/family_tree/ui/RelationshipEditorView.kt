@@ -1,5 +1,21 @@
 package com.moxietech.family_tree.ui
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.ModalBottomSheetProperties
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.backhandler.BackHandler
+import family_tree.app.shared.generated.resources.editor_pick_banner_other_parent
+import family_tree.app.shared.generated.resources.editor_pick_banner_for
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +111,6 @@ import family_tree.app.shared.generated.resources.editor_own_family
 import family_tree.app.shared.generated.resources.editor_partners_of
 import family_tree.app.shared.generated.resources.editor_person_created
 import family_tree.app.shared.generated.resources.editor_pick_on_tree
-import family_tree.app.shared.generated.resources.editor_pick_banner
 import family_tree.app.shared.generated.resources.editor_picked_private
 import family_tree.app.shared.generated.resources.editor_problem_cycle_short
 import family_tree.app.shared.generated.resources.editor_problem_duplicate_short
@@ -220,10 +235,66 @@ internal fun RelationshipEditorPane(
     }
 }
 
+/**
+ * FT-117 (§5): the editor on a phone, as a bottom sheet over the tree or the person page. It
+ * opens half way, so the tree and the draft's preview stay in sight above it, and expands to
+ * full height for search and a new person. Back, a swipe down and the scrim go through
+ * [FamilyTreeController.closeTopPane] (§6): a nested view returns to the form, a changed draft
+ * asks before it is discarded, and the sheet comes back up with the question instead of closing.
+ *
+ * PR #46 review: the sheet's own Back handling is off, as it only collapses an expanded sheet
+ * (leaving search or the new-person form open, and a changed draft unasked); Back goes to the
+ * editor instead. Full height waits for the sheet's own first show, which settles half way, so
+ * a draft already in search or a new person (after a rotation) opens expanded.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
+@Composable
+internal fun RelationshipEditorSheet(
+    draft: RelationshipDraft,
+    graph: TreeGraphDto,
+    label: (PersonDto) -> String,
+    canPickOnTree: Boolean,
+    controller: FamilyTreeController,
+    notInView: List<String> = emptyList(),
+) {
+    val sheet = rememberModalBottomSheetState()
+    val fullHeight = draft.view is EditorView.Search || draft.view is EditorView.NewPerson
+    // Each swipe or scrim dismissal that leaves the editor open (a question, a view unwound, a
+    // save in progress) brings the sheet back.
+    var dismissals by remember(draft.id) { mutableIntStateOf(0) }
+    LaunchedEffect(dismissals) {
+        if (dismissals > 0 && !sheet.isVisible) if (fullHeight) sheet.expand() else sheet.partialExpand()
+    }
+    LaunchedEffect(draft.id, fullHeight) {
+        if (!fullHeight) return@LaunchedEffect
+        snapshotFlow { sheet.isVisible && sheet.currentValue == sheet.targetValue }.first { it }
+        if (sheet.currentValue != SheetValue.Expanded) sheet.expand()
+    }
+    ModalBottomSheet(
+        onDismissRequest = {
+            controller.closeTopPane()
+            dismissals++
+        },
+        sheetState = sheet,
+        containerColor = Palette.surface,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
+    ) {
+        BackHandler { controller.closeTopPane() }
+        RelationshipEditorPane(draft, graph, label, canPickOnTree, controller, notInView, Modifier.fillMaxWidth().imePadding())
+    }
+}
+
 /** The banner shown while the editor waits for a person picked on the tree. */
 @Composable
-internal fun PickOnTreeBanner(draft: RelationshipDraft, controller: FamilyTreeController) {
-    val prompt = stringResource(Res.string.editor_pick_banner)
+internal fun PickOnTreeBanner(draft: RelationshipDraft, controller: FamilyTreeController, name: (String?) -> String) {
+    // FT-117: the banner names whose relationship this is, so the source stays identified while
+    // the tree is in view; Cancel (prominent, on the banner) returns to the form.
+    val slot = (draft.view as? EditorView.PickOnTree)?.slot
+    val child = (if (draft.kind == RelationshipKind.CHILD) draft.second else draft.first).takeIf { slot == PersonSlot.OTHER_PARENT }
+    val prompt = when {
+        child != null -> stringResource(Res.string.editor_pick_banner_other_parent, name(child))
+        else -> stringResource(Res.string.editor_pick_banner_for, name(draft.origin ?: draft.first))
+    }
     Column(
         Modifier.fillMaxWidth().padding(horizontal = screenPadding()).padding(bottom = 12.dp)
             .background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp)

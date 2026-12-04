@@ -11,6 +11,10 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.launch
 import androidx.lifecycle.viewModelScope
 import com.moxietech.family_tree.android.FamilyTreeAndroid
 import com.moxietech.family_tree.android.FamilyTreeAndroidApp
@@ -62,18 +66,20 @@ class MainActivity : ComponentActivity() {
         // A recreated activity (after a configuration change or process death) gets its
         // original intent again: only a first launch can carry a redirect to finish.
         app.start(if (savedInstanceState == null) intent?.data else null)
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (app.onBack()) return
-                    // Nothing left to go back to in the app: leave it as usual.
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
-                }
-            },
-        )
+        // FT-117: enabled only while the app has something to close or a route to go back to,
+        // so otherwise the system's predictive Back (the back-to-home preview) leaves the app.
+        val back = object : OnBackPressedCallback(false) {
+            override fun handleOnBackPressed() {
+                if (app.onBack()) return
+                // Nothing left after all: leave the app as usual.
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, back)
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) { app.backAvailable.collect { back.isEnabled = it } }
+        }
         setContent { FamilyTreeAndroidApp(app) }
     }
 

@@ -97,6 +97,9 @@ class AndroidBridge internal constructor(
     }
 
     /** The system Back button: the previous route, or false when there is none (leave the app). */
+    /** FT-117: there is an earlier route to go back to. */
+    val canGoBack: Boolean get() = history.routes.size > 1
+
     fun back(): Boolean {
         if (!history.back()) return false
         listeners.forEach { it() }

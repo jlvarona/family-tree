@@ -403,7 +403,8 @@
     <string name="editor_error_offline">Sin conexión. Guardar necesita conexión; este borrador se queda aquí hasta que lo cierres.</string>
     <string name="editor_error_offline_person">Sin conexión. Crear una persona necesita conexión; lo que escribiste se queda aquí.</string>
     <string name="editor_picked_private">Aquí no puedes elegir a una persona privada.</string>
-    <string name="editor_pick_banner">Toca a una persona en el árbol para elegirla.</string>
+    <string name="editor_pick_banner_for">Conectando a %1$s: toca a una persona en el árbol para elegirla.</string>
+    <string name="editor_pick_banner_other_parent">Eligiendo el otro progenitor de %1$s: toca a una persona, o una de las familias del progenitor, en el árbol.</string>
     <string name="editor_back">Volver a la relación</string>
     <string name="editor_search_label">Nombre</string>
     <string name="editor_no_matches">Nadie visible en el árbol coincide.</string>
