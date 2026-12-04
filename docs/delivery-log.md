@@ -68,6 +68,19 @@ Status: **Done** (story complete; awaiting the user's review) on
     the keyboard open, both languages) need the server and Keycloak, which are shared with
     another project here; the rendered tests cover the same sizes.
   - The iOS build (no Mac).
+- **PR #50 review fixes (reveals at 200%):**
+  - *Save person* without a name scrolled to the error after all the fields, and pressing
+    it again triggered nothing new. It now asks for a reveal like Save, and the *Given
+    names* field is the one revealed, on every attempt. The trailing error scrolls into
+    view only for failures with no particular field.
+  - A missing question revealed its whole group, which can be taller than a short frame,
+    so its *Required* marker could stay out of view. The reveal now targets the legend and
+    the marker only.
+  - `ui/EditorFrameTest` (5) adds, at 640×360 dp: Save pressed again after scrolling
+    below the first missing question shows its marker; *Save person* without a name shows
+    *Given names*, twice from the bottom of the form. Both fail without the fix.
+    Re-verified: shared JVM 407, Android host 356, Wasm browser 338, JS browser 338, the
+    JS compile and the Android debug build.
 - **Next:** FT-131 → FT-132 → FT-133, or FT-118 and FT-121 from the scheduled board.
 
 ## 2026-12-04 — FT-134 Recover from web failures without exposing internals

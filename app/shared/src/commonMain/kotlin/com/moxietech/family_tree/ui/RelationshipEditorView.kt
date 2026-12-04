@@ -684,9 +684,19 @@ private fun SearchView(draft: RelationshipDraft, graph: TreeGraphDto, view: Edit
 private fun NewPersonView(draft: RelationshipDraft, graph: TreeGraphDto, view: EditorView.NewPerson, label: (PersonDto) -> String, controller: FamilyTreeController) {
     val act = controller::editRelationship
     val fields = view.fields
+    val reveal = remember(draft.id) { RevealFirstMissing() }
     EditorFrame(
         header = { TextButton(onClick = { controller.editorBack() }, enabled = !view.saving) { Text("← " + stringResource(Res.string.editor_back)) } },
-        footer = { Button(onClick = controller::createPersonInEditor, enabled = !view.saving) { Text(stringResource(Res.string.editor_save_person)) } },
+        footer = {
+            Button(
+                onClick = {
+                    reveal.request()
+                    controller.createPersonInEditor()
+                },
+                enabled = !view.saving,
+            ) { Text(stringResource(Res.string.editor_save_person)) }
+        },
+        reveal = reveal,
     ) { NewPersonBody(draft, graph, view, label, fields, act) }
 }
 
@@ -701,7 +711,9 @@ private fun NewPersonBody(
     act: (EditorAction) -> Unit,
 ) {
     Note(stringResource(Res.string.editor_new_person_note))
-    LabeledTextField(Res.string.given_names, fields.givenNames, isError = draft.error == EditorError.NAME_REQUIRED) {
+    // FT-130 (PR #50 review): each Save person without a name brings this field into view.
+    val nameMissing = draft.error == EditorError.NAME_REQUIRED
+    LabeledTextField(Res.string.given_names, fields.givenNames, modifier = Modifier.revealWhenMissing(nameMissing), isError = nameMissing) {
         act(EditorAction.SetNewPerson(fields.copy(givenNames = it)))
     }
     LabeledTextField(Res.string.surname_paternal, fields.surnamePaternal) { act(EditorAction.SetNewPerson(fields.copy(surnamePaternal = it))) }
@@ -727,7 +739,8 @@ private fun NewPersonBody(
             }
         }
     }
-    draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error, modifier = Modifier.revealOnChange(it)) }
+    // A failure with no particular field (offline, refused) comes into view; a missing name reveals its field instead.
+    draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error, modifier = Modifier.revealOnChange(it.takeIf { e -> e != EditorError.NAME_REQUIRED })) }
 }
 
 @Composable
@@ -750,10 +763,14 @@ private fun DiscardView(draft: RelationshipDraft, name: (String?) -> String, con
 /** A required group: a fieldset with its legend; a missing choice is marked in text, not colour alone. */
 @Composable
 private fun Section(title: StringResource?, missing: Boolean, question: String? = null, content: @Composable () -> Unit) {
-    Column(Modifier.revealWhenMissing(missing).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val legend = question ?: title?.let { stringResource(it) }
-        if (legend != null) Text(legend, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        if (missing) Text("⚠ " + stringResource(Res.string.editor_required), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        // FT-130 (PR #50 review): Save reveals the question and its marker, a small rectangle that
+        // always fits, rather than the whole group, which can be taller than a short frame.
+        Column(Modifier.revealWhenMissing(missing), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (legend != null) Text(legend, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (missing) Text("⚠ " + stringResource(Res.string.editor_required), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
         content()
     }
 }

@@ -117,4 +117,47 @@ class EditorFrameTest {
             assertTrue(required.bottom <= save.top && required.top >= 0.dp, "the first missing question is in view: $required")
         }
     }
+    // --- PR #50 review: reveals that hold at the 200% size, from any scroll position --------
+
+    @Test
+    fun saveRevealsTheFirstMissingQuestionAfterScrollingBelowIt() = inLocale("en") {
+        runComposeUiTest {
+            val harness = AppHarness(tree)
+            screen(harness, 640.dp, 360.dp)
+            harness.controller.openRelationshipEditor(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS))
+            waitForIdle()
+            onNodeWithText("Save").performClick()
+            waitForIdle()
+            onAllNodesWithText("Required", substring = true).onFirst().assertIsDisplayed()
+
+            // Lower in the form, then Save again: the first missing question comes back into view.
+            onNodeWithText("Not ended, or not known").performScrollTo()
+            waitForIdle()
+            onNodeWithText("Save").performClick()
+            waitForIdle()
+            onAllNodesWithText("Required", substring = true).onFirst().assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun savePersonWithoutANameRevealsTheNameFieldEveryTime() = inLocale("en") {
+        runComposeUiTest {
+            val harness = AppHarness(tree)
+            screen(harness, 640.dp, 360.dp)
+            harness.controller.openRelationshipEditor(EditorStart.Shortcut("ana", RelationshipKind.PARTNERS))
+            harness.controller.editRelationship(EditorAction.OpenNewPerson(com.moxietech.family_tree.state.PersonSlot.SECOND))
+            waitForIdle()
+            onNodeWithText("This person is living").performScrollTo()
+            waitForIdle()
+            onNodeWithText("Save person").performClick()
+            waitForIdle()
+            onNodeWithText("Given names").assertIsDisplayed()
+
+            onNodeWithText("This person is living").performScrollTo()
+            waitForIdle()
+            onNodeWithText("Save person").performClick() // the same error again: still revealed
+            waitForIdle()
+            onNodeWithText("Given names").assertIsDisplayed()
+        }
+    }
 }
