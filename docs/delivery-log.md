@@ -65,6 +65,13 @@ Status: **Done** (story complete; awaiting the user's review) on
   :app:desktopApp:compileKotlin` passed: core 123, shared JVM 339 (316 before), Android host
   328, Wasm browser 310; the JS compile, the Android debug build and the desktop compile.
   `:server:test` passed: 278 tests, none skipped (Docker, Testcontainers). Not run: the iOS build (no Mac) or a manual check in the running apps.
+- **PR #44 review fixes (person page):** the page's notice now shows above the family
+  details (`FamilyDetailsOverPage`), so a queued removal, a removed child and an edit
+  returning to the details are announced instead of hidden behind them; the family card
+  lists the person's *Families* even with no relatives to link, so a one-parent family left
+  without children can still be opened and removed, and "No family links recorded yet." shows
+  only when there is no family at all. Rendered `jvmTest` `ui/PersonPageFamilyTest` (4) covers
+  both. Re-verified: shared JVM 343, Android host 328, Wasm browser 310, the JS compile.
 - **Next:** FT-116, FT-117 and FT-118 (each exercises FT-120), then FT-121.
 
 ## 2026-12-03 — FT-115 Family connectors, relationship selection and draft previews

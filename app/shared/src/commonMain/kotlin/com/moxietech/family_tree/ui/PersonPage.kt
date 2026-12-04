@@ -174,6 +174,8 @@ import family_tree.app.shared.generated.resources.timeline_private
 import com.moxietech.family_tree.state.EditorStart
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.state.Notice
+import com.moxietech.family_tree.state.FamilyDetails
+import com.moxietech.family_tree.state.RemovalState
 import family_tree.app.shared.generated.resources.dismiss
 import family_tree.app.shared.generated.resources.notice_relationship_queued
 import family_tree.app.shared.generated.resources.notice_relationship_removed
@@ -254,17 +256,16 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
     val family = screen.selectedFamily
     if (family != null && graphValue != null) {
         val privateLabel = stringResource(Res.string.private_person)
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            FamilyDetailsPane(
-                family,
-                graphValue,
-                appState.removal?.takeIf { it.treeId == screen.treeId },
-                { viewer.displayName(it) ?: privateLabel },
-                canEdit,
-                FamilyDetailsActions.of(controller),
-                Modifier.widthIn(max = 640.dp).fillMaxSize(),
-            )
-        }
+        FamilyDetailsOverPage(
+            family,
+            graphValue,
+            appState.removal?.takeIf { it.treeId == screen.treeId },
+            { viewer.displayName(it) ?: privateLabel },
+            canEdit,
+            screen.notice,
+            controller::dismissPersonNotice,
+            FamilyDetailsActions.of(controller),
+        )
         return
     }
     val sources = remember(person, viewer, events, screen.graph, screen.sources, screen.citations) {
@@ -299,7 +300,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
-                screen.notice?.let { PageNotice(it, controller) }
+                screen.notice?.let { PageNotice(it, controller::dismissPersonNotice) }
                 HeaderCard(header, facts, wide, photo, photoControls, onShowInTree = controller::showInTree)
                 val story: @Composable () -> Unit = { StorySection(header) }
                 val timelineSection: @Composable () -> Unit = {
@@ -339,9 +340,33 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
     }
 }
 
-/** FT-114: the result of a relationship saved from this page. */
+/**
+ * FT-120: a family's details over the person page. The page's notice stays above them, so a
+ * removal submitted for approval, or a child removed while the family stays open, is announced
+ * (PR #44 review).
+ */
 @Composable
-private fun PageNotice(notice: Notice, controller: FamilyTreeController) {
+internal fun FamilyDetailsOverPage(
+    target: CanvasTarget,
+    graph: TreeGraphDto,
+    removal: RemovalState?,
+    label: (PersonDto) -> String,
+    canEdit: Boolean,
+    notice: Notice?,
+    onDismissNotice: () -> Unit,
+    actions: FamilyDetailsActions,
+) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 640.dp).fillMaxSize()) {
+            notice?.let { PageNotice(it, onDismissNotice, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+            FamilyDetailsPane(target, graph, removal, label, canEdit, actions, Modifier.fillMaxWidth().weight(1f))
+        }
+    }
+}
+
+/** FT-114: the result of a relationship saved from this page (FT-120: or a removal). */
+@Composable
+private fun PageNotice(notice: Notice, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val text = when (notice) {
         Notice.RelationshipSaved -> Res.string.notice_relationship_saved
         Notice.RelationshipQueued -> Res.string.notice_relationship_queued
@@ -350,12 +375,12 @@ private fun PageNotice(notice: Notice, controller: FamilyTreeController) {
         else -> return
     }
     Row(
-        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium)
+        modifier = modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium)
             .padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(stringResource(text), color = Palette.accent, modifier = Modifier.weight(1f))
-        TextButton(onClick = controller::dismissPersonNotice) { Text(stringResource(Res.string.dismiss)) }
+        TextButton(onClick = onDismiss) { Text(stringResource(Res.string.dismiss)) }
     }
 }
 
@@ -771,7 +796,7 @@ private fun ScanView(mediaId: String, sourceTitle: String, scans: ScanControls) 
 }
 
 @Composable
-private fun FamilySection(
+internal fun FamilySection(
     graph: Loadable<TreeGraphDto>,
     person: PersonDto,
     viewer: Viewer,
@@ -786,22 +811,25 @@ private fun FamilySection(
             is Loadable.Failed -> SectionFailure(graph.failure, onRetry)
             is Loadable.Ready -> {
                 val links = remember(graph.value, person, viewer) { PersonProfile.family(graph.value, person, viewer) }
-                if (links.isEmpty) {
+                val hasFamilies = remember(graph.value, person.id) { FamilyDetails.familiesOf(graph.value, person.id).isNotEmpty() }
+                if (links.isEmpty && !hasFamilies) {
                     Text(stringResource(Res.string.family_empty), color = Palette.muted)
-                } else {
+                } else if (!links.isEmpty) {
                     RelativeGroup(Res.string.parents, links.parents, onOpen)
                     RelativeGroup(Res.string.partners, links.partners, onOpen)
                     RelativeGroup(Res.string.children, links.children, onOpen)
-                    // FT-120: each family's details, the list equivalent of selecting its line.
-                    val privateLabel = stringResource(Res.string.private_person)
-                    val peopleById = remember(graph.value) { graph.value.people.associateBy { it.id } }
-                    PersonFamilies(
-                        person.id,
-                        graph.value,
-                        { id -> id?.let(peopleById::get)?.let { viewer.displayName(it) } ?: privateLabel },
-                        onFamily,
-                    )
                 }
+                // FT-120: each family's details, the list equivalent of selecting its line. Listed
+                // even with no relatives, as a one-parent family without children (left after its
+                // last child is removed) has none (PR #44 review).
+                val privateLabel = stringResource(Res.string.private_person)
+                val peopleById = remember(graph.value) { graph.value.people.associateBy { it.id } }
+                PersonFamilies(
+                    person.id,
+                    graph.value,
+                    { id -> id?.let(peopleById::get)?.let { viewer.displayName(it) } ?: privateLabel },
+                    onFamily,
+                )
                 // FT-114: the same shortcuts as the tree's selected-person panel.
                 if (onRelationship != null) RelationshipShortcuts(person.id, onRelationship)
             }
