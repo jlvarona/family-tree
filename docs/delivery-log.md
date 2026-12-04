@@ -3655,18 +3655,37 @@ what would be imported, skipped or questioned, before anything is written to any
     become the event's or family's notes.
   - `FAM`: partners from `HUSB`/`WIFE` in file order with no family roles inferred (the
     app's partner model has none), the union type (married when a `MARR` exists, else
-    unknown; a `DIV` sets the divorce end reason), and children from `CHIL`, with each
-    child's relation from `PEDI` (`BIRTH` → biological, `ADOPTED`, `FOSTER`; any other
-    value or none → biological, listed when it was another value).
+    unknown; a `DIV` sets the divorce end reason), and children from `CHIL`.
+  - **A child's relation** is resolved per child and family: `PEDI` sits on the child's
+    `INDI.FAMC` link to that family, so a child of a birth family and an adoptive family
+    gets each family's own value and nothing carries over between them. `BIRTH` →
+    biological, `ADOPTED` → adopted, `FOSTER` → foster; a link with no `PEDI` at all is
+    biological (the GEDCOM default). An explicit value the app has no relation for
+    (`SEALING`, `OTHER` with or without a `PHRASE`, or an unknown value) is **not
+    imported**: that child link is skipped and listed with its value, so no parentage
+    that the file didn't assert is created; the owner can add it by hand. A link recorded
+    on only one side (`CHIL` without a matching `FAMC`, or the reverse) is imported and
+    listed.
   - `SOUR` records become sources (title, author, publication); a citation on a fact
     becomes a citation with its `PAGE` and `QUAY` (0–3 → confidence 0–3).
 - **Surnames** (user decision, 2026-12-04): the app stores a paternal and a maternal
   surname. A `SURN` with exactly two words, or two `SURN` values, fills both in order;
   anything else goes to the paternal surname whole, and the preview lists the people whose
   surnames were split, so the owner can see the rule's effect.
-- **Living people** (user decision): a person is deceased when the file records a death,
-  burial or cremation, or a birth more than 110 years before the import date; everyone
-  else is living, and so private, by default.
+- **Living people** (user decision; evidence rules from the PR #47 review): a person is
+  deceased only on conservative evidence; everyone else is living, and so private, by
+  default.
+  - *A death, burial or cremation that the file asserts.* The `DEAT`, `BURI` or `CREM`
+    structure has the payload `Y`, or a `DATE`, `PLAC`, `AGE` or `CAUS`. A structure that
+    holds only notes, sources or nothing at all asserts nothing (GEDCOM event semantics),
+    so it is not evidence and is listed as "death not asserted". A GEDCOM 7 `NO DEAT`
+    never counts as evidence.
+  - *A birth more than 110 years before the import date, judged on its latest possible
+    date* (`:core` `GedcomDate.latest`). An exact or partial date counts at its last day,
+    `BEF` at its date, `BET … AND` at its `AND` date, and `ABT`/`EST`/`CAL` at the
+    parser's approximate upper bound. A date with no upper bound (`AFT`, `FROM` alone) or
+    an unreadable date is no evidence. So `AFT 1900` stays living, and so does
+    `BET 1905 AND 1925` when the cutoff falls inside the range.
 - **Relationship rules:** the `:core` rules (FT-113) run on the file's graph: someone who
   would be their own ancestor, a child who is a partner of the same family, the same
   partner twice and duplicate child links are listed as problems with the records named;
@@ -3690,8 +3709,13 @@ what would be imported, skipped or questioned, before anything is written to any
   chooser (the existing `pickFile`, accepting `.ged` files) and shows the report.
 
 **Verification:** `:core` parser and mapping tests on small fixture files for both
-versions (continuation lines, each encoding, broken pointers, unreadable dates, `PEDI`
-values, surname splitting, the living rule, rule violations); server route tests for the
+versions (continuation lines, each encoding, broken pointers, unreadable dates, surname
+splitting, rule violations). Fixtures for the living rule: a notes-only `DEAT`, a
+`DEAT Y`, a dated `BURI`, a `NO DEAT`, and births of `AFT 1900`, `BEF` and `BET … AND`
+on each side of the 110-year cutoff and across it. Fixtures for relations: one child
+with a birth family and an adoptive family (each keeps its own relation), a
+`PEDI SEALING` and a `PEDI OTHER` (link skipped and listed), a missing `PEDI`
+(biological) and a one-sided link. Server route tests for the
 cap, a non-GEDCOM file, the 24-hour expiry and another account's preview (`404`); a
 rendered test of the report.
 
@@ -3749,10 +3773,33 @@ duplicates.
   are suggested as matches, scores in between are offered as "possible", and the rest are
   new people; the owner confirms or rejects each, with **Accept all suggested** for the
   high ones. The two thresholds are set in the story from scoring sample files.
+- **The suggested band needs more than a score** (PR #47 review). The scorer averages
+  only the signals both records have, so identical names with no dates or relatives score
+  as high as a fully corroborated match. A pair is *suggested*, and so covered by
+  **Accept all suggested**, only when all three hold:
+  - *its score is above the high threshold;*
+  - *it is corroborated:* at least one signal besides the name agrees, either a birth or
+    death date whose ranges overlap, or an already matched parent, partner or child.
+    No signal may conflict, such as dates whose ranges don't overlap or a different
+    matched parent;
+  - *it is unambiguous:* it is the best candidate for both people, and no other candidate
+    for either person comes within a set margin of its score.
+
+  Any other pair above the possible threshold is offered as "possible" and needs its own
+  decision. That includes name-only matches and pairs with competing candidates. The
+  review says why: "name only", "no dates to compare" or "also similar to …".
 - **Matching families, places and sources:** a file family whose partners are both
-  matched is the existing family of those partners (a repeated partnership only by the
-  owner's choice); places and sources are matched by their normalized name or title and
-  confirmed like people. Matched families gain the file's missing child links.
+  matched is matched like this (PR #47 review):
+  - if those partners have exactly one family in the tree, it is that family;
+  - if they have several (married, divorced and remarried, for example), every candidate
+    is shown with its type and dates, as `:core` `FamilyChoices.familiesOf` lists them.
+    The owner picks one or chooses **Keep as a separate family**. Nothing is chosen
+    automatically, **Accept all suggested** doesn't decide it, and the merge can't be
+    confirmed until every such family is decided;
+  - if they have none, it is a new family.
+
+  Matched families gain the file's missing child links. Places and sources are matched
+  by their normalized name or title and confirmed like people.
 - **Filling in a matched person** (user decision, 2026-12-04): fields empty in the tree
   are filled from the file. When both have a value and they differ, the tree's value is
   kept by default and the file's is shown beside it with a per-field choice, as in the
@@ -3769,16 +3816,46 @@ duplicates.
   private person visible to anyone who couldn't see them before.
 - **Audit and undo:** every record created or changed carries the import's ID in its
   audit entries, and the activity feed shows the merge as one entry. **Undo import**
-  reverts the whole merge while none of its records changed since (as FT-016's
-  "superseded" rule); otherwise individual records are reverted as today (user decision,
-  2026-12-04).
+  reverts the whole merge (user decision, 2026-12-04); otherwise individual records are
+  reverted as today. Undo is allowed only when both checks pass (PR #47 review):
+  - *no import record changed since,* as FT-016's "superseded" rule;
+  - *nothing created outside the import depends on an import record.* Examples: a new
+    citation on an imported source, a new event, union or child link on an imported
+    person, a place now used by another event, a grant anchor, a member link or an
+    invitation naming an imported person, or a pending proposal about an import record.
+
+  An unchanged version is not enough: a new citation doesn't change its source's version.
+  The check runs as a preflight in the undo's own transaction under the graph lock, and
+  again as the activity feed decides whether to offer **Undo import**. When it passes,
+  the import is reversed in dependency order: citations, events, child links, unions,
+  people, then places and sources. Each filled-in field of a matched person is written
+  back to its recorded before value at the version the import left, through the same
+  write bodies and audit as FT-016. Any blocker, including a reference committed
+  concurrently, refuses the whole undo atomically (`409`, nothing changed) with a message
+  naming the dependent records, so later work is never removed or invalidated.
 - Retry-safe with a request ID, as in FT-127.
 
-**Verification:** `:core` tests for match scoring with family context, one-to-one
-matching, field filling and conflicts; server tests for a merge with matched, new and
-conflicting people, matched families and places, a stale matched record (`409`, nothing
-written), rule violations skipped, audit tagging and undo; rendered tests of the review
-(matches, conflicts with choices, accept all).
+**Verification:**
+- `:core` tests: match scoring with family context, one-to-one matching, field filling
+  and conflicts. Band fixtures:
+  - identical names with no dates or relatives ("possible", never suggested);
+  - identical names with conflicting dates;
+  - one file person with two equally plausible tree candidates (both "possible");
+  - a corroborated, unambiguous match (suggested).
+- Server tests for a merge:
+  - matched, new and conflicting people, and matched places;
+  - a couple with one family in the tree, and a couple married twice (merge blocked
+    until the owner picks a family or a separate one; no automatic pick);
+  - a stale matched record (`409`, nothing written);
+  - rule violations skipped, and audit tagging.
+- Server tests for undo:
+  - an untouched import fully reversed, with filled-in fields restored;
+  - a changed record (refused);
+  - a new citation on an otherwise unchanged imported source (refused with the citation
+    named, nothing changed);
+  - a new child link to an imported person (refused).
+- Rendered tests of the review: matches with their band reasons, conflicts with choices,
+  a family choice, and accept all.
 
 ### E5 — Phase 5: Collaboration depth
 
