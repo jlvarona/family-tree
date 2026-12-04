@@ -92,6 +92,19 @@ Status: **Done** (story complete; awaiting the user's review) on
   - Recommended check: open the failing person with photo storage stopped (*The photo
     couldn't be loaded.*, no trace), then started with `MEDIA_S3_CORS_ORIGINS` naming the
     page's origin (the photo loads after Try again).
+- **PR #49 review fix (writes stay usable):** the last resort cleared its banner on
+  *Try again* but left the failed write's busy state set. For example, a removal stayed
+  "Removing…" with no way to keep or retry it. Every write in the controller now handles
+  any non-cancellation failure itself (`asApiFailure`: an API error as it is, anything else
+  `SERVER`). The operation clears its busy flag and shows its localized inline error,
+  keeping its draft and request ID, and nothing is resent until the user chooses to; the
+  last resort is left for failures outside every operation. Tests: the removal scenario
+  now asserts the confirmation is usable after the failure (Keep it closes it, Remove
+  again succeeds, one send each); a relationship save failing outside the contract keeps
+  the draft and reuses its request ID on the user's second Save; the last resort is
+  driven through its handler, cleared by Try again (reading again) and by sign-out. Both
+  write tests fail without the fix. Re-verified: shared JVM 402, Android host 356, Wasm
+  browser 338, JS browser 338, the JS compile and the Android debug build.
 - **Next:** FT-130, then FT-131 → FT-133, or FT-118 and FT-121 from the scheduled board.
 
 ## 2026-12-04 — FT-129 Collapse and resume the web tree sidebar

@@ -303,7 +303,7 @@ class FamilyTreeControllerTest {
 
         /** Each addChild / one-step save fails with the next queued exception (with its code), if any. */
         val addChildErrors = ArrayDeque<ApiException>()
-        val withChildErrors = ArrayDeque<ApiException>()
+        val withChildErrors = ArrayDeque<Throwable>()
 
         override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto {
             calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${request.relation}"
@@ -3480,7 +3480,9 @@ class FamilyTreeControllerTest {
     }
 
     @Test
-    fun aFailureNoOperationHandlesShowsTheStandardMessageNotAnUncaughtError() = runTest {
+    fun aWriteFailingOutsideTheApiContractStaysUsableAndIsNeverResent() = runTest {
+        // PR #49 review: the failure belongs to the write. Its busy state clears, it says so in
+        // place, and the user can keep it or try again; nothing is sent again by itself.
         api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
         api.removalErrors += Error("Fail to fetch")
         val controller = openTree()
@@ -3488,27 +3490,55 @@ class FamilyTreeControllerTest {
         controller.askRemoval(RemovalTarget.Child("u1", "kid"))
         controller.confirmRemoval()
         runCurrent()
-        assertTrue(controller.state.value.unexpectedFailure)
-        assertNotNull(controller.state.value.treeScreen, "the screen stays")
+        val failed = controller.removal()!!
+        assertFalse(failed.sending, "no longer waiting")
+        assertEquals(RemovalError.SERVER, failed.error)
+        assertTrue(failed.canConfirm)
+        assertFalse(controller.state.value.unexpectedFailure, "handled where it happened")
+        assertEquals(1, api.calls.count { it.startsWith("deleteChild") }, "not resent")
 
-        controller.recoverFromUnexpectedFailure()
-        runCurrent()
-        assertFalse(controller.state.value.unexpectedFailure)
-        assertTrue(api.calls.count { it == "graph" || it.startsWith("graph") } >= 2, "what is shown is read again")
-    }
-
-    @Test
-    fun theUnexpectedFailureMessageGoesWithTheSession() = runTest {
-        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
-        api.removalErrors += Error("boom")
-        val controller = openTree()
-        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.cancelRemoval()
+        assertNull(controller.removal(), "Keep it closes the confirmation")
         controller.askRemoval(RemovalTarget.Child("u1", "kid"))
         controller.confirmRemoval()
         runCurrent()
+        assertNull(controller.removal(), "trying again, when the user chooses, removes the child")
+        assertTrue(controller.graphNow().unions.single().children.isEmpty())
+    }
+
+    @Test
+    fun aRelationshipSaveFailingOutsideTheContractKeepsTheDraftAndItsRequestId() = runTest {
+        api.withChildErrors += IllegalStateException("internal detail")
+        val controller = openTree()
+        childOfMum(controller)
+        controller.saveRelationship()
+        runCurrent()
+        val draft = controller.state.value.editor!!
+        assertFalse(draft.saving)
+        assertEquals(EditorError.SERVER, draft.error)
+        val firstId = draft.sent!!.requestId
+        controller.saveRelationship()
+        runCurrent()
+        assertNull(controller.state.value.editor, "saved on the user's own second Save")
+        assertEquals(listOf(firstId, firstId), api.withChildRequests.map { it.requestId }, "the same request ID, so a save that did arrive isn't made twice")
+    }
+
+    @Test
+    fun theLastResortShowsTheStandardMessageUntilTriedAgainOrSignedOut() = runTest {
+        val controller = openTree()
+        // Every operation handles its own failures; this is for one that doesn't (a bug).
+        controller.lastResort.handleException(kotlin.coroutines.EmptyCoroutineContext, Error("unhandled"))
         assertTrue(controller.state.value.unexpectedFailure)
-        controller.signOut()
+        assertNotNull(controller.state.value.treeScreen, "the screen stays")
+        val reads = api.calls.count { it.startsWith("graph") }
+        controller.recoverFromUnexpectedFailure()
+        runCurrent()
         assertFalse(controller.state.value.unexpectedFailure)
+        assertTrue(api.calls.count { it.startsWith("graph") } > reads, "what is shown is read again")
+
+        controller.lastResort.handleException(kotlin.coroutines.EmptyCoroutineContext, Error("unhandled"))
+        controller.signOut()
+        assertFalse(controller.state.value.unexpectedFailure, "it goes with the session")
     }
 
     @Test
