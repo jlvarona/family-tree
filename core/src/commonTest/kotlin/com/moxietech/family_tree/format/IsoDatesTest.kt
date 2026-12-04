@@ -18,8 +18,8 @@ class IsoDatesTest {
         listOf(
             "1901-03-12", "1901-03", "1901", "0001", "0000", "-0044",
             "1890~", "1901-03~", "1901-03-12~",
-            "[..1901-03-12]", "[1890..]", "[1880..1885]", "[1880-05..1881-02-28]",
-            "1880/1885", "1880/..", "../1885", "1901-03-12/1901-04",
+            "[..1901-03-12]", "[1890..]", "[1880..1885]", "[1880-05..1881-02]", "[1880-05-01..1881-02-28]",
+            "1880/1885", "1880/..", "../1885", "1901-03-12/1901-04", "1901-03/1901", "1901/1901-03",
         ).forEach { text -> assertEquals(text, IsoDates.parse(text)?.iso, text) }
     }
 
@@ -52,7 +52,32 @@ class IsoDatesTest {
             "1901-02-29", "1900-02-29", "1901-04-31", "1901-02-30", "1901-03-12T10:00",
             "[1885..1880]", "1885/1880", "../..", "[..]", "[1890~..1895]", "1890~/1895", "1890?", "19010",
             "-4714", "1901-03-1",
+            // PR #52 review: a written period end that isn't a possible date is invalid, never an open end.
+            "1901-02-29/1902", "1900/1901-02-29", "1901-13/..", "../1902-02-30",
+            // EDTF set rule 7: both ends of a set range at the same precision.
+            "[1880-05..1881-02-28]", "[1880..1881-02]", "[1901-03..1901]",
         ).forEach { text -> assertNull(IsoDates.parse(text), "\"$text\" is not a valid stored date") }
+    }
+
+    @Test
+    fun anOverlappingWindowIsInOrderAndOnlyAReversedOneIsRefused() {
+        // From March 1901 until some time in 1901: possible, so valid (PR #52 review).
+        assertEquals(d("1901-03-01") to d("1901-12-31"), bounds("1901-03/1901"))
+        assertEquals(d("1901-01-01") to d("1901-03-31"), bounds("1901/1901-03"))
+        assertNull(IsoDates.parse("1902/1901-03"), "wholly reversed")
+        assertNull(IsoDates.parse("[1901-04..1901-03]"))
+    }
+
+    @Test
+    fun aRangeWrittenAtMixedPrecisionBecomesAConformingRangeWithTheSameWindow() {
+        fun point(text: String) = IsoDates.parse(text) as IsoDate.Point
+        assertEquals("[1901-03..1901-12]", IsoDates.between(point("1901-03"), point("1901"))?.iso)
+        assertEquals("[1880-01-01..1885-03-12]", IsoDates.between(point("1880"), point("1885-03-12"))?.iso)
+        assertEquals("[1904-02-01..1904-02-29]", IsoDates.between(point("1904-02"), point("1904-02-29"))?.iso, "a leap February ends on the 29th")
+        assertEquals("[1880..1885]", IsoDates.between(point("1880"), point("1885"))?.iso, "same precision unchanged")
+        assertNull(IsoDates.between(point("1902"), point("1901-03")), "reversed")
+        val widened = IsoDates.parse(IsoDates.between(point("1901-03"), point("1901"))!!.iso)!!
+        assertEquals(d("1901-03-01") to d("1901-12-31"), widened.earliest to widened.latest)
     }
 
     @Test

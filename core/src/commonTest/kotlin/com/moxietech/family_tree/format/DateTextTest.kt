@@ -26,7 +26,10 @@ class DateTextTest {
             "aft 1890" to "[1890..]",
             "after 1890" to "[1890..]",
             "bet 1880 and 1885" to "[1880..1885]",
-            "between Mar 1880 AND 1885" to "[1880-03..1885]",
+            // PR #52 review: ends at mixed precision keep their window as a conforming set range.
+            "between Mar 1880 AND 1885" to "[1880-03..1885-12]",
+            "bet Mar 1901 and 1901" to "[1901-03..1901-12]",
+            "bet 1880 and 12 Mar 1885" to "[1880-01-01..1885-03-12]",
             "from 1880 to 1885" to "1880/1885",
             "from 1880" to "1880/..",
             "to 1885" to "../1885",
@@ -46,6 +49,7 @@ class DateTextTest {
         listOf(
             "", "   ", "sometime", "12/03/1901", "31 Feb 1901", "29 Feb 1900", "bet 1885 and 1880", "bet 1880",
             "from 1885 to 1880", "abt", "1901-02-30", "spring 1901", "Smarch 1901",
+            "from 29 Feb 1901 to 1902", "from 1900 to 29 Feb 1901", "from 1901-13", "to 30 Feb 1902", "bet 30 Feb 1901 and 1902",
         ).forEach { assertNull(DateText.toIso(it), "\"$it\" can't be read") }
     }
 

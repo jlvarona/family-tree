@@ -98,7 +98,7 @@ object IsoDates {
     private val approximate = Regex("^$POINT~$")
     private val before = Regex("^\\[\\.\\.$POINT\\]$")
     private val after = Regex("^\\[$POINT\\.\\.\\]$")
-    private val between = Regex("^\\[$POINT\\.\\.$POINT\\]$")
+    private val range = Regex("^\\[$POINT\\.\\.$POINT\\]$")
     private val period = Regex("^(?:$POINT|\\.\\.)/(?:$POINT|\\.\\.)$")
 
     /** [text] as a valid stored date, or null (wrong form, impossible day, reversed range, out of range). */
@@ -117,16 +117,19 @@ object IsoDates {
         approximate.matchEntire(text)?.let { return pointOf(it.groupValues, 1)?.copy(approximate = true) }
         before.matchEntire(text)?.let { m -> return pointOf(m.groupValues, 1)?.let(IsoDate::Before) }
         after.matchEntire(text)?.let { m -> return pointOf(m.groupValues, 1)?.let(IsoDate::After) }
-        between.matchEntire(text)?.let { m ->
+        range.matchEntire(text)?.let { m ->
             val start = pointOf(m.groupValues, 1) ?: return null
             val end = pointOf(m.groupValues, 4) ?: return null
             return IsoDate.Between(start, end)
         }
         period.matchEntire(text)?.let { m ->
-            val start = pointOf(m.groupValues, 1)
-            val end = pointOf(m.groupValues, 4)
-            if (start == null && end == null) return null
-            // An end that was written but isn't a point (impossible here: the regex only allows a point or "..").
+            // PR #52 review: an end is open only when written "..". A written end that isn't a
+            // possible date (1901-02-29) makes the whole value invalid, never an open end.
+            val startOpen = m.groupValues[1].isEmpty()
+            val endOpen = m.groupValues[4].isEmpty()
+            if (startOpen && endOpen) return null
+            val start = if (startOpen) null else pointOf(m.groupValues, 1) ?: return null
+            val end = if (endOpen) null else pointOf(m.groupValues, 4) ?: return null
             return IsoDate.Period(start, end)
         }
         return null
@@ -147,7 +150,8 @@ object IsoDates {
         is IsoDate.Point -> bounds(date) != null
         is IsoDate.Before -> bounds(date.point) != null
         is IsoDate.After -> bounds(date.point) != null
-        is IsoDate.Between -> inOrder(date.start, date.end)
+        // EDTF: the two ends of a set range have the same precision (set rule 7); a period's may differ.
+        is IsoDate.Between -> precision(date.start) == precision(date.end) && inOrder(date.start, date.end)
         is IsoDate.Period -> {
             val start = date.start
             val end = date.end
@@ -158,11 +162,43 @@ object IsoDates {
         }
     }
 
-    /** Both points valid and [start] not after [end] at either bound. */
+    /**
+     * Both points valid and the window not reversed: some day of [start] can come before some
+     * day of [end] (PR #52 review). Overlapping partial dates are in order (`1901-03/1901`:
+     * from March, until some time that year); only a start wholly after the end is refused.
+     */
     private fun inOrder(start: IsoDate.Point, end: IsoDate.Point): Boolean {
         val a = bounds(start) ?: return false
         val b = bounds(end) ?: return false
-        return a.first <= b.first && a.second <= b.second
+        return a.first <= b.second
+    }
+
+    /** 0 year, 1 month, 2 day. */
+    private fun precision(point: IsoDate.Point): Int = when {
+        point.day != null -> 2
+        point.month != null -> 1
+        else -> 0
+    }
+
+    /**
+     * One date between [start] and [end] as a conforming EDTF set range, whatever precision
+     * each was written in: the coarser end is widened to the finer precision at its own edge
+     * (a start at its first day or month, an end at its last), so the window is exactly the
+     * same (`Mar 1901` … `1901` becomes `[1901-03..1901-12]`). Null when either isn't a
+     * possible date or the window is reversed. For converting dates written another way
+     * (`DateText`); the stored form itself must already conform ([parse]).
+     */
+    fun between(start: IsoDate.Point, end: IsoDate.Point): IsoDate.Between? {
+        if (start.approximate || end.approximate) return null
+        val target = maxOf(precision(start), precision(end))
+        val range = IsoDate.Between(widen(start, target, atStart = true), widen(end, target, atStart = false))
+        return range.takeIf(::isValid)
+    }
+
+    private fun widen(point: IsoDate.Point, target: Int, atStart: Boolean): IsoDate.Point {
+        val month = point.month ?: if (target >= 1) (if (atStart) 1 else 12) else null
+        val day = point.day ?: if (target >= 2 && month != null) (if (atStart) 1 else daysInMonth(point.year, month)) else null
+        return IsoDate.Point(point.year, month, day)
     }
 
     /** A point's earliest and latest day, widened for an approximate point; null when not storable. */

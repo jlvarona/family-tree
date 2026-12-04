@@ -88,6 +88,28 @@ decisions table, "Dates: storage, validation and format".
 - **Not run:** the migration against a real (non-test) database, and a browser walkthrough
   of the editor and person page, which needs the shared server and Keycloak. The iOS build
   (no Mac).
+- **PR #52 review fixes (parser):**
+  - A period end that was written but isn't a possible date (`1901-02-29/1902`) was taken
+    as an open end and stored as `../1902`. Now a period end is open only when written
+    `..`; anything else must be a valid date, or the whole value is invalid (`400`, and the
+    old "from … to" form isn't read either).
+  - Order meant both bounds in order, which refused windows that can be in order
+    (`1901-03/1901`) and made V14 clear readable old dates such as "bet Mar 1901 and
+    1901". Order now means the window isn't reversed: the start's earliest day is not after
+    the end's latest.
+  - EDTF set ranges need both ends at the same precision (set rule 7). `[1880-05..1881-02-28]`
+    is now refused at the API, while periods may still mix precisions.
+    `IsoDates.between` turns an old mixed-precision "between" into a conforming range with
+    the same window by widening the coarser end at its own edge ("bet Mar 1901 and 1901" →
+    `[1901-03..1901-12]`).
+  - The range regex is renamed so it no longer shares the new function's name.
+  - Tests: `IsoDatesTest` (9) adds invalid period ends on either side, mixed-precision
+    ranges refused, overlapping windows in order, and the widening; `DateTextTest` adds
+    mixed-precision "between" and invalid ends through "from … to" and "bet"; and
+    `IsoDatesMigrationTest` adds a "bet Mar 1901 and 1901" row kept as
+    `[1901-03..1901-12]` with its window.
+  - Re-verified: core 118 on JVM, JS and Wasm; server 283; shared JVM 412; Android host
+    359; JS and Wasm browser 341.
 - **Next:** FT-141 (date-format preference), then FT-131 (picker and entry).
 
 ## 2026-12-04 — FT-130 Scroll relationship forms with fixed actions

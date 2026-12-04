@@ -50,6 +50,8 @@ class IsoDatesMigrationTest {
             val between = event("bet 1880 and 1885")
             val before = event("bef 12 ene 1901")
             val unreadable = event("sometime in spring")
+            // PR #52 review: a readable range written at mixed precision keeps its window.
+            val mixed = event("bet Mar 1901 and 1901")
             val none = event(null)
             val source = c.string("insert into source (tree_id, title, type, date_text) values ('$tree', 'Census', 'CENSUS', 'Mar 1901') returning id")!!
 
@@ -81,6 +83,7 @@ class IsoDatesMigrationTest {
             assertEquals("[1880..1885]|1880-01-01|1885-12-31|2", eventRow(between))
             assertEquals("[..1901-01-12]|-|1901-01-12|2", eventRow(before))
             assertEquals("-|-|-|2", eventRow(unreadable), "cleared: existing data is test data")
+            assertEquals("[1901-03..1901-12]|1901-03-01|1901-12-31|2", eventRow(mixed), "kept, as a conforming range")
             assertEquals("-|-|-|2", eventRow(none))
             assertEquals("1901-03|1901-03-01|1901-03-31", c.string("select concat_ws('|', date_text, date_earliest, date_latest) from source where id = '$source'"))
 

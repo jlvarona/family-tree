@@ -77,7 +77,10 @@ object DateText {
                 // An option, not an inline (?i): JavaScript regexes don't support inline flags.
                 val parts = Regex("\\s+and\\s+", RegexOption.IGNORE_CASE).split(rest(), limit = 2)
                 if (parts.size != 2) return null
-                "[${plain(parts[0]) ?: return null}..${plain(parts[1]) ?: return null}]"
+                // Ends written at different precision become a conforming set range with the same window.
+                val start = plain(parts[0])?.let(IsoDates::parse) as? IsoDate.Point ?: return null
+                val end = plain(parts[1])?.let(IsoDates::parse) as? IsoDate.Point ?: return null
+                IsoDates.between(start, end)?.iso ?: return null
             }
             lower.startsWith("from ") -> {
                 val parts = Regex("\\s+to\\s+", RegexOption.IGNORE_CASE).split(rest(), limit = 2)
