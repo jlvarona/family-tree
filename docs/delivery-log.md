@@ -3550,7 +3550,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (53)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (18)**
+**Done (53)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3632,6 +3632,8 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
+| — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Draft |
+| — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Draft |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
@@ -3643,8 +3645,10 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
-were done first at the user's request (2026-12-04); the other three drafts have no
-execution slots yet. Suggested sequence for them: FT-131 → FT-132 → FT-133 (dates).
+were done first at the user's request (2026-12-04); the remaining drafts have no
+execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
+sequence FT-140 (ISO 8601 storage and API validation) → FT-141 (date-format preference)
+→ FT-131 (picker and entry) → FT-132 → FT-133.
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3903,8 +3907,8 @@ desktop/shared build repair.
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`Draft · P3 · E4` · **Depends on:** nothing new (uses `:core` dates, names and the
-relationship rules).
+`Draft · P3 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
 what would be imported, skipped or questioned, before anything is written to any tree.
@@ -3922,8 +3926,14 @@ what would be imported, skipped or questioned, before anything is written to any
     family), baptism or christening, burial (a cremation is recorded as a burial, as the
     app has no cremation type; user decision, 2026-12-04), immigration, emigration, residence and occupation; any other event or
     attribute becomes `OTHER` with its GEDCOM type kept as its description.
-  - Dates through `:core` `GedcomDate` (exact, `ABT`, `BEF`, `AFT`, `BET … AND`,
-    `FROM … TO`); a date that can't be read is kept as its original text and listed.
+  - Dates are converted to the ISO 8601 / EDTF form of FT-140 (decisions table,
+    "Dates: storage, validation and format"): exact, `ABT`, `BEF`, `AFT` and
+    `BET … AND` as single dates (`BET` to a bracket range), and `FROM … TO`, `FROM` and
+    `TO` as periods (`1880/1885`, `1880/..`, `../1885`), so an uncertain date never
+    becomes a period or the reverse.
+  - A date that can't be converted isn't imported (the API accepts only readable dates)
+    and is listed with its original text, so nothing is lost silently. FT-032's export
+    converts back to GEDCOM dates, keeping the two kinds apart.
   - `PLAC` becomes a place, the same text in the file being one place.
   - `NOTE` on a person becomes their bio (several joined in file order); notes elsewhere
     become the event's or family's notes.
@@ -5174,37 +5184,151 @@ every question and Save/Cancel regardless of the panel height.
 phone-width web with the keyboard open, in English and Spanish; rendered layout checks
 for the longest child/relationship form and an expanded validation state.
 
-#### FT-131 — Locale-aware date picker and keyboard entry
+#### FT-140 — Store dates as ISO 8601 and validate them in the API
 
-`Draft · P2 · E9` · **Depends on:** existing core GEDCOM date parser; coordinate with FT-130.
+`Draft · P2 · E9` · **Depends on:** nothing new; FT-131 and FT-141 build on it.
 
-**User story.** As an editor, I can select an exact date with a calendar or type a
-date in my selected locale without losing genealogical uncertainty.
+**User story.** As the product, I store every date in one language-neutral standard
+form, so what is shown on screen never depends on how it was stored, and the API never
+accepts a date it can't read.
 
 **Acceptance criteria:**
 
-- Provide a reusable date input with a calendar picker and keyboard entry. Exact
-  date order, separators, labels and display follow the app's selected locale,
-  with an explicit format hint. Do not assume the browser locale overrides the app.
+- **Representation (user decisions, 2026-12-04):** dates are stored and exchanged as ISO
+  8601, using ISO 8601-2 (EDTF, levels 1 and 2 as needed) for genealogical uncertainty:
+
+  | Meaning | Stored |
+  | --- | --- |
+  | Exact date | `1901-03-12` |
+  | Month | `1901-03` |
+  | Year | `1901` |
+  | About | `1890~` (any precision: `1901-03~`) |
+  | Before | `[..1901-03-12]` |
+  | After | `[1890..]` |
+  | Between (one date in a range) | `[1880..1885]` |
+  | Period, from … to (it lasted) | `1880/1885` |
+  | Period, from … (open end) | `1880/..` |
+  | Period, … to (open start) | `../1885` |
+
+  The bracket forms mean one date somewhere in the range, which is what a birth or a
+  marriage date is. The slash forms are EDTF intervals: something that lasted, such as
+  a residence (PR #51 review). GEDCOM keeps the same distinction (`BET 1880 AND 1885`
+  versus `FROM 1880 TO 1885`), so the two never map to each other. The parser,
+  formatter and GEDCOM conversion handle them separately; a period's bounds are its
+  start's earliest and its end's latest (open ends unbounded). Negative and five-digit years follow ISO
+  8601 (`-0044`, `Y12000` only if ever needed); the storable range stays PostgreSQL's
+  `date` range.
+- **One parser in `:core`** (pure, fully unit tested) parses, validates and normalises
+  these strings and computes the sortable earliest/latest bounds used today. Server and
+  clients use it, so they agree on what is valid. Leap days, month lengths and reversed
+  ranges are invalid.
+- **API:** every date field (union start/end, event date, and any other) accepts only a
+  valid ISO/EDTF string or null; anything else is a `400` with a new `ApiErrorCodes`
+  code naming the field, and nothing is written. Responses carry the stored ISO string
+  plus the bounds (`GedcomDateDto` evolves accordingly; clients updated in the same PR).
+  Change proposals validate the same way when created and when approved.
+- **Storage and migration:** new Flyway migration(s) only; columns hold the ISO string
+  and the bounds. Existing rows whose text the old parser reads are converted to the
+  ISO form with the same meaning; the rest are cleared (user decision, 2026-12-04: the
+  existing data is test data and may be discarded; production starts empty).
+- **Saved history keeps working (PR #51 review).** Audit snapshots (FT-016 revert) and
+  pending change proposals (FT-014) hold dates written before this story, in the old
+  text and DTO shape.
+  - Audit entries stay immutable. A `:core` compatibility reader turns a legacy date text
+    into its ISO form when a revert replays a snapshot, and reads the old DTO shape.
+  - A snapshot date it can't read makes that entry's revert unavailable
+    (`ActivityRules` `UNSUPPORTED`, so the feed shows no *Revert*), never a `400` on
+    replay.
+  - Pending proposals: the migration converts the date fields of their stored request
+    bodies with the same reader, keeping each proposal's base version and subjects.
+  - A proposal whose date can't be converted is kept as it is, never silently changed.
+    Approving it is a `409` with a code explaining that its date can't be read (the
+    reviewer can reject it, and the proposer submits again).
+  - Nothing deletes audit entries or proposals.
+- **Display stays separate:** until FT-131, the client shows stored dates through one
+  `:core` formatter (a readable, localized rendering), never the raw ISO string, and
+  still never invents missing parts or drops uncertainty.
+- GEDCOM import and export (FT-031, FT-032) convert GEDCOM dates to and from this form,
+  `BET`/`AND` to bracket ranges and `FROM`/`TO` to periods; their stories are updated
+  to say so.
+
+**Verification:**
+- `:core` tests for every form above, valid and invalid: Feb 29 on leap and non-leap
+  years, month lengths, reversed and open ranges, closed and open periods, BC years, and
+  the storage limits.
+- `:core` tests for converting the old texts, and round trips from GEDCOM to ISO and back
+  that keep `BET … AND` and `FROM … TO` distinct, including open periods.
+- Server route tests for valid, invalid (`400`, code, nothing written) and null dates on
+  each date field, and on proposal create and approve.
+- Migration tests over sample old rows, plus history fixtures: reverting an update
+  audited before the migration (legacy date text converted, the write applies), a
+  snapshot with an unreadable date (revert unavailable), approving a proposal queued
+  before the migration (converted, applies), and one whose date couldn't be converted
+  (`409`, unchanged).
+
+#### FT-141 — Choose a preferred date format on the account
+
+`Draft · P2 · E9` · **Depends on:** FT-140.
+
+**User story.** As a user, my dates appear in my locale's usual format by default,
+and I can choose another format that then follows me on every device.
+
+**Acceptance criteria:**
+
+- **Default (user decision, 2026-12-04):** the platform's full locale, language and
+  region (the browser on the web, the system on the apps): en-US month/day/year,
+  en-GB and Spanish day/month/year, and so on.
+- **Preference:** day/month/year, month/day/year, year-month-day, or month name
+  ("12 Mar 1901"), plus "Automatic (from my locale)". Stored on the account (user
+  decision), next to the existing `locale` field, through an audited account update
+  with a new migration; read with the account at sign-in.
+- A setting in the account menu, localized, keyboard and screen-reader accessible. A
+  change applies at once to every date shown and entered, without reloading, and never
+  changes stored dates.
+- The format decides display and keyboard entry only (FT-131); stored dates stay
+  ISO 8601 (FT-140).
+
+**Verification:** `:core` tests resolving the effective format from preference and
+locale (en-US, en-GB, es, an unknown region); server tests for reading and updating
+the preference (validation, audit, own account only); a rendered test of the setting
+and of a date re-rendered after a change.
+
+#### FT-131 — Locale-aware date picker and keyboard entry
+
+`Draft · P2 · E9` · **Depends on:** FT-140 (ISO storage, `:core` parser) and FT-141 (the
+effective date format); coordinate with FT-130.
+
+**User story.** As an editor, I can select an exact date with a calendar or type a
+date in my format without losing genealogical uncertainty.
+
+**Acceptance criteria:**
+
+- Provide a reusable date input with a calendar picker and keyboard entry. Date order,
+  separators, labels and display follow the user's effective date format (FT-141),
+  with an explicit format hint.
 - Format valid exact-date input as it is entered without disrupting caret movement,
-  deletion, paste or incomplete input. Invalid dates get a localized field error;
-  do not silently swap month/day or change a date when the locale changes.
+  deletion, paste or incomplete input. Invalid dates get a localized field error as
+  they are entered (user decision, 2026-12-04; the API refuses them too, FT-140); never
+  silently swap month/day, and never change a date when the format changes.
 - Allow rapid year navigation and direct historical-year entry in the picker.
-  Retain year-only, month/year, approximate, before/after and range dates supported
-  by the core model. The calendar never fills missing parts or removes uncertainty;
-  dates outside its supported range remain editable using keyboard entry.
-- Convert locale input to the existing core/API date representation and back without
-  altering its meaning. Keep shared parsing/validation in core; preserve existing data.
+  Keyboard entry also covers year-only, month/year, about, before/after, between and
+  from … to periods, in the app's language (for example "about 1890" / "hacia 1890",
+  "from 1880 to 1885" / "de 1880 a 1885"). The calendar never
+  fills missing parts or removes uncertainty; dates outside its range remain editable
+  by keyboard.
+- Convert entry to the ISO 8601 / EDTF form (FT-140) and back without altering its
+  meaning; all parsing and validation through `:core`.
 - Use the control for relationship start/end dates and existing editable date fields;
   FT-132 uses the same control for life dates. Support keyboard and screen readers.
 
-**Verification:** meaningful locale/date conversion tests (ambiguous numeric dates,
-leap days, partial/uncertain/range dates, historical dates and locale changes), plus
-browser keyboard/paste/calendar walkthroughs in both supported languages.
+**Verification:** conversion tests between every entry form and its ISO string in each
+date format (ambiguous numeric dates, leap days, partial/uncertain/range dates,
+historical dates, a format change keeping the stored date); browser keyboard, paste
+and calendar walkthroughs in both supported languages.
 
 #### FT-132 — Capture optional birth and death dates
 
-`Draft · P2 · E9` · **Depends on:** FT-131 and existing event writes/proposals.
+`Draft · P2 · E9` · **Depends on:** FT-131 (and so FT-140, FT-141) and existing event writes/proposals.
 
 **User story.** As a contributor, I can record the birth and death information I
 know when creating or editing a person, including inside a relationship flow.
