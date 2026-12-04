@@ -9,6 +9,65 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-120 Inspect, edit and remove existing relationships
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-120-relationship-details`.
+
+- **Decided by the user (2026-12-03):**
+  - Partners stay fixed in Milestone A: *Edit partnership* changes type, dates and ending
+    only; there is no partner replacement or reparenting, so no child is ever moved to
+    another adult. A wrong partner is corrected by removing the children from the family,
+    removing the partnership and creating the right one.
+  - The server's "still referenced" `409` on a delete now carries
+    `ApiErrorCodes.RECORD_REFERENCED`, so clients tell it from a stale version.
+- **Server** (`errors/ApiErrors.kt` `referenced()`, used by every delete's reference check
+  and by `RecordDeletion.guarded`): the code above; no other server change. The delete
+  routes, their proposals (`DELETE_UNION`, `DELETE_CHILD`), audit and FT-016 revert were
+  already there (FT-001, FT-014, FT-016).
+- **Family details** (`state/FamilyDetails.kt`, `ui/FamilyDetailsPane.kt`; contract §4):
+  selecting a couple's dot, a family line or a child's line now opens the family's details
+  in the side panel's place (a sheet on a phone): partners, type, dates and ending as the
+  server sends them, the children with each one's relation written out (the selected
+  child's line marked in words), and for editors **Edit partnership**, **Add a child**,
+  **Remove partnership** and per child **Change** and **Remove from family**, which open
+  FT-114's edits or a removal. Actions touching a person hidden from the viewer aren't
+  offered (an edit could overwrite dates the viewer can't see); viewers see the same facts
+  read-only. Without a line: a *Families* list in the selected-person panel and the person
+  page's family card, each with **Details** (named for screen readers); on a person page the
+  details open over the page.
+- **Removals** (`FamilyTreeController.askRemoval` / `confirmRemoval` / `cancelRemoval`,
+  `AppState.removal`; API `deleteUnion` / `deleteChild`): an inline confirmation names the
+  connection ("Remove Sofía from Ana and Luis's family? Sofía stays in the tree; only this
+  link is removed."), sent at the version read. A partnership with children opens refused,
+  naming them, and sends nothing; a `RECORD_REFERENCED` answer says events or sources still
+  refer to it; another `409` reads the tree again. Offline keeps the confirmation and changes
+  nothing (*Remove* tries again). Queued: "Submitted for approval. Nothing changes on the
+  tree until…", nothing redrawn. Applied: "Removed. Everyone involved stays in the tree.";
+  a removed child leaves the family's details open, a removed partnership closes them. Back
+  closes the confirmation, then the details, then the person (§6); losing edit access, a
+  route change or the editor opening closes a confirmation; nothing is sent on Back.
+- **Existing connections:** the editor's existing-partnership note and its duplicate-child
+  refusal offer *View relationship*, which leaves the (unsaved) draft for that family's
+  details; a repeated partnership still saves as a new family on an explicit Save.
+- **Tests added:** server: `VersionedDeleteTest` asserts the code on every referenced `409`
+  and none on stale ones; `ChangeProposalTest` queues an out-of-branch child-link and family
+  removal (`202`, nothing deleted; an approved unlink keeps all three people) and checks the
+  owner's live refusal code; `ActivityTest` reverts a child-link removal. Shared:
+  `FamilyDetailsTest` (details, repeated and one-parent families, hidden children, removal
+  starts, error mapping); 13 controller tests (details from a line and a list, removal
+  applied / queued / offline / referenced / stale, refused partnership, Back order, viewers
+  and lost access, editing from the details, *View relationship*, the person page, leaving
+  the screen); rendered `jvmTest` `ui/FamilyDetailsPaneTest` (editor and viewer actions, the
+  hidden child, the confirmation text, the refusal naming children).
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 339 (316 before), Android host
+  328, Wasm browser 310; the JS compile, the Android debug build and the desktop compile.
+  `:server:compileTestKotlin` passed; `:server:test` not yet run (Docker Desktop was not
+  running). Not run: the iOS build (no Mac) or a manual check in the running apps.
+- **Next:** FT-116, FT-117 and FT-118 (each exercises FT-120), then FT-121.
+
 ## 2026-12-03 — FT-115 Family connectors, relationship selection and draft previews
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3099,7 +3158,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (47)** · **In progress (0)** · **To do (19)** · **Blocked (0)** · **Draft (7)**
+**Done (48)** · **In progress (0)** · **To do (18)** · **Blocked (0)** · **Draft (7)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3150,7 +3209,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
 | — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
 | — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
-| 21 | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | To do |
+| — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
 | 22 | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | To do |
 | 23 | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | To do |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
@@ -4281,7 +4340,7 @@ of any deferred platform acceptance rather than claiming it was tested.
 
 #### FT-120 — Inspect, edit, and remove existing relationships
 
-`To do · P2 · #21 · E8 (Milestone A; per-parent edits in Milestone B)` · **Depends on:**
+`Done · P2 · E8 (Milestone A; per-parent edits in Milestone B)` · **Depends on:**
 FT-113, FT-114, FT-115; exercised by FT-116–FT-118.
 
 **User story.** As an editor, I can correct or remove a family connection directly

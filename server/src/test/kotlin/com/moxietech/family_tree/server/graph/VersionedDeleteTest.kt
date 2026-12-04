@@ -2,6 +2,7 @@ package com.moxietech.family_tree.server.graph
 
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreatePersonResponse
@@ -336,10 +337,13 @@ class VersionedDeleteTest {
         }
     }
 
-    private suspend fun assertError(response: HttpResponse, status: HttpStatusCode, message: String, context: String) {
+    /** FT-120: [code] is the response's `ApiErrorCodes` value; a "still referenced" 409 has one, nothing else here does. */
+    private suspend fun assertError(response: HttpResponse, status: HttpStatusCode, message: String, context: String, code: String? = null) {
         val body = response.bodyAsText()
         assertEquals(status, response.status, "$context: $body")
-        assertEquals(message, json.decodeFromString<ApiErrorResponse>(body).message, context)
+        val error = json.decodeFromString<ApiErrorResponse>(body)
+        assertEquals(message, error.message, context)
+        assertEquals(code, error.code, "$context: code")
         assertFalse("Exception" in body || "SQL" in body || "fkey" in body, "$context exposed internals: $body")
     }
 
@@ -425,7 +429,7 @@ class VersionedDeleteTest {
         )
         val before = fingerprint(a)
         for ((name, t) in cases) {
-            assertError(client.delete(t.path, Actor.OWNER, t.version.toString()), HttpStatusCode.Conflict, t.referenced, name)
+            assertError(client.delete(t.path, Actor.OWNER, t.version.toString()), HttpStatusCode.Conflict, t.referenced, name, ApiErrorCodes.RECORD_REFERENCED)
         }
         assertEquals(before, fingerprint(a))
     }
@@ -632,7 +636,7 @@ class VersionedDeleteTest {
                     writer.close()
                 }
             }
-            assertError(response, HttpStatusCode.Conflict, t.referenced, t.name)
+            assertError(response, HttpStatusCode.Conflict, t.referenced, t.name, ApiErrorCodes.RECORD_REFERENCED)
             assertEquals(1, rows(t), t.name)
             assertEquals(0, deleteAudits(f.tree, t).size, t.name)
         }
@@ -676,7 +680,7 @@ class VersionedDeleteTest {
                     writer.close()
                 }
             }
-            assertError(response, HttpStatusCode.Conflict, t.referenced, t.name)
+            assertError(response, HttpStatusCode.Conflict, t.referenced, t.name, ApiErrorCodes.RECORD_REFERENCED)
             assertEquals(1, rows(t), t.name)
             assertEquals(0, deleteAudits(f.tree, t).size, t.name)
         }

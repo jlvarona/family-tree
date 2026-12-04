@@ -172,9 +172,12 @@ import family_tree.app.shared.generated.resources.timeline
 import family_tree.app.shared.generated.resources.timeline_empty
 import family_tree.app.shared.generated.resources.timeline_private
 import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.state.Notice
 import family_tree.app.shared.generated.resources.dismiss
 import family_tree.app.shared.generated.resources.notice_relationship_queued
+import family_tree.app.shared.generated.resources.notice_relationship_removed
+import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -247,6 +250,23 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         return
     }
     val canEdit = FamilyTreeController.canEditFromPage(screen, viewer)
+    // FT-120: a family's details open over this page from the family card's list.
+    val family = screen.selectedFamily
+    if (family != null && graphValue != null) {
+        val privateLabel = stringResource(Res.string.private_person)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            FamilyDetailsPane(
+                family,
+                graphValue,
+                appState.removal?.takeIf { it.treeId == screen.treeId },
+                { viewer.displayName(it) ?: privateLabel },
+                canEdit,
+                FamilyDetailsActions.of(controller),
+                Modifier.widthIn(max = 640.dp).fillMaxSize(),
+            )
+        }
+        return
+    }
     val sources = remember(person, viewer, events, screen.graph, screen.sources, screen.citations) {
         PersonSources.view(person, viewer, events, screen.graph, screen.sources, screen.citations)
     }
@@ -293,6 +313,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
                         onOpen = controller::openPerson,
                         onRetry = controller::retry,
                         onRelationship = if (canEdit) controller::openRelationshipEditor else null,
+                        onFamily = controller::openFamilyDetails,
                     )
                 }
                 val sourcesSection: @Composable () -> Unit = { SourcesSection(sources, scans, onRetry = controller::retry) }
@@ -324,6 +345,8 @@ private fun PageNotice(notice: Notice, controller: FamilyTreeController) {
     val text = when (notice) {
         Notice.RelationshipSaved -> Res.string.notice_relationship_saved
         Notice.RelationshipQueued -> Res.string.notice_relationship_queued
+        Notice.RelationshipRemoved -> Res.string.notice_relationship_removed
+        Notice.RemovalQueued -> Res.string.notice_removal_queued
         else -> return
     }
     Row(
@@ -755,6 +778,7 @@ private fun FamilySection(
     onOpen: (String) -> Unit,
     onRetry: () -> Unit,
     onRelationship: ((EditorStart) -> Unit)?,
+    onFamily: (CanvasTarget) -> Unit,
 ) {
     SectionCard(Res.string.family, small = true) {
         when (graph) {
@@ -768,6 +792,15 @@ private fun FamilySection(
                     RelativeGroup(Res.string.parents, links.parents, onOpen)
                     RelativeGroup(Res.string.partners, links.partners, onOpen)
                     RelativeGroup(Res.string.children, links.children, onOpen)
+                    // FT-120: each family's details, the list equivalent of selecting its line.
+                    val privateLabel = stringResource(Res.string.private_person)
+                    val peopleById = remember(graph.value) { graph.value.people.associateBy { it.id } }
+                    PersonFamilies(
+                        person.id,
+                        graph.value,
+                        { id -> id?.let(peopleById::get)?.let { viewer.displayName(it) } ?: privateLabel },
+                        onFamily,
+                    )
                 }
                 // FT-114: the same shortcuts as the tree's selected-person panel.
                 if (onRelationship != null) RelationshipShortcuts(person.id, onRelationship)

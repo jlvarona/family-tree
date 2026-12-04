@@ -149,6 +149,20 @@ interface FamilyTreeApi {
     suspend fun updateChild(treeId: String, unionId: String, childId: String, request: UpdateUnionChildRequest): WriteResult<UnionDto>
 
     /**
+     * FT-120: *Remove partnership* (`DELETE …/unions/{unionId}?version=`): the family record
+     * only, never a person. A `409` with `ApiErrorCodes.RECORD_REFERENCED` means children,
+     * events or citations still refer to it; any other `409` a stale [version].
+     * [WriteResult.Queued] when queued for review.
+     */
+    suspend fun deleteUnion(treeId: String, unionId: String, version: Long): WriteResult<Unit>
+
+    /**
+     * FT-120: *Remove from family* (`DELETE …/unions/{unionId}/children/{childId}?version=`):
+     * only the child's link; both people stay. [WriteResult.Queued] when queued for review.
+     */
+    suspend fun deleteChild(treeId: String, unionId: String, childId: String, version: Long): WriteResult<Unit>
+
+    /**
      * Merges two records of one person (FT-007, owner only). A `409` means either
      * person changed since the versions in [request] were read, or the merge would
      * break the graph; the caller reloads both and asks again.
@@ -326,6 +340,21 @@ class HttpFamilyTreeApi(
         ),
         UnionDto.serializer(),
     )
+
+    override suspend fun deleteUnion(treeId: String, unionId: String, version: Long): WriteResult<Unit> =
+        deleteWrite(send(HttpMethod.Delete, "/trees/${seg(treeId)}/unions/${seg(unionId)}?version=$version", body = null))
+
+    override suspend fun deleteChild(treeId: String, unionId: String, childId: String, version: Long): WriteResult<Unit> = deleteWrite(
+        send(HttpMethod.Delete, "/trees/${seg(treeId)}/unions/${seg(unionId)}/children/${seg(childId)}?version=$version", body = null),
+    )
+
+    /** FT-120: a delete is `204` when applied (no body) or `202` with the queued proposal. */
+    private suspend fun deleteWrite(response: HttpResponse): WriteResult<Unit> =
+        if (response.status == HttpStatusCode.Accepted) {
+            WriteResult.Queued(decode(response, ChangeProposalDto.serializer()))
+        } else {
+            WriteResult.Applied(Unit)
+        }
 
     /** FT-014: `202 Accepted` carries the queued proposal; any other success the applied record. */
     private suspend fun <T> decodeWrite(response: HttpResponse, result: DeserializationStrategy<T>): WriteResult<T> =
