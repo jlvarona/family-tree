@@ -531,7 +531,7 @@ class ChangeProposalTest {
         val ownerEventAudits = audits(f, "Event", Actor.OWNER)
         client.approve(f, created, Actor.OWNER).decoded<ChangeProposalDto>()
         val gp1Events: List<EventDto> = client.send(HttpMethod.Get, "${f.path}/people/${f.id("gp1")}/events", Actor.OWNER).decoded()
-        assertEquals(listOf("1915"), gp1Events.map { it.date?.displayText })
+        assertEquals(listOf("1915"), gp1Events.map { it.date?.value })
         assertEquals(ownerEventAudits + 1, audits(f, "Event", Actor.OWNER), "the event create is audited as the reviewer's")
         assertEquals(0L, audits(f, "Event", Actor.CONTRIBUTOR))
     }
@@ -606,9 +606,50 @@ class ChangeProposalTest {
         // FT-113: a legacy DIVORCED proposal approves as a marriage ended in divorce.
         assertEquals("MARRIED", after.type)
         assertEquals("DIVORCE", after.endReason)
-        assertEquals("1940", after.startDate?.displayText)
+        assertEquals("1940", after.startDate?.value)
         assertNull(after.endDate)
         assertEquals(g.partner1Id, after.partner1Id)
+    }
+
+    // --- FT-140: dates in proposals ------------------------------------------------------
+
+    @Test
+    fun `an unreadable date is refused before anything is queued`() = api {
+        val f = newFamily()
+        val g = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == f.union("G") }
+        val before = graph(f)
+        val proposalsBefore = proposals(f)
+        val refused = client.send(
+            HttpMethod.Put, "${f.path}/unions/${g.id}", Actor.CONTRIBUTOR,
+            encode(UpdateUnionRequest(f.id("gp1"), f.id("gp2"), "MARRIED", startDate = "abt 1941", version = g.version)),
+        )
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(ApiErrorCodes.INVALID_DATE, json.decodeFromString<ApiErrorResponse>(refused.bodyAsText()).code)
+        assertEquals(proposalsBefore, proposals(f), "not queued")
+        assertEquals(before, graph(f))
+    }
+
+    @Test
+    fun `a proposal whose date the migration couldn't convert is kept and refused on approval`() = api {
+        val f = newFamily()
+        val g = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == f.union("G") }
+        val queued = client.send(
+            HttpMethod.Put, "${f.path}/unions/${g.id}", Actor.CONTRIBUTOR,
+            encode(UpdateUnionRequest(f.id("gp1"), f.id("gp2"), "MARRIED", startDate = "1941", version = g.version)),
+        ).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        // Test only: what V14 leaves in a pending proposal queued before ISO dates whose date it couldn't read.
+        val id = UUID.fromString(queued.id)
+        val payload = dataSource.query("select payload from change_proposal where id = ?", id)!!
+        dataSource.query("update change_proposal set payload = ? where id = ? returning id", payload.replace("\"startDate\":\"1941\"", "\"startDate\":\"sometime\""), id)
+        val before = graph(f)
+
+        val refused = client.approve(f, queued, Actor.OWNER)
+        assertEquals(HttpStatusCode.Conflict, refused.status)
+        assertEquals(ApiErrorCodes.PROPOSAL_DATE_UNREADABLE, json.decodeFromString<ApiErrorResponse>(refused.bodyAsText()).code)
+        assertEquals(before, graph(f), "nothing applied")
+        assertEquals("PENDING", client.proposal(f, queued.id, Actor.OWNER).decoded<ChangeProposalDto>().status, "kept, unchanged")
+        client.send(HttpMethod.Post, "${f.path}/proposals/${queued.id}/reject", Actor.OWNER, encode(DecideProposalRequest(queued.version)))
+            .decoded<ChangeProposalDto>()
     }
 
     // --- Only the tree owner approves an expansion of the proposer's access -------------

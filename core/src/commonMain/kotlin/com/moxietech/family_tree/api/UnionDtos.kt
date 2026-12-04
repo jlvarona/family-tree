@@ -3,6 +3,7 @@ package com.moxietech.family_tree.api
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonNames
 
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
@@ -123,10 +124,18 @@ data class UpdateUnionChildRequest(
     val confirmBiologicalParents: Boolean = false,
 )
 
-/** A date as both the free text a researcher typed and the sortable range derived from it. */
+/**
+ * A date: its stored ISO 8601 / EDTF [value] (FT-140) and the sortable range derived from
+ * it. Clients show it through `DateDisplay`, never as it is stored.
+ *
+ * [value] is read under its earlier name `displayText` too, so audit snapshots and offline
+ * copies written before FT-140 still decode; their text is the old written form, which
+ * `DateText.toIso` converts.
+ */
 @Serializable
+@OptIn(ExperimentalSerializationApi::class)
 data class GedcomDateDto(
-    val displayText: String,
+    @JsonNames("displayText") val value: String,
     val earliestIso: String?,
     val latestIso: String?,
 )

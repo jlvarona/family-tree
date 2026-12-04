@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.server.collaboration
 
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.JsonPrimitive
+import com.moxietech.family_tree.format.IsoDates
+import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ChangeProposalDto
@@ -148,6 +152,7 @@ internal object ChangeProposalService {
                     val approved = ProposalFields.approved(record.operation, request.fields)
                     if (approved.errors.isNotEmpty()) throw ValidationException(approved.errors)
                     scope.attachProposer(record.proposer)
+                    requireReadableDates(record)
                     replay(scope, treeUuid, record, approved.fields)
                     val fields = record.operation.fields.filter { it in approved.fields }
                     val decided = ChangeProposalRepository.decide(
@@ -162,6 +167,25 @@ internal object ChangeProposalService {
             if (e.isDuplicateUnionChild()) throw ConflictException("This person is already a child of the union")
             if (e.isForeignKeyViolation()) throw ConflictException(stillReferencedMessage(id.toString()))
             throw e
+        }
+    }
+
+    /**
+     * FT-140: a proposal queued before ISO dates whose date the migration couldn't convert is
+     * kept as it was (never silently changed), and approving it is a `409` saying so: the
+     * reviewer can reject it and the proposer submit it again. A readable payload date is
+     * already in the stored form, as the migration converted it.
+     */
+    private fun requireReadableDates(record: ChangeProposalRecord) {
+        val unreadable = PROPOSAL_DATE_KEYS.any { key ->
+            val text = (record.payload[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@any false
+            !IsoDates.isValid(text)
+        }
+        if (unreadable) {
+            throw ConflictException(
+                "This proposal's date can't be read; reject it and ask for it to be submitted again",
+                ApiErrorCodes.PROPOSAL_DATE_UNREADABLE,
+            )
         }
     }
 
@@ -302,3 +326,6 @@ internal object ChangeProposalService {
     private fun SQLException.isForeignKeyViolation(): Boolean =
         generateSequence<Throwable>(this) { it.cause }.filterIsInstance<PSQLException>().any { it.sqlState == "23503" }
 }
+
+/** FT-140: the payload keys that hold a date (union start and end, event date). */
+private val PROPOSAL_DATE_KEYS = listOf("startDate", "endDate", "date")

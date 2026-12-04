@@ -276,7 +276,8 @@ class HttpFamilyTreeApiTest {
         val events = api.events("t1", "p/1")
 
         assertEquals("http://localhost:3000/api/v1/trees/t1/people/p%2F1/events", seen.single().first)
-        assertEquals("abt 1890", events.single().date?.displayText)
+        // FT-140: an answer in the shape from before ISO dates (an offline copy) still decodes.
+        assertEquals("abt 1890", events.single().date?.value)
         assertEquals("Toledo", events.single().place?.name)
     }
 
@@ -415,5 +416,17 @@ class HttpFamilyTreeApiTest {
         assertNull(failure.cause)
         val upload = PresignedUploadDto("https://store.test/u?X-Amz-Signature=s", "PUT", mapOf("content-type" to "image/png"), "x")
         assertEquals(ApiFailure.UNAVAILABLE, assertFailsWith<ApiException> { transfer.upload(upload, byteArrayOf(1)) }.failure)
+    }
+    @Test
+    fun aDateIsReadAsItsStoredIsoValue() = runTest {
+        val api = api(
+            Tokens(),
+            HttpStatusCode.OK to """[{"id":"e1","treeId":"t1","personId":"p1","unionId":null,"type":"RESIDENCE",
+                "date":{"value":"1880/1885","earliestIso":"1880-01-01","latestIso":"1885-12-31"},
+                "place":null,"notes":null,"version":0}]""",
+        )
+        val date = api.events("t1", "p1").single().date!!
+        assertEquals("1880/1885", date.value)
+        assertEquals("1880-01-01", date.earliestIso)
     }
 }

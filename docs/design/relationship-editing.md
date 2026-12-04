@@ -59,7 +59,7 @@ chosen person is the parent).
 | Field | EN | ES | Rules |
 | --- | --- | --- | --- |
 | Type (required) | Relationship: Marriage / Partnership / Unknown | Relación: Matrimonio / Pareja / Desconocida | No default |
-| Start date | Start date | Fecha de inicio | Optional; exact or approximate (`1998`, `abt 1890`, `12 Mar 2004`) parsed by `:core` |
+| Start date | Start date | Fecha de inicio | Optional; exact or approximate (`1998`, `abt 1890`, `12 Mar 2004`; since FT-140 stored as ISO 8601 / EDTF, and FT-131 adds the date input) parsed by `:core` |
 | Ended (required) | Has this relationship ended? Not ended, or not known / Ended | ¿Ha terminado esta relación? No ha terminado o no se sabe / Terminó | No default when creating. When editing: *Ended* if the record has an end date **or** an end reason |
 | End date | End date | Fecha de fin | Shown when *Ended*; optional ("Leave the date empty if it isn't known.") |
 | How it ended | How it ended: Unknown / Divorce / Separation / Death of a partner | Cómo terminó: Desconocido / Divorcio / Separación / Fallecimiento | Shown when *Ended*, with or without a date; default *Unknown* |

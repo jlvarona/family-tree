@@ -116,6 +116,49 @@ class RelationshipEditorTest {
         assertFalse(draft.check(dated).clearsEnd)
     }
 
+    // --- FT-140: typed dates are sent in their stored ISO form ---------------------------------------
+
+    @Test
+    fun typedDatesAreSentAsIsoAndAnUnreadableOneBlocksSave() {
+        val partners = open(EditorStart.Shortcut("carlos", RelationshipKind.PARTNERS))
+            .with(choose(PersonSlot.SECOND, "elena"), EditorAction.SetType(UnionType.MARRIED), EditorAction.SetEnded(true))
+        mapOf(
+            "abt 1998" to "1998~",
+            "12 Mar 1998" to "1998-03-12",
+            "bet 1990 and 1995" to "[1990..1995]",
+            "from 1990 to 1995" to "1990/1995",
+            "1998-03" to "1998-03",
+        ).forEach { (typed, iso) ->
+            val plan = partners.with(EditorAction.SetStartDate(typed)).check().plan as SavePlan.Partnership
+            assertEquals(iso, plan.startDate, typed)
+        }
+        val ended = partners.with(EditorAction.SetStartDate("1990"), EditorAction.SetEndDate("bef 2012")).check().plan as SavePlan.Partnership
+        assertEquals("[..2012]", ended.endDate)
+
+        for (unreadable in listOf("spring 1998", "31 Feb 1998", "1998/03/12")) {
+            val check = partners.with(EditorAction.SetStartDate(unreadable)).check()
+            assertEquals(EditorProblem.INVALID_DATE, check.problem, unreadable)
+            assertNull(check.plan, "nothing is sent")
+        }
+        // A date that can't be read is the problem shown, before an order it can't establish.
+        assertEquals(EditorProblem.INVALID_DATE, partners.with(EditorAction.SetStartDate("2015"), EditorAction.SetEndDate("someday")).check().problem)
+    }
+
+    @Test
+    fun anEditedPartnershipShowsItsStoredDatesInTheWrittenFormAndKeepsThem() {
+        val dated = base.copy(
+            unions = base.unions.map {
+                if (it.id == "AL") it.copy(startDate = GedcomDateDto("1890~", "1888-01-01", "1892-12-31"), endDate = GedcomDateDto("[1910..1915]", "1910-01-01", "1915-12-31")) else it
+            },
+        )
+        val draft = open(EditorStart.EditPartnership("AL"), dated)
+        assertEquals("abt 1890", draft.partnership.startDate, "never the stored ISO text")
+        assertEquals("bet 1910 and 1915", draft.partnership.endDate)
+        val plan = draft.check(dated).plan as SavePlan.UpdatePartnership
+        assertEquals("1890~", plan.startDate, "saved unchanged")
+        assertEquals("[1910..1915]", plan.endDate)
+    }
+
     // --- Parenthood (§3.3) ---------------------------------------------------------------------------
 
     @Test

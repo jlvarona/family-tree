@@ -11,7 +11,6 @@ import com.moxietech.family_tree.domain.Person
 import com.moxietech.family_tree.domain.EventType
 import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.TreeId
-import com.moxietech.family_tree.format.GedcomDateParser
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
 import com.moxietech.family_tree.server.config.DatabaseDispatcher
@@ -83,7 +82,7 @@ object EventService {
         val personUuid = parseOptionalUuidField("personId", request.personId)
         val unionUuid = parseOptionalUuidField("unionId", request.unionId)
         val placeUuid = parseOptionalUuidField("placeId", request.placeId)
-        val date = request.date?.let { GedcomDateParser.parse(it) }
+        val date = DateFields.parse("date", request.date)
         return NewEvent(type, personUuid, unionUuid, placeUuid, date)
     }
 
@@ -178,7 +177,7 @@ object EventService {
         val type = runCatching { EventType.valueOf(request.type) }.getOrElse {
             throw ValidationException(listOf("Unknown event type '${request.type}'"))
         }
-        val date = request.date?.let { GedcomDateParser.parse(it) }
+        val date = DateFields.parse("date", request.date)
         val beforePlace = before.placeId?.let { PlaceRepository.findById(treeUuid, Uuid.parse(it.value)) }
         val personUuid = parseOptionalUuidField("personId", request.personId)
         val unionUuid = parseOptionalUuidField("unionId", request.unionId)

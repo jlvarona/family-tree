@@ -1,7 +1,10 @@
 package com.moxietech.family_tree.activity
 
 import com.moxietech.family_tree.domain.AuditAction
+import com.moxietech.family_tree.format.DateText
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** FT-016: whether an activity entry can be reverted now, and if not why. */
 enum class RevertStatus {
@@ -56,11 +59,29 @@ object ActivityRules {
         isLatest: Boolean,
         photoChanged: Boolean = false,
         mergedAway: Boolean = false,
+        unreadableDate: Boolean = false,
     ): RevertStatus = when {
-        !isRevertibleKind(entityType, action) || photoChanged || mergedAway -> RevertStatus.UNSUPPORTED
+        !isRevertibleKind(entityType, action) || photoChanged || mergedAway || unreadableDate -> RevertStatus.UNSUPPORTED
         !isLatest -> RevertStatus.SUPERSEDED
         else -> RevertStatus.AVAILABLE
     }
+
+    /**
+     * FT-140: whether the snapshot a revert would write back ([before], for an update or a
+     * delete) holds a date that can't be read as a stored date, even through the converter for
+     * dates written before ISO storage (`DateText`). Snapshots are never changed, so such an
+     * entry's revert is unavailable instead of failing on replay.
+     */
+    fun unreadableDate(before: JsonObject?): Boolean {
+        if (before == null) return false
+        return DATE_KEYS.any { key ->
+            val date = before[key] as? JsonObject ?: return@any false
+            val text = ((date["value"] ?: date["displayText"]) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() } ?: return@any false
+            DateText.toIso(text) == null
+        }
+    }
+
+    private val DATE_KEYS = listOf("startDate", "endDate", "date")
 
     /** Whether a person update's snapshots differ in their profile photo. */
     fun photoChanged(before: JsonObject?, after: JsonObject?): Boolean =

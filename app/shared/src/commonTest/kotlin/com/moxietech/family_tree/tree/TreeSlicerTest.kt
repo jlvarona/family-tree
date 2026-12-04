@@ -61,7 +61,7 @@ class TreeSlicerTest {
         val slice = TreeSlicer.descendants(dated, "gp1", listOf("mum", "kid", "grandkid"))
 
         assertEquals(dated.unions.single { it.id == "u4" }, slice.unions.single { it.id == "u4" })
-        assertEquals("1950", slice.unions.single { it.id == "u1" }.startDate?.displayText)
+        assertEquals("1950", slice.unions.single { it.id == "u1" }.startDate?.value)
     }
 
     // FT-015. Mum's side, as the server resolves it with partners: gp1, gp2, mum, aunt,

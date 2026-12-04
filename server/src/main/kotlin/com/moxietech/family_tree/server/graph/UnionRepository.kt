@@ -71,10 +71,10 @@ object UnionRepository {
             it[UnionTable.partner1Id] = partner1Id
             it[UnionTable.partner2Id] = partner2Id
             it[UnionTable.type] = type.name
-            it[UnionTable.startDateText] = startDate?.displayText
+            it[UnionTable.startDateText] = startDate?.value
             it[UnionTable.startDateEarliest] = startDate?.earliest?.toJavaLocalDate()
             it[UnionTable.startDateLatest] = startDate?.latest?.toJavaLocalDate()
-            it[UnionTable.endDateText] = endDate?.displayText
+            it[UnionTable.endDateText] = endDate?.value
             it[UnionTable.endDateEarliest] = endDate?.earliest?.toJavaLocalDate()
             it[UnionTable.endDateLatest] = endDate?.latest?.toJavaLocalDate()
             it[UnionTable.endReason] = endReason?.name
@@ -106,10 +106,10 @@ object UnionRepository {
             it[UnionTable.partner1Id] = partner1Id
             it[UnionTable.partner2Id] = partner2Id
             it[UnionTable.type] = type.name
-            it[UnionTable.startDateText] = startDate?.displayText
+            it[UnionTable.startDateText] = startDate?.value
             it[UnionTable.startDateEarliest] = startDate?.earliest?.toJavaLocalDate()
             it[UnionTable.startDateLatest] = startDate?.latest?.toJavaLocalDate()
-            it[UnionTable.endDateText] = endDate?.displayText
+            it[UnionTable.endDateText] = endDate?.value
             it[UnionTable.endDateEarliest] = endDate?.earliest?.toJavaLocalDate()
             it[UnionTable.endDateLatest] = endDate?.latest?.toJavaLocalDate()
             it[UnionTable.endReason] = endReason?.name
@@ -256,14 +256,14 @@ object UnionRepository {
         type = UnionType.valueOf(this[UnionTable.type]),
         startDate = this[UnionTable.startDateText]?.let { text ->
             GedcomDate(
-                displayText = text,
+                value = text,
                 earliest = this[UnionTable.startDateEarliest]?.toKotlinLocalDate(),
                 latest = this[UnionTable.startDateLatest]?.toKotlinLocalDate(),
             )
         },
         endDate = this[UnionTable.endDateText]?.let { text ->
             GedcomDate(
-                displayText = text,
+                value = text,
                 earliest = this[UnionTable.endDateEarliest]?.toKotlinLocalDate(),
                 latest = this[UnionTable.endDateLatest]?.toKotlinLocalDate(),
             )

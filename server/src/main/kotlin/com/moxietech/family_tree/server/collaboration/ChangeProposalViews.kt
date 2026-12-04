@@ -71,8 +71,8 @@ internal object ProposalTargets {
                 "partner1Id" to JsonPrimitive(union.partner1Id.value),
                 "partner2Id" to JsonPrimitive(union.partner2Id?.value),
                 "type" to JsonPrimitive(union.type.name),
-                "startDate" to JsonPrimitive(union.startDate?.displayText),
-                "endDate" to JsonPrimitive(union.endDate?.displayText),
+                "startDate" to JsonPrimitive(union.startDate?.value),
+                "endDate" to JsonPrimitive(union.endDate?.value),
                 "endReason" to JsonPrimitive(union.endReason?.name),
             ),
         )
@@ -93,7 +93,7 @@ internal object ProposalTargets {
                 "personId" to JsonPrimitive(event.personId?.value),
                 "unionId" to JsonPrimitive(event.unionId?.value),
                 "type" to JsonPrimitive(event.type.name),
-                "date" to JsonPrimitive(event.date?.displayText),
+                "date" to JsonPrimitive(event.date?.value),
                 "placeId" to JsonPrimitive(event.placeId?.value),
                 "notes" to JsonPrimitive(event.notes),
             ),
@@ -165,7 +165,7 @@ internal object ChangeProposalViews {
                 id = id.toString(),
                 kind = "EVENT",
                 eventType = event.type.name,
-                eventDate = event.date?.displayText,
+                eventDate = event.date?.value,
                 personId = event.personId?.value,
                 unionId = event.unionId?.value,
             )

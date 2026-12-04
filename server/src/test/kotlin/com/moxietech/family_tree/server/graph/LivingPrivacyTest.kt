@@ -106,7 +106,7 @@ class LivingPrivacyTest {
                 val madrid = PlaceService.createPlace(tree.id, owner.id, CreatePlaceRequest("Madrid")).id
                 EventService.createEvent(
                     tree.id, owner.id,
-                    CreateEventRequest(personId = carmen, type = "BIRTH", date = "12 MAR 1955", placeId = madrid, notes = "Hospital"),
+                    CreateEventRequest(personId = carmen, type = "BIRTH", date = "1955-03-12", placeId = madrid, notes = "Hospital"),
                 )
                 EventService.createEvent(tree.id, owner.id, CreateEventRequest(personId = luis, type = "DEATH", date = "2010"))
             }
@@ -140,13 +140,13 @@ class LivingPrivacyTest {
         assertEquals("FEMALE", people.getValue(carmen).sex)
 
         val events = EventService.listEventsForPerson(tree.id, PersonId(carmen), owner.id)
-        assertEquals("12 MAR 1955", events.single().date?.displayText)
+        assertEquals("1955-03-12", events.single().date?.value)
         assertEquals("Madrid", events.single().place?.name)
         assertEquals("Hospital", events.single().notes)
 
         val parents = UnionService.listUnions(tree.id, owner.id).single { it.id == parentsUnion }
-        assertEquals("1980", parents.startDate?.displayText)
-        assertEquals("2010", parents.endDate?.displayText)
+        assertEquals("1980", parents.startDate?.value)
+        assertEquals("2010", parents.endDate?.value)
     }
 
     // --- Active non-owner --------------------------------------------------------
@@ -179,7 +179,7 @@ class LivingPrivacyTest {
     fun `another member gets no events for a hidden person`() = runBlocking {
         assertEquals(emptyList(), EventService.listEventsForPerson(tree.id, PersonId(carmen), relative.id))
         val luisEvents = EventService.listEventsForPerson(tree.id, PersonId(luis), relative.id)
-        assertEquals("2010", luisEvents.single().date?.displayText)
+        assertEquals("2010", luisEvents.single().date?.value)
     }
 
     @Test
@@ -196,7 +196,7 @@ class LivingPrivacyTest {
 
         // A hidden child doesn't hide the parents' union dates.
         val grandparents = unions.getValue(grandparentsUnion)
-        assertEquals("1950", grandparents.startDate?.displayText)
+        assertEquals("1950", grandparents.startDate?.value)
         assertEquals(listOf(carmen), grandparents.children.map { it.childId })
     }
 

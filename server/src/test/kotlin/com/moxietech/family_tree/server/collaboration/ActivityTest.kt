@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.server.collaboration
 
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.activity.RevertStatus
@@ -474,7 +477,7 @@ class ActivityTest {
         val back = UnionService.listUnions(f.treeId, Actor.OWNER.id).single()
         assertEquals("MARRIED", back.type)
         assertNull(back.endReason)
-        assertEquals("1975", back.startDate?.displayText)
+        assertEquals("1975", back.startDate?.value)
         assertNull(back.endDate)
 
         // Unlinking the child, then restoring the link with its relation.
@@ -503,19 +506,58 @@ class ActivityTest {
         assertEquals(setOf(f.id("mum"), f.id("dad")), setOfNotNull(restored.partner1Id, restored.partner2Id))
     }
 
+    /**
+     * FT-140: audit snapshots are immutable, so one written before ISO dates holds the old
+     * written form. Test only: this rewrites an entry's snapshot into that form.
+     */
+    private fun legacySnapshot(entryId: String, key: String, text: String) {
+        val id = UUID.fromString(entryId)
+        val before = json.parseToJsonElement(dataSource.query("select before_json from audit_log where id = ?", id)!!).jsonObject
+        val legacy = JsonObject(before + (key to JsonObject(mapOf("displayText" to JsonPrimitive(text), "earliestIso" to JsonNull, "latestIso" to JsonNull))))
+        dataSource.query("update audit_log set before_json = ? where id = ? returning id", legacy.toString(), id)
+    }
+
+    @Test
+    fun `a snapshot written before ISO dates reverts through the converter, and an unreadable one isn't offered`() = api {
+        val f = newFamily()
+        val owner = Actor.OWNER.id
+        val event = EventService.createEvent(f.treeId, owner, CreateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "1980"))
+        val updated = EventService.updateEvent(
+            f.treeId, EventId(event.id), owner,
+            UpdateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "1981", version = event.version),
+        )
+        legacySnapshot(client.latest(f, event.id, "UPDATE").id, "date", "abt 1980")
+        val update = client.latest(f, event.id, "UPDATE")
+        assertEquals(RevertStatus.AVAILABLE.name, update.revert)
+        client.revert(f, update).decoded<ActivityEntryDto>()
+        assertEquals("1980~", EventService.listEventsForPerson(f.treeId, PersonId(f.id("kid")), owner).single().date?.value, "written back in ISO form")
+
+        val current = EventService.listEventsForPerson(f.treeId, PersonId(f.id("kid")), owner).single()
+        EventService.updateEvent(
+            f.treeId, EventId(event.id), owner,
+            UpdateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "1982", version = current.version),
+        )
+        legacySnapshot(client.latest(f, event.id, "UPDATE").id, "date", "sometime in spring")
+        val unreadable = client.latest(f, event.id, "UPDATE")
+        assertEquals(RevertStatus.UNSUPPORTED.name, unreadable.revert, "no Revert offered")
+        client.revert(f, unreadable).expectError(HttpStatusCode.Conflict, "This change can't be reverted", "unreadable snapshot date")
+        assertEquals("1982", EventService.listEventsForPerson(f.treeId, PersonId(f.id("kid")), owner).single().date?.value, "nothing changed")
+        assertEquals(updated.id, event.id)
+    }
+
     @Test
     fun `events, places, sources and citations revert, and a vanished reference is a 409`() = api {
         val f = newFamily()
         val owner = Actor.OWNER.id
         val place = PlaceService.createPlace(f.treeId, owner, CreatePlaceRequest("Madrid", hierarchy = "Spain"))
-        val event = EventService.createEvent(f.treeId, owner, CreateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "abt 1980", placeId = place.id))
+        val event = EventService.createEvent(f.treeId, owner, CreateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "1980~", placeId = place.id))
         EventService.updateEvent(
             f.treeId, EventId(event.id), owner,
             UpdateEventRequest(personId = f.id("kid"), type = "BIRTH", date = "1981", placeId = null, notes = "n", version = event.version),
         )
         client.revert(f, client.latest(f, event.id, "UPDATE")).decoded<ActivityEntryDto>()
         val back = EventService.listEventsForPerson(f.treeId, PersonId(f.id("kid")), owner).single()
-        assertEquals("abt 1980", back.date?.displayText)
+        assertEquals("1980~", back.date?.value)
         assertEquals(place.id, back.place?.id)
         assertNull(back.notes)
 
@@ -528,7 +570,7 @@ class ActivityTest {
         SourceService.updateSource(f.treeId, SourceId(source.id), owner, UpdateSourceRequest("Parish register", "CHURCH_RECORD", author = "Fr. A", version = source.version))
         client.revert(f, client.latest(f, source.id, "UPDATE")).decoded<ActivityEntryDto>()
         val sourceBack = SourceService.listSources(f.treeId, owner).single()
-        assertEquals(listOf("Parish book", null, "1980"), listOf(sourceBack.title, sourceBack.author, sourceBack.date?.displayText))
+        assertEquals(listOf("Parish book", null, "1980"), listOf(sourceBack.title, sourceBack.author, sourceBack.date?.value))
 
         val citation = CitationService.createCitation(f.treeId, owner, CreateCitationRequest(source.id, "EVENT", event.id, page = "p. 4", confidence = 2))
         val uncited = client.revert(f, client.latest(f, citation.id, "CREATE")).decoded<ActivityEntryDto>()

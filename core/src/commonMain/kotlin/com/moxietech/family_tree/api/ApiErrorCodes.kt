@@ -38,6 +38,19 @@ object ApiErrorCodes {
      * version has no code.
      */
     const val RECORD_REFERENCED = "RECORD_REFERENCED"
+
+    /**
+     * FT-140: `400`: a date field isn't a valid ISO 8601 / EDTF date (`IsoDates`). The message
+     * names the field; nothing was written.
+     */
+    const val INVALID_DATE = "INVALID_DATE"
+
+    /**
+     * FT-140: `409` on approving a change proposal queued before ISO dates whose date couldn't
+     * be converted. The proposal is unchanged; the reviewer can reject it and the proposer
+     * submit it again.
+     */
+    const val PROPOSAL_DATE_UNREADABLE = "PROPOSAL_DATE_UNREADABLE"
 }
 
 /** The part of an error response a client reads: its [code], when the server gave one. */

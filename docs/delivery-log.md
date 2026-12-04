@@ -9,6 +9,87 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-140 Store dates as ISO 8601 and validate them in the API
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-140-iso-dates`. The user asked for FT-140 next (2026-12-04); decisions in the
+decisions table, "Dates: storage, validation and format".
+
+- **`:core`:**
+  - `format/IsoDates` parses and validates the stored forms and computes the sortable
+    bounds: exact, month and year (`1901-03-12`, `1901-03`, `1901`, `-0044`), about (`1890~`,
+    ±2 years as before), before `[..x]`, after `[x..]`, between `[a..b]` (one date in the
+    range), and periods `a/b`, `a/..`, `../b` (something that lasted, never confused with a
+    range). Each date has exactly one spelling, so a stored value is its own canonical form.
+    Impossible days, reversed ranges and dates outside PostgreSQL's `date` range are invalid.
+  - `format/DateText` reads the old written forms ("12 Mar 1901", "abt 1890", "bet 1880 and
+    1885", English or Spanish month abbreviations, plus "from … to …") into ISO and writes
+    ISO back in that form. It is used for compatibility (migration, revert snapshots) and
+    as the editor's interim entry syntax until FT-131.
+  - `format/DateDisplay` shows a stored date in words with `DateLabels` supplied by the
+    client from its resources ("about 1890", "between 1880 and 1885", "1880–1885",
+    "45 BC"); never the raw value, never an invented part.
+  - `GedcomDateParser` is removed. `GedcomDate.value` and `GedcomDateDto.value` replace
+    `displayText`; the DTO still reads the old name (`@JsonNames`), so audit snapshots and
+    offline copies decode.
+  - `ApiErrorCodes.INVALID_DATE` and `PROPOSAL_DATE_UNREADABLE`.
+- **Server:**
+  - `graph/DateFields` validates every date field: union start and end (create, update, the
+    one-step save), event date, source date. Anything else is a `400` `INVALID_DATE` naming
+    the field, before anything is written or queued. Blank is no date, as before.
+  - Responses carry the ISO value and its bounds.
+  - **Migration `V14__IsoDates` (Kotlin, the same `:core` conversion):**
+    - stored union, event and source dates become ISO with bounds recomputed, versions
+      kept; unreadable ones are cleared (user decision: test data);
+    - pending proposals' date keys are converted, an unreadable one left as it was;
+    - decided proposals and audit snapshots are untouched.
+  - **Revert:** reads snapshot dates through `DateText`. A snapshot date it can't read makes
+    the entry `UNSUPPORTED` (`ActivityRules.unreadableDate`: no *Revert*, a `409` if
+    forced).
+  - **Approval:** a proposal whose payload date isn't valid is a `409`
+    `PROPOSAL_DATE_UNREADABLE`, and the proposal is kept unchanged.
+- **Clients:**
+  - Every place a date is shown goes through `ui/Dates.kt` `shownDate` (`DateDisplay` with
+    EN/ES `date_*` labels): the person page's header, timeline, family list and sources,
+    the family line in the editor and the family details, and proposed and referenced dates
+    in the proposals panel.
+  - The relationship editor shows an edited date in the written form (`DateText.entryText`)
+    and sends what is typed as ISO (`DateText.toIso`).
+  - A date it can't read marks its field and blocks Save (`EditorProblem.INVALID_DATE`,
+    localized); the hint lists the forms, including ranges and periods.
+- **Web-only bugs caught by the JS tests:** JavaScript regexes with the unicode flag refuse
+  a bare `]`, and support no inline `(?i)` flag. Both are fixed: every `]` is escaped, and
+  `RegexOption.IGNORE_CASE` is used instead (the latter came over from the old parser).
+- **Tests added:**
+  - `:core`: `IsoDatesTest` (7: every form round-trips, bounds per precision and qualifier,
+    range versus period, refused forms, leap days, historical years and storage limits),
+    `DateTextTest` (4: old forms converted with the same meaning, ISO passes through,
+    unreadable stays null, entry text round-trips), `DateDisplayTest` (3: words in EN and
+    ES, BC years, legacy and unreadable values).
+  - Server, invalid dates: a route test sending five unreadable dates to all seven date
+    fields (`400` `INVALID_DATE` naming the field, nothing written or audited), blank
+    clearing a date, and all eleven forms accepted. The storage-limit test now uses
+    `-4713-11-24` and `9999-12-31`, and refuses the day before the first.
+  - Server, saved history: `IsoDatesMigrationTest` (V14 over sample rows, proposals and an
+    audit snapshot); revert of a pre-ISO snapshot (converted) and of an unreadable one
+    (unavailable, nothing changed); a proposal with an unreadable date refused before
+    queuing, and one left unconvertible by the migration refused on approval and kept.
+  - Client: `RelationshipEditorTest` (typed forms sent as ISO, unreadable forms blocking
+    Save, an edited partnership prefilled in the written form and saved unchanged),
+    `HttpFamilyTreeApiTest` (the new `value` and the old `displayText` both decode), and
+    rendered `ui/DateDisplayRenderTest` (EN and ES words, no ISO text on screen).
+- **Verified:** `./gradlew :core:jvmTest :core:jsTest :core:wasmJsTest :server:test
+  :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:wasmJsTest
+  :app:shared:jsBrowserTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 116 on JVM, JS and Wasm (123 before, with the
+  old parser's 21 tests replaced by 14), server 283, shared JVM 412, Android host 359, Wasm
+  browser 341, JS browser 341; the JS compile, the Android debug build and the desktop
+  compile.
+- **Not run:** the migration against a real (non-test) database, and a browser walkthrough
+  of the editor and person page, which needs the shared server and Keycloak. The iOS build
+  (no Mac).
+- **Next:** FT-141 (date-format preference), then FT-131 (picker and entry).
+
 ## 2026-12-04 — FT-130 Scroll relationship forms with fixed actions
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3550,7 +3631,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (53)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
+**Done (54)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (19)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3607,6 +3688,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
 | — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Done |
 | — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Done |
+| — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3632,7 +3714,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Draft |
 | — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Draft |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
@@ -3647,8 +3728,8 @@ E9 records the web improvements requested on 2026-12-04. Its interaction decisio
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
 were done first at the user's request (2026-12-04); the remaining drafts have no
 execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
-sequence FT-140 (ISO 8601 storage and API validation) → FT-141 (date-format preference)
-→ FT-131 (picker and entry) → FT-132 → FT-133.
+sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
+(date-format preference) → FT-131 (picker and entry) → FT-132 → FT-133.
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3668,7 +3749,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134 and FT-130 done (2026-12-04); the other stories are unscheduled drafts |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130 and FT-140 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -5129,7 +5210,7 @@ accessibility tools were actually verified.
 ### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. FT-129, FT-134 and FT-130 are built (2026-12-04); the other stories are still planning only,
+decisions table. FT-129, FT-134, FT-130 and FT-140 are built (2026-12-04); the other stories are still planning only,
 with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
@@ -5186,7 +5267,7 @@ for the longest child/relationship form and an expanded validation state.
 
 #### FT-140 — Store dates as ISO 8601 and validate them in the API
 
-`Draft · P2 · E9` · **Depends on:** nothing new; FT-131 and FT-141 build on it.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-140-store-dates-as-iso-8601-and-validate-them-in-the-api)) · **Depends on:** nothing new; FT-131 and FT-141 build on it.
 
 **User story.** As the product, I store every date in one language-neutral standard
 form, so what is shown on screen never depends on how it was stored, and the API never
@@ -5616,7 +5697,9 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 [`V7__grants.sql`](../server/src/main/resources/db/migration/V7__grants.sql),
 [`V8__grant_side_direction.sql`](../server/src/main/resources/db/migration/V8__grant_side_direction.sql),
 [`V9__invitations.sql`](../server/src/main/resources/db/migration/V9__invitations.sql) …
-[`V13__union_end_reason_and_write_requests.sql`](../server/src/main/resources/db/migration/V13__union_end_reason_and_write_requests.sql).
+[`V13__union_end_reason_and_write_requests.sql`](../server/src/main/resources/db/migration/V13__union_end_reason_and_write_requests.sql),
+[`V14__IsoDates.kt`](../server/src/main/kotlin/db/migration/V14__IsoDates.kt) (FT-140, a Kotlin
+migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath).
 
 ### Entity-relationship diagram
 
@@ -5900,8 +5983,9 @@ recorded with one known partner). `type` constrained to
 `end_reason = 'DIVORCE'`, end date and version unchanged). `end_reason` (V13, nullable) is
 `UNKNOWN`/`DIVORCE`/`SEPARATION`/`DEATH`. A `check` forbids a union with the same
 person as both partners. Dates are stored three ways per bound
-(`*_text`, `*_earliest`, `*_latest`) so the GEDCOM-style free text a researcher entered
-is preserved alongside a sortable range. Both partners must be in the union's tree (V2).
+(`*_text`, `*_earliest`, `*_latest`): since V14 (FT-140) `*_text` holds the ISO 8601 / EDTF
+value (`1901-03-12`, `1890~`, `[..1901]`, `[1880..1885]`, `1880/1885` …; union, event and
+source alike), with its sortable range beside it. Both partners must be in the union's tree (V2).
 The `*_earliest`/`*_latest` columns (union, event, source) stay PostgreSQL `date`, but
 Exposed maps them with `db/GedcomDateColumnType`. It writes a `date`-typed `PGobject`
 holding PostgreSQL's own text (for example `4714-11-24 BC`) and reads through the

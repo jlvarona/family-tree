@@ -11,6 +11,10 @@ import kotlin.test.assertTrue
 
 class DuplicatePersonScorerTest {
 
+    /** A date written the pre-FT-140 way, through the converter into its stored ISO form and bounds. */
+    private fun dateOf(text: String) = com.moxietech.family_tree.format.DateText.toIso(text)?.let { com.moxietech.family_tree.format.IsoDates.toGedcomDate(it) }
+
+
     private fun existing(givenNames: String, surnamePaternal: String?) = Person(
         id = PersonId("existing"),
         treeId = TreeId("t1"),
@@ -31,10 +35,10 @@ class DuplicatePersonScorerTest {
             candidateGivenNames = "Juan",
             candidateSurnamePaternal = "Perez",
             candidateSurnameMaternal = null,
-            candidateBirthDate = GedcomDateParser.parse("1890"),
+            candidateBirthDate = dateOf("1890"),
             candidateParentIds = emptySet(),
             existing = existing("Juan", "Perez"),
-            existingBirthDate = GedcomDateParser.parse("1890"),
+            existingBirthDate = dateOf("1890"),
             existingParentIds = emptySet(),
         )
         assertTrue(score >= DuplicatePersonScorer.WARNING_THRESHOLD, "expected >= threshold, got $score")
@@ -46,10 +50,10 @@ class DuplicatePersonScorerTest {
             candidateGivenNames = "Zoe",
             candidateSurnamePaternal = "Nguyen",
             candidateSurnameMaternal = null,
-            candidateBirthDate = GedcomDateParser.parse("1990"),
+            candidateBirthDate = dateOf("1990"),
             candidateParentIds = emptySet(),
             existing = existing("Juan", "Perez"),
-            existingBirthDate = GedcomDateParser.parse("1890"),
+            existingBirthDate = dateOf("1890"),
             existingParentIds = emptySet(),
         )
         assertTrue(score < DuplicatePersonScorer.WARNING_THRESHOLD, "expected < threshold, got $score")

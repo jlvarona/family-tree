@@ -25,7 +25,7 @@ the starter screen. See the delivery log for the exact cut line.
 
 | Module | What it is |
 | --- | --- |
-| [`core/`](./core/src) | Domain types, DTOs, validation, date parsing, name formatting — pure Kotlin, no I/O, shared by every target. Start in [`commonMain`](./core/src/commonMain/kotlin). |
+| [`core/`](./core/src) | Domain types, DTOs, validation, ISO 8601 / EDTF dates (parsing, conversion, display), name formatting — pure Kotlin, no I/O, shared by every target. Start in [`commonMain`](./core/src/commonMain/kotlin). |
 | [`server/`](./server/src/main/kotlin) | The Ktor server: routing, Postgres persistence (Exposed + Flyway), Keycloak OIDC auth. |
 | [`app/shared/`](./app/shared/src) | Compose Multiplatform UI, view models, API client — shared by Android/iOS/desktop/web. [`commonMain`](./app/shared/src/commonMain/kotlin) first; platform folders (`androidMain`, `iosMain`, `jvmMain`, `jsMain`, `wasmJsMain`) only for `expect`/`actual` code, and `webMain` (shared by JS and Wasm) for the browser wiring. |
 | [`app/androidApp/`](./app/androidApp), [`app/desktopApp/`](./app/desktopApp), [`app/webApp/`](./app/webApp), [`app/iosApp/`](./app/iosApp) | Thin per-platform entry points. |

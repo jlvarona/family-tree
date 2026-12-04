@@ -348,7 +348,7 @@
     <string name="editor_swap">Intercambiar padre o madre e hijo o hija</string>
     <string name="editor_relationship_type">Relación</string>
     <string name="editor_start_date">Fecha de inicio</string>
-    <string name="editor_date_hint">Exacta o aproximada, por ejemplo 1998, abt 1890 o 12 Mar 2004.</string>
+    <string name="editor_date_hint">Exacta o incierta, por ejemplo 1998, 12 Mar 2004, abt 1890, bef 1900, bet 1880 and 1885 o from 1880 to 1885.</string>
     <string name="editor_ended_question">¿Ha terminado esta relación?</string>
     <string name="editor_not_ended">No ha terminado o no se sabe</string>
     <string name="editor_ended">Terminó</string>
@@ -479,4 +479,26 @@
     <!-- FT-134: recuperación de errores -->
     <string name="back_to_trees">Volver a tus árboles</string>
     <string name="error_unexpected">Algo salió mal. Inténtalo de nuevo en un momento.</string>
+    <!-- FT-140: cómo se muestran las fechas guardadas -->
+    <string name="date_month_1">ene</string>
+    <string name="date_month_2">feb</string>
+    <string name="date_month_3">mar</string>
+    <string name="date_month_4">abr</string>
+    <string name="date_month_5">may</string>
+    <string name="date_month_6">jun</string>
+    <string name="date_month_7">jul</string>
+    <string name="date_month_8">ago</string>
+    <string name="date_month_9">sept</string>
+    <string name="date_month_10">oct</string>
+    <string name="date_month_11">nov</string>
+    <string name="date_month_12">dic</string>
+    <string name="date_about">hacia %1$s</string>
+    <string name="date_before">antes de %1$s</string>
+    <string name="date_after">después de %1$s</string>
+    <string name="date_between">entre %1$s y %2$s</string>
+    <string name="date_period">%1$s–%2$s</string>
+    <string name="date_period_from">desde %1$s</string>
+    <string name="date_period_to">hasta %1$s</string>
+    <string name="date_bc">%1$s a. C.</string>
+    <string name="editor_problem_invalid_date">No se puede leer una fecha. Escríbela como 1998, abt 1890, 12 Mar 2004, bet 1880 and 1885 o from 1880 to 1885.</string>
 </resources>
