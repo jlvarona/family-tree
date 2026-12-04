@@ -18,6 +18,13 @@ internal expect fun windowAssign(url: String)
 internal expect fun windowReplaceState(url: String)
 internal expect fun windowSetHash(hash: String)
 internal expect fun windowOnHashChange(listener: () -> Unit)
+internal expect fun windowHistoryBack()
+
+/** FT-116: one `beforeunload` listener, installed on first use, asks only while [on]. */
+internal expect fun windowSetLeaveWarning(on: Boolean)
+
+/** FT-116: one hidden polite `aria-live` element, created on first use, says [text]. */
+internal expect fun windowAnnounce(text: String)
 
 /** False when sessionStorage throws (blocked site data, some private modes). */
 internal expect fun sessionStorageWorks(): Boolean
@@ -59,6 +66,14 @@ internal class WindowBridge : BrowserBridge {
     override fun setHash(hash: String) = windowSetHash(hash)
 
     override fun onHashChange(listener: () -> Unit) = windowOnHashChange(listener)
+
+    override val unwindsWithHistory: Boolean get() = true
+
+    override fun historyBack() = windowHistoryBack()
+
+    override fun setLeaveWarning(on: Boolean) = windowSetLeaveWarning(on)
+
+    override fun announce(text: String) = windowAnnounce(text)
 
     override fun sessionGet(key: String): String? {
         if (!sessionStorageWorks()) throw BrowserFeatureException("sessionStorage")

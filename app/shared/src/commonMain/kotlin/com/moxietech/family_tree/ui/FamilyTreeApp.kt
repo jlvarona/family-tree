@@ -1,5 +1,11 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -74,9 +80,12 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
         // FT-020: phone-width windows get the compact layouts (LocalCompact). The safe-drawing
         // padding keeps content clear of an app's status and navigation bars; on the web and
         // the desktop it is zero.
-        Surface(Modifier.fillMaxSize(), color = Palette.background) {
+        // FT-116 (§6): Escape unwinds like Back (the editor, a menu or pane, then the selection)
+        // and never leaves the screen; a field or menu that uses Escape itself gets it first.
+        Surface(Modifier.fillMaxSize().onKeyEvent { escapeCloses(it, controller) }, color = Palette.background) {
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                CompositionLocalProvider(LocalCompact provides isCompactWidth(maxWidth)) {
+                // FT-116: live-region texts are also announced through the platform (the web).
+                CompositionLocalProvider(LocalCompact provides isCompactWidth(maxWidth), LocalAnnouncer provides controller::announce) {
                     when (val auth = state.auth) {
                         AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
                         is AuthState.SignedOut ->
@@ -88,6 +97,10 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
         }
     }
 }
+
+/** FT-116: Escape closes what is open on the screen; with nothing open it does nothing. */
+internal fun escapeCloses(event: KeyEvent, controller: FamilyTreeController): Boolean =
+    event.type == KeyEventType.KeyDown && event.key == Key.Escape && controller.closeTopPane()
 
 @Composable
 private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: () -> Unit) {

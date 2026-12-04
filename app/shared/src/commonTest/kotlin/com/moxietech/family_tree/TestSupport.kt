@@ -43,6 +43,10 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
     override fun replaceUrl(url: String) {
         replacedUrls += url
         this.url = url
+        if (withHistory) {
+            startHistory()
+            entries[position] = url
+        }
     }
 
     override fun navigate(url: String) {
@@ -50,7 +54,62 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
     }
 
     override fun setHash(hash: String) {
+        if (withHistory) startHistory()
         url = url.substringBefore('#') + "#" + hash
+        if (withHistory) {
+            while (entries.lastIndex > position) entries.removeAt(entries.lastIndex)
+            entries += url
+            position++
+        }
+    }
+
+    /**
+     * FT-116: a browser history (the web's `unwindsWithHistory`). [setHash] adds an entry
+     * (without the hashchange a browser also sends for it, which changes nothing there),
+     * [replaceUrl] rewrites the current one, and [back] / [forward] are the browser's
+     * buttons, which announce the change. Off by default, as the existing tests expect.
+     */
+    var withHistory = false
+    override val unwindsWithHistory: Boolean get() = withHistory
+    private val entries = mutableListOf<String>()
+    private var position = -1
+    var historyBacks = 0
+    var warnsOnLeave = false
+
+    /** The history's URLs' fragments, oldest first, and the current one's index. */
+    val history: List<String> get() = entries.map { it.substringAfter('#', "") }
+    val historyPosition: Int get() = position
+
+    private fun startHistory() {
+        if (entries.isEmpty()) {
+            entries += url
+            position = 0
+        }
+    }
+
+    override fun historyBack() {
+        historyBacks++
+        back()
+    }
+
+    override fun setLeaveWarning(on: Boolean) {
+        warnsOnLeave = on
+    }
+
+    fun back() {
+        startHistory()
+        if (position == 0) return
+        position--
+        url = entries[position]
+        hashListeners.forEach { it() }
+    }
+
+    fun forward() {
+        startHistory()
+        if (position == entries.lastIndex) return
+        position++
+        url = entries[position]
+        hashListeners.forEach { it() }
     }
 
     override fun onHashChange(listener: () -> Unit) {

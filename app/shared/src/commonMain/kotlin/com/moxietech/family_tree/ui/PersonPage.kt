@@ -181,8 +181,6 @@ import family_tree.app.shared.generated.resources.notice_relationship_queued
 import family_tree.app.shared.generated.resources.notice_relationship_removed
 import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -374,12 +372,13 @@ private fun PageNotice(notice: Notice, onDismiss: () -> Unit, modifier: Modifier
         Notice.RemovalQueued -> Res.string.notice_removal_queued
         else -> return
     }
+    val message = stringResource(text)
     Row(
         modifier = modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium)
-            .padding(horizontal = 16.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
+            .padding(horizontal = 16.dp, vertical = 8.dp).announced(message),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(stringResource(text), color = Palette.accent, modifier = Modifier.weight(1f))
+        Text(message, color = Palette.accent, modifier = Modifier.weight(1f))
         TextButton(onClick = onDismiss) { Text(stringResource(Res.string.dismiss)) }
     }
 }

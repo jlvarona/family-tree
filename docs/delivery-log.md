@@ -9,6 +9,67 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-116 Web: pointer, keyboard, touch, and browser navigation
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-116-web-navigation`.
+
+- **Decided by the user (2026-12-03):**
+  - The web editor stays in the side panel's place on wider windows (FT-115), not an
+    anchored popover: it never clips and keeps the draft preview visible. Design doc §5
+    updated.
+  - Browser Back follows §6 in full, deselecting too: one marked history entry while
+    anything is open or selected.
+  - A changed draft makes the browser ask before a reload or tab close.
+- **Connection handle** (`ui/TreeCanvas.kt` `ConnectHandles`, wired by `TreeScreenView`
+  on wider layouts for editors while no flow is open): a round **+** on the top-right corner
+  of the selected, hovered or focused card (none on private placeholders), a named button
+  after its card in the tab order. Pressing it opens *Connect to…*; dragging draws a dashed
+  line, outlines the person or family under the pointer, shows a drop hint, and on release
+  calls FT-115's `drop` through the hit index (overlaps ask "Which one?"; the source itself
+  does nothing). Phones keep the tap path; scrolling, zoom and selection are unchanged.
+- **Browser Back / Forward** (`FamilyTreeController.topLayer`, `syncHistory`,
+  `onLocationChanged`; `Route.withOpenMarker`; `BrowserBridge.unwindsWithHistory` /
+  `historyBack`): `closeTopPane` now reads one layer order shared with the history sync.
+  On the web, while that order has something open, the current entry is a marked copy of
+  the route (`…?open=1`) on top of the plain one: Back removes it and closes one step (the
+  discard question and Back-keeps-editing included), and an entry is added again while
+  something remains; closing on screen removes it (`history.back()`), so Back never needs
+  an extra press; Forward to a left entry and a reload of a marked address only unmark it,
+  so nothing reopens and no save is replayed. The apps' Back is unchanged.
+- **Escape** (`escapeCloses` at the app root) unwinds like Back and never leaves the screen.
+- **Leave prompt** (`BrowserBridge.setLeaveWarning`, one `beforeunload` listener): on while
+  the draft has changes; cleared before signing out.
+- **Focus return** (`TreeViewport.returnFocusTo`): when the editor or drop menu closes, the
+  card the flow started from takes the keyboard focus.
+- **Screen readers on the web:** Compose 1.12's DOM mirror carries names, roles and click
+  actions but not live regions, so every live-region text (notices, editor problems and
+  errors, the pick-on-tree prompt, the drop menu, removal messages) also goes through
+  `Modifier.announced` / `LocalAnnouncer` to `BrowserBridge.announce`, a hidden polite
+  `aria-live` element on the web (a no-op on the apps, whose live regions work).
+- **Layout:** the editor and family details scroll, and the app root already pads for the
+  on-screen keyboard (`safeDrawing`); popups are Compose's own, kept in the window.
+- **Strings (EN/ES):** `connect_handle_label`, `connect_drag_hint`.
+- **Tests added:** 8 controller tests with a browser history in `FakeBridge` (Back
+  deselects before leaving; the discard question and Back keeps editing, Forward replays
+  nothing, no save; closing on screen removes the entry; Forward to a left entry; a reloaded
+  marked address; leaving for a person page and back; sign-out clears the leave prompt; the
+  apps add no entries); `RouteTest` marker; rendered `jvmTest` `ui/ConnectHandleTest` (10:
+  selected handle opens *Connect to…*, hover shows it, none for viewers or placeholders,
+  drags to a person, a family and empty canvas, back on the source, the drop hint, focus
+  return) and an announcer check in `ui/PersonPageFamilyTest`.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 363 (343 before), Android
+  host 337, Wasm browser 319; the JS compile, the Android debug build and the desktop
+  compile. No server change, so `:server:test` wasn't rerun. **Not run:** the browser
+  end-to-end walkthrough (mouse, keyboard, narrow touch simulation, a real screen reader,
+  Back/Forward in Chrome, Firefox and Safari) against a running stack, and the iOS build.
+- **Known limits:** the drag works with a mouse or a finger on the handle, but phone widths
+  show no handles by design; live regions on the web rely on the hidden announcer, since
+  the Compose DOM mirror doesn't carry them; the leave prompt's text is the browser's own.
+- **Next:** FT-117 (Android), FT-118 (iOS), then FT-121.
+
 ## 2026-12-03 — FT-120 Inspect, edit and remove existing relationships
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3164,7 +3225,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (48)** · **In progress (0)** · **To do (18)** · **Blocked (0)** · **Draft (7)**
+**Done (49)** · **In progress (0)** · **To do (17)** · **Blocked (0)** · **Draft (7)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3216,7 +3277,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
 | — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
 | — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
-| 22 | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | To do |
+| — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
 | 23 | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | To do |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
@@ -4256,7 +4317,7 @@ trees; manual pointer/touch checks are owned by FT-116–FT-118.
 
 #### FT-116 — Web: pointer, keyboard, touch, and browser navigation
 
-`To do · P2 · #22 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`Done · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As a browser user, I can connect people with a mouse, touch, or
 keyboard and navigate the editor without losing work unexpectedly.

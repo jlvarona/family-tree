@@ -432,6 +432,8 @@
     <string name="drop_new_partner">New person as %1$s’s partner</string>
     <string name="drop_new_child">New person as %1$s’s child</string>
     <string name="drop_new_parent">New person as %1$s’s parent</string>
+    <string name="connect_handle_label">Connect %1$s to someone: drag to a person or a family, or press to choose</string>
+    <string name="connect_drag_hint">Drop on a person or a family to connect, or on empty space to add a new person.</string>
     <!-- FT-120: family details and removing relationships -->
     <string name="family_details_title">Family details</string>
     <string name="family_details_close">Close family details</string>

@@ -19,6 +19,14 @@ private fun jsSetHash(hash: String): Unit = js("(function () { window.location.h
 private fun jsOnHashChange(listener: () -> Unit): Unit =
     js("window.addEventListener('hashchange', function () { listener(); })")
 
+private fun jsHistoryBack(): Unit = js("window.history.back()")
+
+private fun jsSetLeaveWarning(on: Boolean): Unit =
+    js("(function () { window.__familyTreeLeaveWarning = on; if (!window.__familyTreeLeaveListener) { window.__familyTreeLeaveListener = true; window.addEventListener('beforeunload', function (e) { if (window.__familyTreeLeaveWarning) { e.preventDefault(); e.returnValue = ''; } }); } })()")
+
+private fun jsAnnounce(text: String): Unit =
+    js("(function () { try { var el = document.getElementById('family-tree-announcer'); if (!el) { el = document.createElement('div'); el.id = 'family-tree-announcer'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); el.style.cssText = 'position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;'; document.body.appendChild(el); } el.textContent = ''; window.setTimeout(function () { el.textContent = text; }, 50); } catch (e) { } })()")
+
 private fun jsSessionWorks(): Boolean =
     js("(function () { try { var k = '__family_tree_probe__'; window.sessionStorage.setItem(k, '1'); window.sessionStorage.removeItem(k); return true; } catch (e) { return false; } })()")
 
@@ -49,6 +57,9 @@ internal actual fun windowAssign(url: String) = jsAssign(url)
 internal actual fun windowReplaceState(url: String) = jsReplaceState(url)
 internal actual fun windowSetHash(hash: String) = jsSetHash(hash)
 internal actual fun windowOnHashChange(listener: () -> Unit) = jsOnHashChange(listener)
+internal actual fun windowHistoryBack() = jsHistoryBack()
+internal actual fun windowSetLeaveWarning(on: Boolean) = jsSetLeaveWarning(on)
+internal actual fun windowAnnounce(text: String) = jsAnnounce(text)
 internal actual fun sessionStorageWorks(): Boolean = jsSessionWorks()
 internal actual fun sessionStorageGet(key: String): String? = jsSessionGet(key)
 internal actual fun sessionStorageSet(key: String, value: String): Boolean = jsSessionSet(key, value)

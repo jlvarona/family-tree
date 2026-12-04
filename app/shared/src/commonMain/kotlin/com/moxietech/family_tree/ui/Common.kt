@@ -1,5 +1,10 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -208,4 +213,18 @@ internal fun <T> Picker(
             }
         }
     }
+}
+
+/** FT-116: speaks a live-region text where the platform's live regions don't (the web), see [announced]. */
+internal val LocalAnnouncer = staticCompositionLocalOf<(String) -> Unit> { {} }
+
+/**
+ * A polite live region whose [text] is also announced through [LocalAnnouncer] each time it
+ * changes, so results, errors and prompts reach screen readers on the web too (FT-116).
+ */
+@Composable
+internal fun Modifier.announced(text: String): Modifier {
+    val announce = LocalAnnouncer.current
+    LaunchedEffect(text) { announce(text) }
+    return semantics { liveRegion = LiveRegionMode.Polite }
 }

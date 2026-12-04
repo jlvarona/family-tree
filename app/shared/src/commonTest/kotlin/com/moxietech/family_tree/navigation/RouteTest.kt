@@ -88,4 +88,21 @@ class RouteTest {
             assertEquals(null, InvitationLink.parse(fragment), fragment)
         }
     }
+
+    @Test
+    fun theOpenMarkerLeavesTheRouteAsItIs() {
+        val side = Route.Tree("t1", TreeViewKind.SIDE, "p1").toFragment()
+        val marked = Route.withOpenMarker(side)
+        assertEquals("/trees/t1?view=side&root=p1&open=1", marked)
+        assertEquals(Route.parse(side), Route.parse(marked), "FT-116: the marker is not part of the route")
+        assertEquals(side, Route.withoutOpenMarker(marked))
+        assertEquals(marked, Route.withOpenMarker(marked), "added once")
+
+        val person = Route.Person("t1", "p1").toFragment()
+        assertEquals("$person?open=1", Route.withOpenMarker(person))
+        assertEquals(Route.Person("t1", "p1"), Route.parse("$person?open=1"))
+        assertEquals(person, Route.withoutOpenMarker("$person?open=1"))
+        assertEquals(false, Route.hasOpenMarker(person))
+        assertEquals(false, Route.hasOpenMarker("/trees/t1?opened=1"), "only the marker itself counts")
+    }
 }

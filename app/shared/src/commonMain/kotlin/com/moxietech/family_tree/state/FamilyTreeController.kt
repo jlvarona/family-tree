@@ -51,6 +51,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -94,11 +96,29 @@ class FamilyTreeController(
     private var subject: String? = null
     private var nextInstance = 1L
 
+    /**
+     * FT-116: the history entries (marked fragments) this page added for something open
+     * ([Route.withOpenMarker]); a Back that leaves one unwinds a step, and one this page didn't
+     * add (a reload, Forward after it was left) is only unmarked.
+     */
+    private val openEntries = mutableSetOf<String>()
+
+    /** FT-116: [BrowserBridge.historyBack] was called to remove an entry; its hashchange unwinds nothing. */
+    private var removingOpenEntry = false
+
     fun start() {
         // First, before the session reads the URL: an invitation link's token leaves the
         // address bar (and so the history entry and any sign-in return route) at once.
         takeInvitationFromUrl()
         bridge.onHashChange(::onLocationChanged)
+        if (bridge.unwindsWithHistory) {
+            // FT-116: the browser's history follows what is open, and a changed draft asks
+            // before the tab reloads or closes.
+            scope.launch {
+                _state.map { HistoryKey(it.auth is AuthState.SignedIn, it.route, topLayer(it)) }.distinctUntilChanged().collect { syncHistory() }
+            }
+            scope.launch { _state.map { it.editor?.changed == true }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) } }
+        }
         scope.launch { session.state.collect { onAuth(it) } }
         scope.launch { session.start() }
     }
@@ -110,6 +130,8 @@ class FamilyTreeController(
 
     fun signOut() {
         dropInvitation()
+        // FT-116: signing out leaves the page at once; a draft it drops never asks first.
+        bridge.setLeaveWarning(false)
         resetSession()
         _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route)
         session.signOut()
@@ -121,31 +143,79 @@ class FamilyTreeController(
      * person is deselected. True when Back was used here, false when the app should go back
      * in its history instead.
      */
-    fun closeTopPane(): Boolean {
+    fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
-        if (_state.value.editor != null) return editorBack()
+        Layer.EDITOR -> editorBack()
         // FT-120 (§6): a removal's confirmation closes before the family details it belongs to;
         // while it is being sent, Back waits for the answer.
-        _state.value.removal?.let { removal ->
-            if (!removal.sending) cancelRemoval()
-            return true
-        }
-        val route = _state.value.route
+        Layer.REMOVAL -> true.also { if (_state.value.removal?.sending != true) cancelRemoval() }
+        Layer.PAGE_FAMILY -> true.also { closeFamilyDetails() }
+        Layer.DROP_MENU -> true.also { cancelDropMenu() }
+        Layer.MERGE -> true.also { cancelMerge() }
+        Layer.PROPOSALS -> true.also { closeProposals() }
+        Layer.ACTIVITY -> true.also { closeActivity() }
+        Layer.FAMILY -> true.also { selectFamily(null) }
+        Layer.PERSON -> true.also { selectPerson(null) }
+        null -> false
+    }
+
+    /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
+    private fun topLayer(state: AppState): Layer? {
+        if (state.editor != null) return Layer.EDITOR
+        if (state.removal != null) return Layer.REMOVAL
+        val route = state.route
         if (route is Route.Person) {
-            val page = _state.value.personScreen?.takeIf { isOnRoute(route, it) }
-            return if (page?.selectedFamily != null) true.also { closeFamilyDetails() } else false
+            val page = state.personScreen?.takeIf { isOnRoute(route, it) }
+            return if (page?.selectedFamily != null) Layer.PAGE_FAMILY else null
         }
-        val screen = _state.value.treeScreen?.takeIf { route is Route.Tree } ?: return false
+        val screen = state.treeScreen?.takeIf { route is Route.Tree } ?: return null
         return when {
-            screen.dropMenu != null -> true.also { cancelDropMenu() }
-            screen.merge != null -> true.also { cancelMerge() }
-            screen.proposals != null -> true.also { closeProposals() }
-            screen.activity != null -> true.also { closeActivity() }
-            screen.selectedFamily != null -> true.also { selectFamily(null) }
-            screen.selectedPersonId != null -> true.also { selectPerson(null) }
-            else -> false
+            screen.dropMenu != null -> Layer.DROP_MENU
+            screen.merge != null -> Layer.MERGE
+            screen.proposals != null -> Layer.PROPOSALS
+            screen.activity != null -> Layer.ACTIVITY
+            screen.selectedFamily != null -> Layer.FAMILY
+            screen.selectedPersonId != null -> Layer.PERSON
+            else -> null
         }
     }
+
+    private enum class Layer { EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+
+    private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
+
+    /**
+     * FT-116 (§6): on the web, while something is open on the screen shown (signed in), the
+     * current history entry is a marked copy of the route, added on top of the plain one; once
+     * nothing is open it is removed (`history.back()`, or only unmarked when this page didn't
+     * add it). So browser Back closes one thing at a time, then leaves the screen, and Forward
+     * to a marked entry reopens nothing and never replays a save.
+     */
+    private fun syncHistory() {
+        if (removingOpenEntry) return
+        val url = UrlParts(bridge.currentUrl())
+        if (!url.fragmentIsRoute || url.fragment.isEmpty()) return
+        val state = _state.value
+        if (Route.parse(url.fragment) != state.route) return
+        val open = state.auth is AuthState.SignedIn && topLayer(state) != null
+        val marked = Route.hasOpenMarker(url.fragment)
+        when {
+            open && !marked -> {
+                val entry = Route.withOpenMarker(url.fragment)
+                openEntries += entry
+                bridge.setHash(entry)
+            }
+            !open && marked && url.fragment in openEntries -> {
+                openEntries -= url.fragment
+                removingOpenEntry = true
+                bridge.historyBack()
+            }
+            !open && marked -> bridge.replaceUrl(url.base + "#" + Route.withoutOpenMarker(url.fragment))
+        }
+    }
+
+    /** FT-116: a live-region text on screen, for platforms whose live regions don't reach screen readers. */
+    fun announce(text: String) = bridge.announce(text)
 
     fun navigate(route: Route) {
         if (route != _state.value.route) bridge.setHash(route.toFragment())
@@ -1521,7 +1591,17 @@ class FamilyTreeController(
         // A link pasted into this tab while already on its join page still refreshes the page.
         val tookLink = takeInvitationFromUrl()
         val route = currentRoute()
-        if (route != _state.value.route || tookLink) showRoute(route)
+        val removedOwnEntry = removingOpenEntry
+        removingOpenEntry = false
+        if (route != _state.value.route || tookLink) {
+            showRoute(route)
+        } else if (!removedOwnEntry && bridge.unwindsWithHistory) {
+            // FT-116: the user went Back from the entry something open kept: one step unwinds
+            // (§6), and the next state decides whether the screen keeps an entry again.
+            val fragment = UrlParts(bridge.currentUrl()).fragment
+            if (!Route.hasOpenMarker(fragment) && openEntries.remove(Route.withOpenMarker(fragment))) closeTopPane()
+        }
+        if (bridge.unwindsWithHistory) syncHistory()
     }
 
     private fun showRoute(route: Route) {

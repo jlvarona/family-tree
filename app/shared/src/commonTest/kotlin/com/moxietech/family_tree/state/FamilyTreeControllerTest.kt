@@ -3157,6 +3157,161 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertEquals(listOf(TREE_ID to replacement), api.redemptions)
     }
+
+    // FT-116: browser Back and Forward on the web (§6).
+
+    /** The tree list, then the tree, in a browser history. */
+    private fun TestScope.openTreeInBrowser(): FamilyTreeController {
+        bridge.withHistory = true
+        bridge.url = "http://localhost:3000/#/"
+        val controller = controller().also { signIn() }
+        controller.navigate(Route.Tree(TREE_ID))
+        runCurrent()
+        return controller
+    }
+
+    private val treeFragment = "/trees/$TREE_ID"
+    private val openTreeFragment = "/trees/$TREE_ID?open=1"
+
+    @Test
+    fun browserBackDeselectsBeforeLeavingTheTree() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("kid")
+        runCurrent()
+        assertEquals(listOf("/", treeFragment, openTreeFragment), bridge.history, "a selection keeps one entry of its own")
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        runCurrent()
+        assertEquals(3, bridge.history.size, "still one entry, whatever else opens")
+
+        bridge.back()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.selectedFamily, "Back closes the family first")
+        assertEquals("kid", controller.state.value.treeScreen?.selectedPersonId)
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition], "the person is still selected, so the entry is back")
+
+        bridge.back()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.selectedPersonId)
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route, "deselecting stays on the tree")
+        assertEquals(treeFragment, bridge.history[bridge.historyPosition])
+
+        bridge.back()
+        runCurrent()
+        assertEquals(Route.Trees, controller.state.value.route, "with nothing open, Back leaves the tree")
+    }
+
+    @Test
+    fun browserBackAsksBeforeDiscardingAChangedDraftAndNeverSaves() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave, "a changed draft asks before the tab reloads or closes")
+
+        bridge.back()
+        runCurrent()
+        assertEquals(EditorView.ConfirmDiscard, controller.state.value.editor?.view)
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition], "the question keeps an entry for the next Back")
+        bridge.back()
+        runCurrent()
+        assertEquals(EditorView.Form, controller.state.value.editor?.view, "Back keeps editing")
+        assertEquals(UnionType.MARRIED, controller.state.value.editor?.partnership?.type)
+
+        bridge.forward()
+        runCurrent()
+        assertEquals(EditorView.Form, controller.state.value.editor?.view, "Forward replays nothing")
+
+        controller.cancelRelationshipEditor()
+        controller.discardRelationshipDraft()
+        runCurrent()
+        assertNull(controller.state.value.editor)
+        assertFalse(bridge.warnsOnLeave)
+        assertEquals(treeFragment, bridge.history[bridge.historyPosition], "the draft's entry is removed when it closes")
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertTrue(api.calls.none { it.startsWith("createUnion") }, "nothing is saved on Back or Forward")
+    }
+
+    @Test
+    fun closingOnScreenRemovesTheEntrySoBackLeavesAtOnce() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("kid")
+        runCurrent()
+        controller.selectPerson(null)
+        runCurrent()
+        assertEquals(1, bridge.historyBacks)
+        assertEquals(treeFragment, bridge.history[bridge.historyPosition])
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route, "removing the entry doesn't leave the tree")
+
+        bridge.back()
+        runCurrent()
+        assertEquals(Route.Trees, controller.state.value.route)
+    }
+
+    @Test
+    fun forwardToALeftEntryReopensNothing() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("kid")
+        runCurrent()
+        bridge.back()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.selectedPersonId)
+
+        bridge.forward()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.selectedPersonId, "the selection isn't restored")
+        assertEquals(treeFragment, bridge.history[bridge.historyPosition], "the entry is only unmarked")
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
+    @Test
+    fun aReloadedMarkedAddressOpensNothingAndIsUnmarked() = runTest {
+        bridge.withHistory = true
+        bridge.url = "http://localhost:3000/#$openTreeFragment"
+        val controller = controller().also { signIn() }
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertNull(controller.state.value.editor)
+        assertEquals("http://localhost:3000/#$treeFragment", bridge.url)
+        assertEquals(0, bridge.historyBacks)
+    }
+
+    @Test
+    fun leavingForAPersonPageAndBackKeepsTheSelectionsEntry() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("kid")
+        runCurrent()
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        bridge.back()
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertEquals("kid", controller.state.value.treeScreen?.selectedPersonId)
+        bridge.back()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.selectedPersonId, "then Back deselects")
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
+    @Test
+    fun signingOutDropsTheLeaveWarning() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave)
+        controller.signOut()
+        assertFalse(bridge.warnsOnLeave, "before the sign-out leaves the page")
+    }
+
+    @Test
+    fun theAppsKeepTheirOwnBackAndAddNoEntries() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        runCurrent()
+        assertEquals("http://localhost:3000/#$treeFragment", bridge.url)
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.treeScreen?.selectedPersonId)
+    }
 }
 
 private fun birthOf(personId: String) = eventOf("e-$personId", personId, "BIRTH", "1990", "1990-01-01")
