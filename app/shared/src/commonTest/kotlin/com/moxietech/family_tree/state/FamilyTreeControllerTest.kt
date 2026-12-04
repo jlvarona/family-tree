@@ -3506,6 +3506,33 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun anAccountReadBegunWhileAChangeIsSavingDoesntUndoIt() = runTest {
+        // PR #53 review: /me read AUTO while the PUT was pending, and arrives after it finished.
+        val controller = openTree()
+        val save = CompletableDeferred<Unit>()
+        api.dateFormatGate = save
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        val read = CompletableDeferred<Unit>()
+        api.meGate = read
+        controller.refresh()
+        runCurrent()
+        save.complete(Unit)
+        runCurrent()
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat)
+        assertFalse(controller.state.value.dateFormatSaving)
+        read.complete(Unit)
+        runCurrent()
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat, "the read begun during the save doesn't undo it")
+
+        // A read begun after the save settles is current again and is taken as it is.
+        api.meGate = null
+        controller.refresh()
+        runCurrent()
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat)
+    }
+
+    @Test
     fun aDateFormatAnswerArrivingAfterSignOutChangesNothing() = runTest {
         val gate = CompletableDeferred<Unit>()
         api.dateFormatGate = gate

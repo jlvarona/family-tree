@@ -130,6 +130,13 @@ Status: **Done** (story complete; awaiting the user's review) on
       and choosing Automatic afterwards is sent.
   - Re-verified: core 125 on JVM, JS and Wasm; shared JVM 423; Android host 366; JS and
     Wasm browser 348; the JS compile, the Android debug build and the desktop compile.
+- **PR #53 third review fix (read during a save):** a `/me` begun while the date-format
+  save was pending captured the already-advanced change counter, and arrived after the save
+  finished, so it looked current and set the old format back. The counter now advances
+  again when a change ends (saved or failed), so such a read is stale too and keeps the
+  chosen format; a read begun after the save settles is taken as it is. New test in
+  `FamilyTreeControllerTest` (fails without the fix: `AUTO` instead of `MONTH_NAME`).
+  Re-verified: shared JVM 424, Android host 367, JS and Wasm browser 349.
 - **Next:** FT-131 (date picker and keyboard entry in the chosen format).
 
 ## 2026-12-04 — FT-140 Store dates as ISO 8601 and validate them in the API

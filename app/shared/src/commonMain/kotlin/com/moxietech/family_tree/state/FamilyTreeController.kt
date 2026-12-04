@@ -276,9 +276,12 @@ class FamilyTreeController(
         inSession { owner ->
             try {
                 val saved = api.updateDateFormat(format.name)
+                // PR #53 review: advanced again on completion, so a read begun while this was pending is stale too.
+                dateFormatChanges++
                 applyIf(owner) { it.copy(account = Loadable.Ready(saved), dateFormatSaving = false) }
             } catch (t: Throwable) {
                 val e = t.asApiFailure()
+                dateFormatChanges++
                 applyIf(owner) { state ->
                     val shown = state.account.valueOrNull
                     state.copy(
@@ -293,7 +296,10 @@ class FamilyTreeController(
 
     fun dismissDateFormatError() = _state.update { it.copy(dateFormatError = null) }
 
-    /** FT-141 (PR #53 review): advanced by every date-format change, so an account read begun before it can tell. */
+    /**
+     * FT-141 (PR #53 review): advanced when a date-format change starts and again when it ends,
+     * so an account read begun before it or while it was pending can tell it is stale.
+     */
     private var dateFormatChanges = 0L
 
     /** FT-141: the header's *Account* button: opens the account panel, or closes it. */
