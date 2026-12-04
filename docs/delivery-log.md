@@ -29,12 +29,13 @@ Status: **Done** (story complete; awaiting the user's review) on
     (`MEDIA_S3_CREATE_BUCKET`, `MEDIA_S3_CORS_ORIGINS`). A store that isn't running, or
     doesn't name the page's origin, fails that one request for exactly the people with a
     photo, on every opening; retrying can't help. People without a photo never make it.
-  - **Limit:** the user's two example people weren't available in this session, so this
-    is established from the code and the engine sources and reproduced with synthetic
-    fixtures (a person with a photo whose store refuses the fetch, and a control without
-    one), not against their data. If the failing person has no profile photo, the
-    finding doesn't cover their case. The same escape applied to every API and Keycloak
-    request whenever the network failed, so any such failure would also show this trace.
+  - **Confirmed by the user (2026-12-04):** the person whose page fails has a profile
+    photo. The cause is established from the code and the engine sources and reproduced
+    with synthetic fixtures (a person with a photo whose store refuses the fetch, and a
+    control without one). It hasn't been run against the user's own data or stack: why
+    their store refused the fetch (not running, or no CORS rule for the page's origin) is
+    still to be seen there. The same escape applied to every API and Keycloak request
+    whenever the network failed, so any such failure would also have shown this trace.
 - **Fixed at the transport:** `HttpFamilyTreeApi` (request, response decoding, error
   code), `HttpMediaTransfer` (upload, download, body), `SessionManager.requestTokens`
   (request, body) and the web app's `config.json` load now catch `Throwable` after
