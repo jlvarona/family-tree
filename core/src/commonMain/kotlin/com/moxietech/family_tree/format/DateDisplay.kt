@@ -16,6 +16,8 @@ data class DateLabels(
     val periodTo: String,
     /** A year before 1 AD, given its BC number ("45 BC"). */
     val bc: String,
+    /** FT-131: a period in words, also read when typed ("from %1$s to %2$s", "de %1$s a %2$s"); blank for none. */
+    val periodWords: String = "",
 ) {
     init {
         require(months.size == 12) { "twelve month names" }

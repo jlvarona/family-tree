@@ -226,6 +226,12 @@ object IsoDates {
         return date.takeIf { it >= MIN_STORABLE_DATE && it <= MAX_STORABLE_DATE }
     }
 
+    /** FT-131: a day as days since 1970-01-01 (a calendar's selection), or null when it isn't a possible day. */
+    fun epochDay(year: Int, month: Int, day: Int): Long? = runCatching { LocalDate(year, Month(month), day).toEpochDays().toLong() }.getOrNull()
+
+    /** FT-131: the exact day [days] after 1970-01-01. */
+    fun dayAt(days: Long): IsoDate.Point = LocalDate.fromEpochDays(days.toInt()).let { IsoDate.Point(it.year, it.month.ordinal + 1, it.day) }
+
     internal fun daysInMonth(year: Int, month: Int): Int {
         val leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
         return when (month) {

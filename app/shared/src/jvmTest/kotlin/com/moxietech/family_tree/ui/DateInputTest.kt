@@ -1,0 +1,151 @@
+package com.moxietech.family_tree.ui
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.runComposeUiTest
+import com.moxietech.family_tree.format.DateFormat
+import com.moxietech.family_tree.state.DateFieldValue
+import family_tree.app.shared.generated.resources.Res
+import family_tree.app.shared.generated.resources.editor_start_date
+import java.util.Locale
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+/**
+ * FT-131: the date input, typed in the person's format and the app's language or picked on its
+ * calendar, never changing a date's meaning: tidied only on leaving the field, an impossible
+ * day refused in words, the calendar keeping uncertainty.
+ */
+@OptIn(ExperimentalTestApi::class)
+class DateInputTest {
+
+    private var value by mutableStateOf(DateFieldValue())
+    private var format by mutableStateOf(DateFormat.DAY_MONTH_YEAR)
+
+    private fun inLocale(tag: String, block: () -> Unit) {
+        val before = Locale.getDefault()
+        Locale.setDefault(Locale.forLanguageTag(tag))
+        try {
+            block()
+        } finally {
+            Locale.setDefault(before)
+        }
+    }
+
+    private fun ComposeUiTest.field(start: DateFieldValue = DateFieldValue()) {
+        value = start
+        setContent {
+            CompositionLocalProvider(LocalDateFormat provides format) {
+                Column {
+                    DateInput(Res.string.editor_start_date, value, onChange = { value = it })
+                    // Somewhere else to move the focus to.
+                    TextButton(onClick = {}) { Text("Elsewhere") }
+                }
+            }
+        }
+    }
+
+    private fun ComposeUiTest.type(text: String) {
+        onNode(hasSetTextAction()).performTextClearance()
+        onNode(hasSetTextAction()).performTextInput(text)
+        waitForIdle()
+    }
+
+    @Test
+    fun aDateTypedInTheFormatIsReadAndTidiedOnlyWhenTheFieldIsLeft() = inLocale("en") {
+        runComposeUiTest {
+            field()
+            onNode(hasSetTextAction()).performClick()
+            type("1/3/1901")
+            assertEquals("1901-03-01", value.iso)
+            onNode(hasSetTextAction()).assertTextContains("1/3/1901", substring = true) // not rewritten while typing
+            onNodeWithText("Elsewhere").performClick()
+            waitForIdle()
+            onNode(hasSetTextAction()).assertTextContains("01/03/1901", substring = true)
+            assertEquals("1901-03-01", value.iso)
+        }
+    }
+
+    @Test
+    fun aDayThatDoesntExistIsRefusedInWordsAndNeverSwapped() = inLocale("en") {
+        runComposeUiTest {
+            format = DateFormat.MONTH_DAY_YEAR
+            field()
+            onNode(hasSetTextAction()).performClick()
+            type("13/03/1901")
+            assertNull(value.iso, "never read as 13 March")
+            onNodeWithText("That day doesn’t exist. Check the day and the month.").assertExists()
+            type("sometime")
+            onNodeWithText("This date can’t be read", substring = true).assertExists()
+            type("between 1885 and 1880")
+            onNodeWithText("The first date is after the second.").assertExists()
+        }
+    }
+
+    @Test
+    fun aFormatChangeRedrawsTheDateWithoutChangingIt() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("1901-03-12"))
+            onNode(hasSetTextAction()).assertTextContains("12/03/1901", substring = true)
+            format = DateFormat.MONTH_DAY_YEAR
+            waitForIdle()
+            onNode(hasSetTextAction()).assertTextContains("03/12/1901", substring = true)
+            format = DateFormat.MONTH_NAME
+            waitForIdle()
+            onNode(hasSetTextAction()).assertTextContains("12 Mar 1901", substring = true)
+            assertEquals("1901-03-12", value.iso)
+        }
+    }
+
+    @Test
+    fun uncertaintyIsTypedInTheAppsLanguage() = inLocale("es") {
+        runComposeUiTest {
+            field()
+            onNode(hasSetTextAction()).performClick()
+            type("hacia 1890")
+            assertEquals("1890~", value.iso)
+            type("de 1880 a 1885")
+            assertEquals("1880/1885", value.iso)
+            type("entre 1880 y 1885")
+            assertEquals("[1880..1885]", value.iso)
+        }
+    }
+
+    @Test
+    fun theCalendarPicksADayAndKeepsTheQualifier() = inLocale("en") {
+        runComposeUiTest {
+            // "about Mar 1901": the calendar opens on March 1901 with no day chosen.
+            field(DateFieldValue.stored("1901-03~"))
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNodeWithText("Tuesday, March 12, 1901").performClick() // each day is a button named in full
+            waitForIdle()
+            assertEquals("1901-03-12~", value.iso, "still about")
+            onNode(hasSetTextAction()).assertTextContains("about 12/03/1901", substring = true)
+        }
+    }
+
+    @Test
+    fun rangesAndPeriodsAreTypedNotPicked() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("[1880..1885]"))
+            onNodeWithText("Calendar").assertIsNotEnabled()
+            onNodeWithText("Ranges and periods are typed", substring = true).assertExists()
+        }
+    }
+}

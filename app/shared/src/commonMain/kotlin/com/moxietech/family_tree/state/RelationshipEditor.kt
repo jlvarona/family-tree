@@ -9,7 +9,6 @@ import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.format.DuplicatePersonScorer
-import com.moxietech.family_tree.format.DateText
 import com.moxietech.family_tree.format.IsoDates
 import com.moxietech.family_tree.format.PersonNameFormatter
 import com.moxietech.family_tree.relationships.Family
@@ -59,9 +58,10 @@ enum class PersonSlot {
 /** Partnership fields (§3.2). [ended] has no default when creating. */
 data class PartnershipFields(
     val type: UnionType? = null,
-    val startDate: String = "",
+    /** FT-131: as the date input reports it (typed text, ISO value, problem). */
+    val startDate: DateFieldValue = DateFieldValue(),
     val ended: Boolean? = null,
-    val endDate: String = "",
+    val endDate: DateFieldValue = DateFieldValue(),
     val endReason: UnionEndReason = UnionEndReason.UNKNOWN,
 )
 
@@ -354,11 +354,16 @@ sealed interface EditorAction {
 
     data class SetType(val type: UnionType) : EditorAction
 
-    data class SetStartDate(val text: String) : EditorAction
+    /** FT-131: the date input's report; [text] alone reads the FT-140 written forms ([DateFieldValue.written]). */
+    data class SetStartDate(val value: DateFieldValue) : EditorAction {
+        constructor(text: String) : this(DateFieldValue.written(text))
+    }
 
     data class SetEnded(val ended: Boolean) : EditorAction
 
-    data class SetEndDate(val text: String) : EditorAction
+    data class SetEndDate(val value: DateFieldValue) : EditorAction {
+        constructor(text: String) : this(DateFieldValue.written(text))
+    }
 
     data class SetEndReason(val reason: UnionEndReason) : EditorAction
 
@@ -442,9 +447,9 @@ object RelationshipEditor {
                     kind = RelationshipKind.PARTNERS,
                     partnership = PartnershipFields(
                         type = kind?.type ?: UnionType.UNKNOWN,
-                        startDate = union.startDate?.value?.let(DateText::entryText).orEmpty(),
+                        startDate = DateFieldValue.stored(union.startDate?.value),
                         ended = ended,
-                        endDate = union.endDate?.value?.let(DateText::entryText).orEmpty(),
+                        endDate = DateFieldValue.stored(union.endDate?.value),
                         endReason = kind?.endReason ?: UnionEndReason.UNKNOWN,
                     ),
                     editing = EditTarget.Partnership(union.id, union.version),
@@ -492,9 +497,9 @@ object RelationshipEditor {
             is EditorAction.SetShared -> edited(draft.copy(shared = action.shared, familyId = null))
             is EditorAction.SetSharedParent -> edited(draft.copy(sharedParent = action.personId, otherParent = null, familyId = null))
             is EditorAction.SetType -> fields { it.copy(type = action.type) }
-            is EditorAction.SetStartDate -> fields { it.copy(startDate = action.text) }
+            is EditorAction.SetStartDate -> fields { it.copy(startDate = action.value) }
             is EditorAction.SetEnded -> fields { it.copy(ended = action.ended) }
-            is EditorAction.SetEndDate -> fields { it.copy(endDate = action.text) }
+            is EditorAction.SetEndDate -> fields { it.copy(endDate = action.value) }
             is EditorAction.SetEndReason -> fields { it.copy(endReason = action.reason) }
             is EditorAction.OpenSearch -> draft.copy(view = EditorView.Search(action.slot, draft.lastQuery), error = null)
             is EditorAction.SetQuery -> when (val view = draft.view) {
@@ -629,17 +634,16 @@ object RelationshipEditor {
 
     /**
      * §3.2: *Ended* with nothing filled saves the reason Unknown; *Not ended* clears both.
-     * FT-140: what is typed is read into the stored ISO form ([DateText], the written forms of
-     * the hint, until FT-131's date input); a date that can't be read blocks Save.
+     * FT-131: the date input reads what is typed in the person's format into the stored ISO
+     * form ([DateFieldValue]); a date it couldn't read blocks Save. An end date only counts
+     * when the relationship ended.
      */
     private fun dates(fields: PartnershipFields): Dates {
-        val startText = fields.startDate.trim().ifEmpty { null }
         val ended = fields.ended == true
-        val endText = if (ended) fields.endDate.trim().ifEmpty { null } else null
         val reason = if (ended) fields.endReason else null
-        val start = startText?.let(DateText::toIso)
-        val end = endText?.let(DateText::toIso)
-        val unreadable = (startText != null && start == null) || (endText != null && end == null)
+        val start = fields.startDate.iso.takeIf { !fields.startDate.invalid }
+        val end = if (ended) fields.endDate.iso.takeIf { !fields.endDate.invalid } else null
+        val unreadable = fields.startDate.invalid || (ended && fields.endDate.invalid)
         val parsedStart: GedcomDate? = start?.let(IsoDates::toGedcomDate)
         val parsedEnd: GedcomDate? = end?.let(IsoDates::toGedcomDate)
         return Dates(start, end, reason, Validation.validateDateOrder(parsedStart, parsedEnd).isNotEmpty(), unreadable)

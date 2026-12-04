@@ -1,0 +1,145 @@
+package com.moxietech.family_tree.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.unit.dp
+import com.moxietech.family_tree.format.DateEntry
+import com.moxietech.family_tree.format.DateFormat
+import com.moxietech.family_tree.format.IsoDate
+import com.moxietech.family_tree.format.IsoDates
+import com.moxietech.family_tree.state.DateFieldValue
+import family_tree.app.shared.generated.resources.Res
+import family_tree.app.shared.generated.resources.date_calendar
+import family_tree.app.shared.generated.resources.date_calendar_closed
+import family_tree.app.shared.generated.resources.date_calendar_open
+import family_tree.app.shared.generated.resources.date_calendar_ranges
+import family_tree.app.shared.generated.resources.date_error_impossible
+import family_tree.app.shared.generated.resources.date_error_reversed
+import family_tree.app.shared.generated.resources.date_error_unreadable
+import family_tree.app.shared.generated.resources.date_input_hint
+import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.stringResource
+
+private const val DAY_MILLIS = 86_400_000L
+
+/** The calendar's years: rapid year navigation in its year grid; earlier dates are typed. */
+private val CALENDAR_YEARS = 1000..2100
+
+/**
+ * FT-131: a date typed in the person's format (FT-141) and the app's language, or picked on an
+ * inline calendar. Typing is never rewritten under the caret; a valid date is tidied into its
+ * written form when the field loses focus, and redrawn if the format changes, the stored value
+ * unchanged. Uncertainty is typed ("about 1890", "between 1880 and 1885", "1880–1885"). The
+ * calendar sets a single date and keeps its qualifier (about, before, after); it never fills a
+ * missing day or month on its own. Ranges and periods are typed.
+ *
+ * [onChange] receives what the field reads as ([DateFieldValue]): what was typed, its ISO
+ * value, or why it can't be read, shown under the field.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun DateInput(
+    label: StringResource,
+    value: DateFieldValue,
+    onChange: (DateFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    note: String? = null,
+) {
+    val labels = dateLabels()
+    val format = LocalDateFormat.current
+    val shown = value.text ?: value.iso?.let { DateEntry.text(it, labels, format) }.orEmpty()
+    val examples = listOf("1901-03-12", "1890~", "[1880..1885]", "1880/1885").map { DateEntry.text(it, labels, format) }
+    var calendarOpen by remember { mutableStateOf(false) }
+    val current = value.iso?.takeIf { !value.invalid }?.let(IsoDates::parse)
+    val single: IsoDate.Point? = when (current) {
+        is IsoDate.Point -> current
+        is IsoDate.Before -> current.point
+        is IsoDate.After -> current.point
+        else -> null
+    }
+    val calendarFits = current == null || single != null
+
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val error = value.problem?.let { problem ->
+            when (problem) {
+                DateEntry.Problem.UNREADABLE -> stringResource(Res.string.date_error_unreadable, examples[0], examples[1])
+                DateEntry.Problem.IMPOSSIBLE -> stringResource(Res.string.date_error_impossible)
+                DateEntry.Problem.REVERSED -> stringResource(Res.string.date_error_reversed)
+            }
+        }
+        OutlinedTextField(
+            value = shown,
+            onValueChange = { typed -> onChange(read(typed, labels, format)) },
+            label = { Text(stringResource(label)) },
+            isError = error != null,
+            singleLine = true,
+            supportingText = {
+                val hint = stringResource(Res.string.date_input_hint, examples[0], examples[1], examples[2], examples[3])
+                Text(listOfNotNull(error ?: hint, note).joinToString(" "), modifier = if (error != null) Modifier.announced(error) else Modifier)
+            },
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
+                // Tidied only on leaving the field, so the caret, deletion and paste are never disturbed.
+                if (!focus.isFocused && value.text != null && value.iso != null && !value.invalid) onChange(value.copy(text = null))
+            },
+        )
+        val openText = stringResource(if (calendarOpen) Res.string.date_calendar_open else Res.string.date_calendar_closed)
+        TextButton(
+            onClick = { calendarOpen = !calendarOpen },
+            enabled = calendarFits,
+            modifier = Modifier.semantics { stateDescription = openText },
+        ) { Text(stringResource(Res.string.date_calendar)) }
+        if (!calendarFits) Text(stringResource(Res.string.date_calendar_ranges, examples[2]), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
+        if (calendarOpen && calendarFits) {
+            val exact = single?.takeIf { it.day != null && it.year in CALENDAR_YEARS }
+            val month = single?.takeIf { it.year in CALENDAR_YEARS }
+            val state = rememberDatePickerState(
+                initialSelectedDateMillis = exact?.let { millis(it.year, it.month!!, it.day!!) },
+                // A partial date opens on its month or year, nothing selected: no day is filled in.
+                initialDisplayedMonthMillis = month?.let { millis(it.year, it.month ?: 1, 1) },
+                yearRange = CALENDAR_YEARS,
+            )
+            LaunchedEffect(state.selectedDateMillis) {
+                val picked = state.selectedDateMillis ?: return@LaunchedEffect
+                if (exact != null && picked == millis(exact.year, exact.month!!, exact.day!!)) return@LaunchedEffect
+                val point = IsoDates.dayAt(picked / DAY_MILLIS)
+                // The qualifier stays: picking a day for "about 1890" gives "about <that day>".
+                val date: IsoDate = when (current) {
+                    is IsoDate.Point -> point.copy(approximate = current.approximate)
+                    is IsoDate.Before -> IsoDate.Before(point)
+                    is IsoDate.After -> IsoDate.After(point)
+                    else -> point
+                }
+                IsoDates.parse(date.iso)?.let { onChange(DateFieldValue(iso = it.iso)) }
+                calendarOpen = false
+            }
+            DatePicker(state = state, showModeToggle = false, title = null, headline = null)
+        }
+    }
+}
+
+private fun read(typed: String, labels: com.moxietech.family_tree.format.DateLabels, format: DateFormat): DateFieldValue =
+    when (val result = DateEntry.read(typed, labels, format)) {
+        DateEntry.Result.Empty -> DateFieldValue(text = typed)
+        is DateEntry.Result.Valid -> DateFieldValue(text = typed, iso = result.iso)
+        is DateEntry.Result.Invalid -> DateFieldValue(text = typed, problem = result.problem)
+    }
+
+private fun millis(year: Int, month: Int, day: Int): Long? = IsoDates.epochDay(year, month, day)?.let { it * DAY_MILLIS }

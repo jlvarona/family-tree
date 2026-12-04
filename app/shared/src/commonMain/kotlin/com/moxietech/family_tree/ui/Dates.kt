@@ -29,6 +29,7 @@ import family_tree.app.shared.generated.resources.date_month_9
 import family_tree.app.shared.generated.resources.date_period
 import family_tree.app.shared.generated.resources.date_period_from
 import family_tree.app.shared.generated.resources.date_period_to
+import family_tree.app.shared.generated.resources.date_period_words
 import org.jetbrains.compose.resources.stringResource
 
 /** FT-140: the words dates are shown with, in the app's language. */
@@ -48,6 +49,7 @@ internal fun dateLabels(): DateLabels = DateLabels(
     periodFrom = stringResource(Res.string.date_period_from),
     periodTo = stringResource(Res.string.date_period_to),
     bc = stringResource(Res.string.date_bc),
+    periodWords = stringResource(Res.string.date_period_words),
 )
 
 /**
