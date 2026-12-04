@@ -170,8 +170,8 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
 - Entry points built: *Connect to…* (toolbar, from the selected person, and the
   selected-person panel), *Add partner / Add parent / Add child / Add sibling* (the
   selected-person panel or sheet, and the person page's family card). The old *Link
-  child* form is gone (user decision). Handles, drops on a couple's dot or empty canvas,
-  family details and the dashed preview are FT-115/FT-120.
+  child* form is gone (user decision). Handles and family details are FT-116–FT-118 and
+  FT-120; drops and the dashed preview are FT-115 (§3.9).
 - The second person is chosen inside the editor (search, *Pick on tree* on the tree
   screen only, or *New person…*); the direction question follows once both people are
   known. A *Swap* action exchanges parent and child for the shortcuts.
@@ -186,6 +186,37 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
 - Implementation: `app/shared` `state/RelationshipEditor.kt` (rules),
   `FamilyTreeController` (I/O), `ui/RelationshipEditorView.kt`; `:core`
   `relationships/FamilyChoices`.
+
+### 3.9 Family targets, drops and previews as built (FT-115)
+
+- Every drawn family keeps its record (`TreeLayout.families`): the couple's dot (the
+  middle of the partner line, or below a single parent's card), its lines, and one
+  child's line per child with that child's own relation.
+- A tap, a focus or a drop resolves through one hit index in layout units, so it holds
+  after zoom and scrolling: targets are 24 dp on screen at any zoom; a card wins over a
+  dot, a dot over a child's line, a child's line over the family's other lines; when
+  targets of the same kind overlap (a repeated partnership, a child's two families) the
+  tree asks "Which one did you mean?" instead of guessing.
+- Selecting a dot or a line only highlights it, with a thicker line and a ring on the dot
+  (user decision; FT-120 adds the details). Back clears it before the selected person.
+  Screen readers hear "Family of Ana and Luis: Marriage · 1998–2012" and "Sofía:
+  Adopted, family of Ana and Luis"; each child's line names its own relation.
+- Drops (the gesture itself is FT-116–FT-118; user decision): on a person, *Connect to…*
+  with both people; on a couple's dot or a family line, *Add a child to the family of Ana
+  and Luis* with the dropped person as the child and the family preselected; on empty
+  canvas, *New person as [name]'s partner / child / parent*, then the editor's short
+  person form with its duplicate check, then the editor with both people (user
+  decision). Discarding afterwards says the new person stays in the tree.
+- While picking the other parent on the tree, tapping one of the parent's families fills
+  the other parent and the family together.
+- The preview (§3.6) is drawn dashed with a "Draft" tag once both people are known and
+  nothing blocks Save; edits of saved records and refused drafts draw nothing, and queued
+  or rejected saves are never drawn as applied. Someone outside the current view is not
+  drawn; the editor names them and the view doesn't change. On wider screens the editor
+  sits where the selected-person panel was, so the tree and preview stay visible; on
+  phones it is a full pane for now (sheets: FT-117/FT-118).
+- After a save the zoom and scroll stay, the new family is selected, and the tree scrolls
+  only if it is off screen (user decision).
 
 ## 4. Inspect, edit, remove (FT-120)
 

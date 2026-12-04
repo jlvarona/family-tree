@@ -9,6 +9,80 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-115 Family connectors, relationship selection and draft previews
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-115-family-connectors`.
+
+- **Decided by the user (2026-12-03):**
+  - Selecting a couple's dot or a family line only highlights it (and names it for screen
+    readers); the panel is unchanged until FT-120's family details.
+  - FT-115 builds the drop logic only: hit testing and the controller's drop entry
+    point, tested without UI. The visible handle and the drag gesture are FT-116–FT-118.
+  - A drop on empty canvas opens the editor at its existing *New person* view (same
+    duplicate check), then shows both people.
+  - After a save the zoom and scroll stay, the new family is selected, and the tree
+    scrolls only if that family is off screen.
+- **Families as drawn** (`tree/TreeLayoutEngine.kt`): `TreeLayout.families` gives each
+  family (`PlacedFamily`) its union ID, partners, the couple's dot (the middle of the
+  partner line, or below a single parent's card), its own lines, and one
+  `PlacedChildLink` per child with that child's relation. The drawn segments are
+  unchanged, so the picture is the same; links skipped for loops have no target.
+- **Hit testing** (`tree/TreeHitTest.kt`, `TreeHitIndex`): in layout units, so it works
+  after zoom and scrolling. Dots and lines are hit within 12 dp on screen at any zoom
+  (24 dp targets); cards inside their bounds; a card wins over a dot, a dot over a
+  child's line, a child's line over the family's other lines; overlapping targets of
+  the winning kind are all returned (`CanvasHit.Ambiguous`) and the canvas asks "Which
+  one did you mean?". A grid index keeps each query to one cell.
+- **Canvas** (`ui/TreeCanvas.kt`): each couple's dot and each child's line is a focusable
+  target named for screen readers ("Family of Ana and Luis: Marriage · 1998–2012",
+  "Sofía: Adopted, family of Ana and Luis": each child's line names its own relation, so
+  nothing implies one type for both parents). These targets answer only the keyboard
+  (Enter, Space, with a focus ring) and screen readers; every tap a card doesn't take,
+  on a dot or a line too, goes through the hit index, so a repeated partnership's dots
+  or a child's overlapping lines always ask "Which one?" (review fix). The
+  selected family or child's line is drawn thicker with a ring on the dot (not colour
+  alone). Zoom and scroll live in `TreeViewport`, kept per tree screen, so they survive
+  the editor pane and the reload after a save; a newly selected family is scrolled into
+  view only when hidden, on both axes at once, after the canvas has a size (review fix: the
+  first version cancelled its own scrolling).
+- **Draft preview** (`tree/DraftShapes.kt`, `RelationshipEditor.draftShape`): once both
+  people are known and nothing blocks Save, the draft is drawn dashed with a "Draft" tag:
+  between two people, from an existing family's dot to the child, or between the parents
+  of a new family and down to the child. Edits and refused drafts draw nothing; queued
+  and rejected saves are never drawn, and a refresh shows only what the server has.
+  Someone not in the current view isn't drawn; the editor says "Not in this view: …" and
+  the view doesn't change. On wide screens the editor now takes the side panel's place
+  so the tree and the preview stay visible; on phones it is still a full pane.
+- **Selection and drops** (`FamilyTreeController`): `selectFamily` (highlight only; the
+  selected person stays; Back clears the family before the person), `drop(source,
+  target)`: on a person, *Connect to…* with both; on a family's dot or line, *Add a child
+  to the family of …* with the dropped person as the child (`EditorStart.AddChildTo`,
+  family and other parent preselected; still to choose when they are a partner of it);
+  on empty canvas, the *New person as [name]'s partner / child / parent* choices
+  (`TreeScreen.dropMenu`, closed by Back first), then `EditorStart.NewPersonAs`. While
+  picking the other parent on the tree, tapping a family of the parent fills the other
+  parent and the family. An applied save selects its family; a queued one selects
+  nothing. Discarding a draft that created a person says that person stays in the tree.
+- **Tests added:** `FamilyTargetsTest` (family records, one-parent and repeated families,
+  a child in two families, loops, hit testing at 50 %, 100 % and 150 %, priorities,
+  overlaps, a 1,000-person tree, draft drawings and people outside the view);
+  `RelationshipEditorTest` (the family start, the new-person start, draft shapes);
+  controller tests for each drop, the drop menu and Back, family highlighting, picking a
+  family for the other parent, the saved family selected and a queued save not drawn.
+  After review, the first rendered tests (`jvmTest` `ui/TreeCanvasTest`, Compose UI test on
+  the desktop JVM; `compose-uiTest` in the catalog): a tap on a repeated partnership's dot
+  and on a child's overlapping lines asks "Which one?" and chooses nothing, the screen
+  reader's click picks the focused family, and an off-screen family is scrolled into view
+  on both axes. Three of the four fail on the first version's canvas.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 316 (312 before the review
+  fixes), Android host 309, Wasm browser 291; the JS compile, the Android debug build and the desktop compile. Not run: the
+  iOS build (no Mac) or a manual check in the running apps; pointer and touch checks are
+  FT-116–FT-118's, as the story says.
+- **Next:** FT-120, inspect, edit and remove existing relationships.
+
 ## 2026-12-03 — FT-123 Brand the hosted Keycloak sign-in pages
 
 Status: **Done** (reviewed; user authorized merge after test isolation) on
@@ -3025,7 +3099,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (46)** · **In progress (0)** · **To do (20)** · **Blocked (0)** · **Draft (7)**
+**Done (47)** · **In progress (0)** · **To do (19)** · **Blocked (0)** · **Draft (7)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3075,7 +3149,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
 | — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
 | — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
-| 20 | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | To do |
+| — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
 | 21 | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | To do |
 | 22 | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | To do |
 | 23 | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | To do |
@@ -3655,7 +3729,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02), and FT-114 (2026-12-03). The rest of Milestone A (FT-115, FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
+**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02), and FT-114 and FT-115 (2026-12-03). The rest of Milestone A (FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
 approval. These are proposed acceptance criteria, not claims about what is built.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
@@ -4086,7 +4160,7 @@ and navigating away or signing out while a person search/save is outstanding.
 
 #### FT-115 — Family connectors, relationship selection, and draft previews
 
-`To do · P2 · #20 · E8 (Milestone A)` · **Depends on:** FT-114 (mixed per-parent display: FT-111).
+`Done · P2 · E8 (Milestone A)` · **Depends on:** FT-114 (mixed per-parent display: FT-111).
 
 **User story.** As someone viewing the tree, I can see which family a connection
 belongs to and select or preview it without precisely targeting a thin line.

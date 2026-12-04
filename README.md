@@ -779,7 +779,7 @@ Manual check (the Android steps, adapted):
 ```bash
 ./gradlew :core:jvmTest                        # :core domain/validation/format logic
 ./gradlew :server:test                          # server routing tests + Testcontainers Postgres integration test
-./gradlew :app:shared:jvmTest                   # shared client logic on the JVM: sign-in, API client, routes, layout, controller
+./gradlew :app:shared:jvmTest                   # shared client logic on the JVM: sign-in, API client, routes, layout, controller, rendered canvas (Compose UI test)
 ./gradlew :app:shared:wasmJsTest                # the same common tests on Wasm
 ./gradlew :app:shared:jsTest                     # the same common tests on JS
 ./gradlew :app:shared:testAndroidHostTest       # Android shared code

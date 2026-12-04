@@ -61,6 +61,7 @@ import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.merge.MergeField
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.navigation.TreeViewKind
+import com.moxietech.family_tree.tree.CanvasTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
@@ -952,6 +953,121 @@ class FamilyTreeControllerTest {
         assertNull(controller.state.value.editor)
         assertEquals(Notice.RelationshipSaved, controller.state.value.personScreen?.notice)
         assertEquals(graphReads + 1, api.calls.count { it == "graph:$TREE_ID" })
+    }
+
+    // --- FT-115: drops, family selection and the saved family ---------------------------------------
+
+    @Test
+    fun aDropOnAPersonOpensConnectToWithBothPeople() = runTest {
+        val controller = openTree()
+        controller.drop("kid", CanvasTarget.Person("kid"))
+        assertNull(controller.state.value.editor, "a drop on the person it started from does nothing")
+
+        controller.drop("kid", CanvasTarget.Person("dad"))
+        val draft = controller.state.value.editor!!
+        assertEquals(listOf("kid", "dad"), listOf(draft.first, draft.second))
+        assertTrue(draft.askDirection, "the direction is still asked (§3.1)")
+    }
+
+    @Test
+    fun aDropOnACouplesDotAddsTheDroppedPersonToThatFamilyAndSelectsItOnceSaved() = runTest {
+        val controller = openTree()
+        controller.drop("kid", CanvasTarget.Family("u1"))
+        val draft = controller.state.value.editor!!
+        assertEquals("u1", draft.startFamily)
+        assertEquals("kid", draft.second)
+        assertEquals(OtherParent.Person("dad"), draft.otherParent)
+
+        controller.edit(EditorAction.SetRelation(ChildRelation.BIRTH))
+        controller.saveRelationship()
+        runCurrent()
+        assertTrue("addChild:u1:kid:BIRTH" in api.calls)
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen?.selectedFamily, "the saved family is selected")
+    }
+
+    @Test
+    fun aQueuedRelationshipIsNeitherDrawnNorSelected() = runTest {
+        api.queueUnion = true
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Connect("kid", "dad"))
+        controller.edit(
+            EditorAction.ChooseKind(RelationshipKind.PARTNERS),
+            EditorAction.SetType(UnionType.PARTNERS),
+            EditorAction.SetEnded(false),
+        )
+        controller.saveRelationship()
+        runCurrent()
+        assertEquals(Notice.RelationshipQueued, controller.state.value.treeScreen?.notice)
+        assertNull(controller.state.value.treeScreen?.selectedFamily)
+        assertTrue(api.graph.unions.none { it.id.startsWith("u-new") }, "nothing was added to the tree")
+    }
+
+    @Test
+    fun aDropOnEmptyCanvasOffersANewPersonAndCancellingSaysThePersonStays() = runTest {
+        val controller = openTree()
+        controller.drop("mum", null)
+        assertEquals("mum", controller.state.value.treeScreen?.dropMenu)
+        assertTrue(controller.closeTopPane(), "Back closes the menu first (§6)")
+        assertNull(controller.state.value.treeScreen?.dropMenu)
+        assertNull(controller.state.value.editor)
+
+        controller.drop("mum", null)
+        controller.chooseNewPersonAs(RelationshipKind.PARTNERS)
+        val opened = controller.state.value.editor!!
+        assertEquals(EditorView.NewPerson(PersonSlot.SECOND), opened.view)
+        assertNull(controller.state.value.treeScreen?.dropMenu)
+
+        controller.edit(EditorAction.SetNewPerson(NewPersonFields(givenNames = "Pedro")))
+        controller.createPersonInEditor()
+        runCurrent()
+        val filled = controller.state.value.editor!!
+        assertEquals(listOf("mum", "new"), listOf(filled.first, filled.second), "the editor now has both people")
+        assertEquals(listOf("new"), filled.createdPeople)
+
+        controller.cancelRelationshipEditor()
+        assertEquals(EditorView.ConfirmDiscard, controller.state.value.editor?.view, "the discard question names the saved person")
+    }
+
+    @Test
+    fun aFamilyIsOnlyHighlightedAndBackDeselectsItBeforeThePerson() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.selectFamily(CanvasTarget.Family("gone"))
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(CanvasTarget.Family("u1"), screen.selectedFamily)
+        assertEquals("kid", screen.selectedPersonId, "the person and their panel stay")
+        assertNull(controller.state.value.editor)
+
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.treeScreen?.selectedFamily)
+        assertEquals("kid", controller.state.value.treeScreen?.selectedPersonId)
+
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.selectPerson("dad")
+        assertNull(controller.state.value.treeScreen?.selectedFamily, "choosing a person replaces the family")
+    }
+
+    @Test
+    fun aFamilyPickedOnTheTreeFillsTheOtherParentAndTheFamily() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad"), unionOf("u2", "dad", null))
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        controller.edit(EditorAction.ChoosePerson(PersonSlot.SECOND, "kid"), EditorAction.OpenPickOnTree(PersonSlot.OTHER_PARENT))
+
+        controller.selectFamily(CanvasTarget.Family("u2"))
+        assertEquals(EditorError.PICKED_WRONG_FAMILY, controller.state.value.editor?.error, "dad's own family isn't mum's")
+
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        val draft = controller.state.value.editor!!
+        assertEquals(EditorView.Form, draft.view)
+        assertEquals(OtherParent.Person("dad"), draft.otherParent)
+        assertEquals("u1", draft.familyId)
+        assertNull(controller.state.value.treeScreen?.selectedFamily, "picking doesn't change the selection")
+
+        controller.edit(EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        assertEquals(EditorError.PICKED_NOT_A_PERSON, controller.state.value.editor?.error)
     }
 
     // --- FT-014: capability snapshot and the proposal panel --------------------------

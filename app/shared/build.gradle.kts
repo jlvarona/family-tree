@@ -87,6 +87,9 @@ kotlin {
         }
         jvmTest.dependencies {
             implementation(libs.sqldelight.sqliteDriver)
+            // FT-115 review: rendered canvas tests (taps, focus actions, scrolling) on the desktop JVM.
+            implementation(libs.compose.uiTest)
+            implementation(compose.desktop.currentOs)
         }
         commonTest.dependencies {
             implementation(libs.kotlin.test)
