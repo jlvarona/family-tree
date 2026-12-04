@@ -271,6 +271,7 @@ class FamilyTreeController(
     fun setDateFormat(format: DateFormat) {
         val current = _state.value.account.valueOrNull ?: return
         if (_state.value.dateFormatSaving || current.dateFormat == format.name) return
+        dateFormatChanges++
         _state.update { it.copy(account = Loadable.Ready(current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
         inSession { owner ->
             try {
@@ -291,6 +292,9 @@ class FamilyTreeController(
     }
 
     fun dismissDateFormatError() = _state.update { it.copy(dateFormatError = null) }
+
+    /** FT-141 (PR #53 review): advanced by every date-format change, so an account read begun before it can tell. */
+    private var dateFormatChanges = 0L
 
     /** FT-141: the header's *Account* button: opens the account panel, or closes it. */
     fun toggleAccountPanel() {
@@ -1771,8 +1775,20 @@ class FamilyTreeController(
     }
 
     private fun loadAccount() = inSession { owner ->
+        val started = dateFormatChanges
         val result = load { api.me() }
-        applyIf(owner) { it.copy(account = result) }
+        applyIf(owner) { state ->
+            // PR #53 review: a read that began before a date-format change (or while one is saving)
+            // keeps the format chosen since; only the change's own answer sets it.
+            val shown = state.account.valueOrNull
+            val stale = started != dateFormatChanges || state.dateFormatSaving
+            val account = if (stale && result is Loadable.Ready && shown != null && shown.id == result.value.id) {
+                Loadable.Ready(result.value.copy(dateFormat = shown.dateFormat), result.savedAt)
+            } else {
+                result
+            }
+            state.copy(account = account)
+        }
         // Citations wait for the viewer: request them now if a person page is still open.
         if (isCurrent(owner) && result is Loadable.Ready) {
             _state.value.personScreen?.takeIf { isOnRoute(_state.value.route, it) }?.let { loadPageCitations(it.instance) }

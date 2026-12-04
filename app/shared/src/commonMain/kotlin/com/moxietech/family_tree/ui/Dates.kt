@@ -1,6 +1,7 @@
 package com.moxietech.family_tree.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.text.intl.Locale
 import com.moxietech.family_tree.format.DateFormat
@@ -59,7 +60,10 @@ internal val LocalDateFormat = staticCompositionLocalOf { DateFormat.MONTH_NAME 
 @Composable
 internal fun effectiveDateFormat(preference: String?): DateFormat {
     val locale = Locale.current
-    return DateFormats.effective(DateFormats.of(preference) ?: DateFormat.AUTO, locale.language, locale.region)
+    val chosen = DateFormats.of(preference) ?: DateFormat.AUTO
+    // PR #53 review: Automatic follows the platform's own pattern for the full locale when it has one.
+    val platform = if (chosen == DateFormat.AUTO) remember(locale) { platformDateOrder(locale.toLanguageTag()) } else null
+    return DateFormats.effective(chosen, locale.language, locale.region, platform)
 }
 
 /** FT-140: a stored date as people read it (never the stored ISO text), or null for none; FT-141: in the person's format. */

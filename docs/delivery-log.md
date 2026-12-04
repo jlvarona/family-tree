@@ -103,6 +103,33 @@ Status: **Done** (story complete; awaiting the user's review) on
     editor under it and returning focus to Account, then alone).
   - Re-verified: core 123 on JVM, JS and Wasm; shared JVM 421; Android host 364; JS and
     Wasm browser 346; the JS compile, the Android debug build and the desktop compile.
+- **PR #53 second review fixes:**
+  - **Automatic reads the platform's pattern.** The region-only rule remained for CA, JP,
+    SE and so on, so `es-CA` was year-month-day, while the browser and CLDR give `12/3/1901`.
+    `ui/PlatformDateOrder` (expect/actual) now reads the platform's own short date pattern
+    for the full locale: `java.text` on the JVM and Android, `Intl.DateTimeFormat` on the
+    web, and `NSDateFormatter` on iOS (written, not compiled here). `DateFormats.orderOfPattern`
+    turns that pattern into an order, and it decides Automatic.
+  - **Fallback mapping:** used only without a platform order, it no longer forces any
+    region's order on every language. Year-first applies to zh, ja, ko, hu, lt, mn and sv,
+    plus en-CA, fr-CA and en-SE; month/day/year to English and Filipino in the US,
+    territories and PH; day/month/year to any other locale with a region (`es-CA`, `es-JP`,
+    `en-LT`).
+  - **Kotlin/JS bug:** Kotlin/JS reprints `js("…")` code and lost the grouping of
+    `new Intl.DateTimeFormat(…).formatToParts(…)…`. The adapter now uses plain statements on
+    both web targets.
+  - **Stale account read:** a refresh's slow `/me`, read before a date-format change,
+    arrived after the save and set the old format back. An account read begun before a
+    change, or while one is saving, now keeps the format chosen since.
+  - **Tests:**
+    - `DateFormatsTest`: es-CA, es-JP and en-LT day/month/year; sv-SE and sv-FI;
+      the platform order winning; patterns and quoted text read.
+    - Common `ui/PlatformDateOrderTest` on the JVM, Android host, JS and Wasm: en-US
+      month/day/year; en-GB, es-US, es-CA and es-ES day/month/year; ja-JP year-month-day.
+    - `FamilyTreeControllerTest`: a slow read begun before the change doesn't undo it,
+      and choosing Automatic afterwards is sent.
+  - Re-verified: core 125 on JVM, JS and Wasm; shared JVM 423; Android host 366; JS and
+    Wasm browser 348; the JS compile, the Android debug build and the desktop compile.
 - **Next:** FT-131 (date picker and keyboard entry in the chosen format).
 
 ## 2026-12-04 — FT-140 Store dates as ISO 8601 and validate them in the API

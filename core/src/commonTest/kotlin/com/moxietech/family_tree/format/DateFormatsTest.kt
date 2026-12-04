@@ -16,10 +16,16 @@ class DateFormatsTest {
         // PR #53 review: language and region together, as CLDR's es-US d/M/y.
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "US"), "Spanish in the US is day/month/year")
         assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.effective(DateFormat.AUTO, "fil", "PH"))
-        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "en", "jp"), "any case")
+        assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.effective(DateFormat.AUTO, "EN", "us"), "any case")
         assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "en", "CA"))
         assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "fr", "CA"))
         assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "zh", "US"), "a year-first language keeps its order")
+        // PR #53 review: no region forces its order on every language (CLDR es is day-first).
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "CA"))
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "JP"))
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "en", "LT"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "sv", "SE"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "sv", "FI"), "Swedish is year-first anywhere")
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "en", "ZZ"), "an unknown region: the most common order")
     }
 
@@ -36,6 +42,25 @@ class DateFormatsTest {
             assertEquals(chosen, DateFormats.effective(chosen, "en", "US"))
             assertEquals(chosen, DateFormats.effective(chosen, "es", null))
         }
+    }
+
+    @Test
+    fun thePlatformsOwnOrderDecidesWhenKnown() {
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "en", "US", platformOrder = DateFormat.DAY_MONTH_YEAR))
+        assertEquals(DateFormat.MONTH_NAME, DateFormats.effective(DateFormat.MONTH_NAME, "en", "US", platformOrder = DateFormat.YEAR_MONTH_DAY), "a chosen format still wins")
+    }
+
+    @Test
+    fun aPlatformPatternGivesItsOrder() {
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.orderOfPattern("d/M/yy"))
+        assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.orderOfPattern("M/d/yy"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.orderOfPattern("y-MM-dd"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.orderOfPattern("y. MM. dd."))
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.orderOfPattern("dd.MM.yyyy"))
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.orderOfPattern("d 'de' MMMM 'de' y"), "quoted text is skipped")
+        assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.orderOfPattern("mdy"), "formatted parts")
+        assertNull(DateFormats.orderOfPattern("MMM y"))
+        assertNull(DateFormats.orderOfPattern(""))
     }
 
     @Test

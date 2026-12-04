@@ -31,40 +31,76 @@ object DateFormats {
     private val monthFirstLanguages = setOf("en", "fil", "tl")
 
     /** Languages written year-month-day wherever they are used. */
-    private val yearFirstLanguages = setOf("zh", "ja", "ko", "hu", "lt", "mn")
+    private val yearFirstLanguages = setOf("zh", "ja", "ko", "hu", "lt", "mn", "sv")
 
-    /** Regions whose usual order is year-month-day whatever the language (en-CA and fr-CA, sv-SE). */
-    private val yearFirst = setOf("CN", "JP", "KR", "KP", "TW", "HU", "LT", "MN", "SE", "CA")
+    /** Locales written year-month-day although their language usually isn't (CLDR en-CA, fr-CA, en-SE). */
+    private val yearFirstLocales = setOf("en-CA", "fr-CA", "en-SE")
 
     /** [name] as a format, or null when it isn't one (an answer from a newer server, a typo). */
     fun of(name: String?): DateFormat? = DateFormat.entries.firstOrNull { it.name == name }
 
     /**
      * The format dates are written in: the account's [preference], or for [DateFormat.AUTO]
-     * the platform locale's usual one, from its language and region together (FT-141, user
-     * decision; PR #53 review). A mapping that follows the Unicode CLDR short date patterns
-     * of the locales people use, since common code can't read the platform's own:
-     * - year-month-day for languages written that way anywhere (zh, ja, ko, hu, lt, mn) and in
-     *   regions where every language is (CN, JP, KR, KP, TW, HU, LT, MN, SE, CA);
+     * the platform locale's usual one (FT-141, user decision: language and region).
+     *
+     * [platformOrder] is the order the platform itself uses for that locale, read from its
+     * short date pattern (PR #53 review: `java.text` on the JVM and Android, `Intl` on the
+     * web, `NSDateFormatter` on iOS; see [orderOfPattern]) and it decides whenever known. Only
+     * without it does a fallback by language, then locale, apply, close to the Unicode CLDR
+     * short patterns but not a copy of them:
+     * - year-month-day for languages written that way (zh, ja, ko, hu, lt, mn, sv) and for
+     *   en-CA, fr-CA and en-SE;
      * - month/day/year only for English and Filipino in the US, its territories and the
-     *   Philippines; other languages there keep their own order (`es-US` is day/month/year);
-     * - day/month/year in any other region, the most common order (`en-GB`, `es-MX`, an
-     *   unknown region);
+     *   Philippines (`es-US` stays day/month/year);
+     * - day/month/year for any other locale with a region (`es-CA`, `en-GB`, `en-LT`);
      * - with no region, Spanish is day/month/year and anything else names the month, which no
      *   reader can misread.
      * Never returns [DateFormat.AUTO].
      */
-    fun effective(preference: DateFormat, language: String, region: String?): DateFormat {
+    fun effective(preference: DateFormat, language: String, region: String?, platformOrder: DateFormat? = null): DateFormat {
         if (preference != DateFormat.AUTO) return preference
+        platformOrder?.takeIf { it != DateFormat.AUTO }?.let { return it }
         val lang = language.trim().lowercase()
         val area = region?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         return when {
             lang in yearFirstLanguages -> DateFormat.YEAR_MONTH_DAY
-            area != null && area in yearFirst -> DateFormat.YEAR_MONTH_DAY
+            area != null && "$lang-$area" in yearFirstLocales -> DateFormat.YEAR_MONTH_DAY
             area != null && area in monthFirst && lang in monthFirstLanguages -> DateFormat.MONTH_DAY_YEAR
             area != null -> DateFormat.DAY_MONTH_YEAR
             lang == "es" -> DateFormat.DAY_MONTH_YEAR
             else -> DateFormat.MONTH_NAME
+        }
+    }
+
+    /**
+     * The numeric order of a platform date pattern or of formatted parts: the order in which
+     * day, month and year first appear. A pattern like `d/M/yy`, `M/d/yy`, `y-MM-dd` or
+     * `y. MM. dd.` (letters `d`, `M` or `L`, `y`), or parts like `dmy`. Null when it doesn't
+     * show all three.
+     */
+    fun orderOfPattern(pattern: String): DateFormat? {
+        var inQuote = false
+        val order = buildList {
+            for (c in pattern) {
+                if (c == '\'') {
+                    inQuote = !inQuote
+                    continue
+                }
+                if (inQuote) continue
+                val part = when (c) {
+                    'd' -> 'd'
+                    'M', 'L', 'm' -> 'm'
+                    'y', 'Y' -> 'y'
+                    else -> null
+                } ?: continue
+                if (part !in this) add(part)
+            }
+        }.joinToString("")
+        return when (order) {
+            "dmy" -> DateFormat.DAY_MONTH_YEAR
+            "mdy" -> DateFormat.MONTH_DAY_YEAR
+            "ymd" -> DateFormat.YEAR_MONTH_DAY
+            else -> null
         }
     }
 }

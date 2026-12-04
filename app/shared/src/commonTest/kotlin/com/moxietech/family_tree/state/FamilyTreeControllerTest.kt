@@ -129,8 +129,10 @@ class FamilyTreeControllerTest {
 
         override suspend fun me(): AccountDto {
             calls += "me"
+            // The answer is what the server held when the request arrived, as a slow response would carry.
+            val stored = account
             meGate?.await()
-            return account
+            return stored
         }
 
         override suspend fun updateDateFormat(dateFormat: String): AccountDto {
@@ -3481,6 +3483,26 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertEquals("DAY_MONTH_YEAR", controller.state.value.account.valueOrNull?.dateFormat, "trying again works")
         assertNull(controller.state.value.dateFormatError)
+    }
+
+    @Test
+    fun anAccountReadBegunBeforeAChangeDoesntUndoIt() = runTest {
+        // PR #53 review: a refresh's slow /me, read while the account was AUTO, arrives after the save.
+        val controller = openTree()
+        val gate = CompletableDeferred<Unit>()
+        api.meGate = gate
+        controller.refresh()
+        runCurrent()
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat, "the older read doesn't undo it")
+        controller.setDateFormat(DateFormat.AUTO)
+        runCurrent()
+        assertEquals("dateFormat:AUTO", api.calls.last { it.startsWith("dateFormat") }, "choosing Automatic is sent, not taken as unchanged")
+        assertEquals("AUTO", api.account.dateFormat)
     }
 
     @Test
