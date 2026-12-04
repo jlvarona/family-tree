@@ -252,6 +252,28 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
   the page, but not live regions, so prompts, errors and results are also written to a
   hidden polite `aria-live` element.
 
+### 3.11 Phones and Android as built (FT-117)
+
+- **Phone sheet (user decision, 2026-12-03):** below 600 dp the editor is a bottom sheet over
+  the tree or the person page (shared code, so iPhone and phone-width web too). It opens half
+  way, keeping the tree and the dashed preview in sight, and expands to full height for search
+  and a new person; it pads for the keyboard. Back, a swipe down and the scrim all unwind as
+  §6: a nested view returns to the form, an unchanged draft closes, and a changed draft brings
+  the sheet back up with the discard question; *Keep editing* returns the complete draft.
+  While picking on the tree the sheet gives way to the banner.
+- **Source identified:** the pick-on-tree banner names whose relationship it is ("Connecting
+  Sofía: tap a person on the tree to choose them."; for a child's other parent, "Choosing
+  Sofía's other parent: …"), with **Cancel** on the banner.
+- **Android Back:** the activity handles Back only while something is open (the editor, a
+  search, a confirmation, a pane, a selection) or an earlier route exists; otherwise the
+  system's predictive Back (the back-to-home preview, target SDK 37) leaves the app.
+- **Touch targets:** the connection handle (wider layouts, tablets included) has a 48 dp
+  touch area around its 28 dp circle; drags start only from it, so one-finger scrolling and
+  pinch zoom never connect anyone.
+- **Rotation and process death:** the draft lives in the controller the ViewModel keeps, so it
+  survives rotation and resizing and a save in flight is never sent twice; a recreated
+  process starts without it and never sends it.
+
 ## 4. Inspect, edit, remove (FT-120)
 
 Selecting a couple's dot or line opens **family details**: partners, type, dates and
@@ -282,7 +304,7 @@ Non-biological child lines are dashed and labelled (not colour alone).
 | --- | --- | --- | --- |
 | Web, desktop | Handle drag, Connect to…, keyboard | In the side panel's place next to the tree (FT-116 user decision; the anchored popover was dropped) | Escape and browser Back unwind (§6, §3.10) |
 | Tablet | Tap path; handle drag with a pointer | Centered dialog, family still visible | Same unwinding |
-| Android phone | Tap path | Bottom sheet; search and new person full height | System and predictive Back unwind |
+| Android phone | Tap path | Bottom sheet; search and new person full height (FT-117, §3.11) | System and predictive Back unwind |
 | iPhone | Tap path | Sheet; search and new person full height | Swipe-down closes only the sheet; edge-swipe follows Back |
 | Web on a phone | Tap path | Sheet like the native phones | Browser Back unwinds; no native gestures assumed |
 

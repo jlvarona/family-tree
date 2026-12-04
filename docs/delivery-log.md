@@ -9,6 +9,55 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-03 — FT-117 Android: tap-to-connect and Back navigation
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-117-android-tap-back`.
+
+- **Decided by the user (2026-12-03):** on phone widths the relationship editor is a bottom
+  sheet over the tree (design doc §5), not a full-screen pane. It is shared code, so iPhone
+  (FT-118) and phone-width web get it too.
+- **Phone sheet** (`ui/RelationshipEditorView.kt` `RelationshipEditorSheet`, used by
+  `TreeScreenView` and `PersonPage` below 600 dp): opens half way with the tree and the
+  draft's dashed preview visible above, expands to full height for search and a new person,
+  pads for the keyboard. Back, a swipe down and the scrim go through `closeTopPane` (§6): a
+  nested view returns to the form, an unchanged draft closes, and a changed one brings the
+  sheet back with the discard question; *Keep editing* returns the whole draft. While
+  picking on the tree it gives way to the banner. Wider windows keep the side panel (tree)
+  and the pane over the page (person page).
+- **Source identified:** the pick-on-tree banner names whose relationship it is ("Connecting
+  Sofía: tap a person on the tree to choose them."; "Choosing Sofía's other parent: …"),
+  with **Cancel** on it. Strings `editor_pick_banner_for`, `editor_pick_banner_other_parent`
+  (EN/ES) replace `editor_pick_banner`.
+- **Predictive Back** (`FamilyTreeController.hasOpenLayer`, `AndroidBridge.canGoBack`,
+  `FamilyTreeAndroid.backAvailable`, `MainActivity`): the target SDK is 37, so predictive Back
+  is on, but the activity's Back callback was always enabled and the system never showed
+  back-to-home. It is now enabled only while something is open or an earlier route exists
+  (collected while the activity is started); otherwise Android's own Back leaves the app.
+- **Touch targets:** the connection handle (wider layouts, so tablets) has a 48 dp touch area
+  around a 28 dp circle; drags start only there, so one-finger scrolling and pinch zoom never
+  connect anyone.
+- **Already in place, checked:** the tap path (person → *Add relationship* → tap or search →
+  Save) with 24 dp+ targets and no long press; the draft in the ViewModel's controller
+  survives rotation and resizing, and `saving` keeps a save in flight from being sent twice;
+  a recreated process starts without the draft; sign-out and leaving the tree drop it;
+  offline, Save fails with the editor's offline message and keeps the draft (FT-022's
+  read-only rule: writes go only to the server); TalkBack reads FT-115's named targets, the
+  editor's direction question, and its live-region problems and results.
+- **Tests added:** rendered `jvmTest` `ui/EditorSheetTest` (4: the sheet over the tree, an
+  unchanged draft closes on a swipe, a changed one asks and *Keep editing* keeps everything,
+  the banner names the source and Cancel returns to the sheet) on a new `ui/AppHarness` (the
+  real controller with a minimal session and a reflection fake of the API); a controller test
+  for `hasOpenLayer`.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 371 (366 before), Android host
+  339, Wasm browser 321; the JS compile, the Android debug build and the desktop
+  compile. **Not run:** emulator or device walkthroughs (TalkBack, Back and predictive Back,
+  rotation, keyboard, tablet resize, failed requests, process death while editing or saving).
+  They need the server and Keycloak running; AVDs exist here (Pixel 9 Pro XL).
+- **Next:** FT-118 (iOS), then FT-121.
+
 ## 2026-12-03 — FT-116 Web: pointer, keyboard, touch, and browser navigation
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3234,7 +3283,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (49)** · **In progress (0)** · **To do (17)** · **Blocked (0)** · **Draft (7)**
+**Done (50)** · **In progress (0)** · **To do (16)** · **Blocked (0)** · **Draft (7)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3287,7 +3336,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
 | — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
 | — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
-| 23 | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | To do |
+| — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -4355,7 +4404,7 @@ dirty navigation, and failed save/retry. Record any browser-specific limitations
 
 #### FT-117 — Android: tap-to-connect and Back navigation
 
-`To do · P2 · #23 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`Done · P2 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As an Android phone/tablet user, I can add a relationship with taps
 while the tree stays easy to browse and Android Back behaves predictably.

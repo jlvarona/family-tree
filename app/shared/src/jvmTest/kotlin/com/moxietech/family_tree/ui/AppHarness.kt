@@ -1,0 +1,63 @@
+package com.moxietech.family_tree.ui
+
+import com.moxietech.family_tree.FakeBridge
+import com.moxietech.family_tree.TREE_ID
+import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.TreeCapabilitiesDto
+import com.moxietech.family_tree.api.TreeDto
+import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.auth.AuthSession
+import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.client.ApiException
+import com.moxietech.family_tree.client.ApiFailure
+import com.moxietech.family_tree.client.FamilyTreeApi
+import com.moxietech.family_tree.state.FamilyTreeController
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import java.lang.reflect.InvocationHandler
+import java.lang.reflect.Proxy
+
+/**
+ * FT-117: the real controller for rendered app tests, signed in as the tree's owner on the
+ * tree route. The API answers only the reads a tree screen makes (a reflection proxy: a suspend
+ * call that returns a value at once is a completed call); anything else is "unavailable". The
+ * controller runs on an unconfined scope, so each action has finished when it returns.
+ */
+internal class AppHarness(graph: TreeGraphDto) {
+    private val account = AccountDto("owner", "owner@example.com", "Owner", "en")
+    private val tree = TreeDto(TREE_ID, "Romero", "owner", 0)
+    private val answers: Map<String, Any> = mapOf(
+        "me" to account,
+        "trees" to listOf(tree),
+        "tree" to tree,
+        "graph" to graph,
+        "capabilities" to TreeCapabilitiesDto(TREE_ID, isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false),
+    )
+
+    private val session = object : AuthSession {
+        override val state = MutableStateFlow<AuthState>(AuthState.Starting)
+        override suspend fun start() = Unit
+        override suspend fun signIn(returnRoute: String) = Unit
+        override fun signOut() {
+            state.value = AuthState.SignedOut()
+        }
+    }
+
+    private val api = Proxy.newProxyInstance(FamilyTreeApi::class.java.classLoader, arrayOf(FamilyTreeApi::class.java), InvocationHandler { proxy, method, args ->
+        when (method.name) {
+            "toString" -> "AppHarness.api"
+            "hashCode" -> System.identityHashCode(proxy)
+            "equals" -> proxy === args?.firstOrNull()
+            else -> answers[method.name] ?: throw ApiException(ApiFailure.UNAVAILABLE)
+        }
+    }) as FamilyTreeApi
+
+    val bridge = FakeBridge("http://localhost:3000/#/trees/$TREE_ID")
+
+    val controller = FamilyTreeController(session, api, bridge, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)).also {
+        it.start()
+        session.state.value = AuthState.SignedIn("owner")
+    }
+}

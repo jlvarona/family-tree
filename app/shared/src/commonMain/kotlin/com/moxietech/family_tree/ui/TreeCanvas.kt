@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -334,6 +335,10 @@ private class Choices(val x: Float, val y: Float, val targets: List<CanvasTarget
 
 private const val HANDLE_DP = TreeHitIndex.TARGET_DP
 
+/** FT-117: the handle's touch area, Android's minimum touch target, around its smaller circle. */
+private const val HANDLE_TOUCH_DP = 48f
+private const val HANDLE_CIRCLE_DP = 28f
+
 /** FT-116: a handle's centre, on its card's top-right corner (clear of partners' and children's lines), in layout units. */
 private fun handleCenter(placed: com.moxietech.family_tree.tree.PlacedPerson, config: LayoutConfig): Pair<Float, Float> =
     placed.x + config.cardWidth - HANDLE_DP to placed.y
@@ -355,13 +360,13 @@ private fun ConnectHandle(
     onCancel: () -> Unit,
 ) {
     val (cx, cy) = handleCenter(placed, config)
-    val left = cx - HANDLE_DP / 2
-    val top = cy - HANDLE_DP / 2
+    val left = cx - HANDLE_TOUCH_DP / 2
+    val top = cy - HANDLE_TOUCH_DP / 2
     val label = stringResource(Res.string.connect_handle_label, name)
     val density = LocalDensity.current
     Box(
         Modifier.offset(left.dp, top.dp)
-            .size(HANDLE_DP.dp)
+            .size(HANDLE_TOUCH_DP.dp)
             .pointerInput(placed.personId) {
                 detectDragGestures(
                     onDrag = { change, _ ->
@@ -375,13 +380,19 @@ private fun ConnectHandle(
                 )
             }
             .hoverable(interaction)
-            .background(Palette.accent, CircleShape)
-            .border(BorderStroke(2.dp, Palette.surface), CircleShape)
             .semantics { contentDescription = label }
-            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onOpen),
+            .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onOpen),
         contentAlignment = Alignment.Center,
     ) {
-        Text("+", color = Palette.surface, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics {})
+        Box(
+            Modifier.size(HANDLE_CIRCLE_DP.dp)
+                .indication(interaction, LocalIndication.current)
+                .background(Palette.accent, CircleShape)
+                .border(BorderStroke(2.dp, Palette.surface), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("+", color = Palette.surface, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics {})
+        }
     }
 }
 

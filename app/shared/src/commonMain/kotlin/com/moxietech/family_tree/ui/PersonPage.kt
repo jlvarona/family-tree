@@ -246,8 +246,13 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
     val graphValue = screen.graph.valueOrNull
     if (editor != null && graphValue != null) {
         val privateLabel = stringResource(Res.string.private_person)
-        RelationshipEditorPane(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
-        return
+        // FT-117: on a phone a bottom sheet over the page (below); wider, a pane in its place.
+        if (LocalCompact.current) {
+            RelationshipEditorSheet(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
+        } else {
+            RelationshipEditorPane(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
+            return
+        }
     }
     val canEdit = FamilyTreeController.canEditFromPage(screen, viewer)
     // FT-120: a family's details open over this page from the family card's list.
