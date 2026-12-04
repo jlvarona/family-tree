@@ -64,8 +64,7 @@ Status: **Done** (story complete; awaiting the user's review) on
   :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
   :app:desktopApp:compileKotlin` passed: core 123, shared JVM 339 (316 before), Android host
   328, Wasm browser 310; the JS compile, the Android debug build and the desktop compile.
-  `:server:compileTestKotlin` passed; `:server:test` not yet run (Docker Desktop was not
-  running). Not run: the iOS build (no Mac) or a manual check in the running apps.
+  `:server:test` passed: 278 tests, none skipped (Docker, Testcontainers). Not run: the iOS build (no Mac) or a manual check in the running apps.
 - **Next:** FT-116, FT-117 and FT-118 (each exercises FT-120), then FT-121.
 
 ## 2026-12-03 — FT-115 Family connectors, relationship selection and draft previews
