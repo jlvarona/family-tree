@@ -69,6 +69,7 @@ import com.moxietech.family_tree.state.OtherParent
 import com.moxietech.family_tree.state.PersonSlot
 import com.moxietech.family_tree.state.RelationshipCheck
 import com.moxietech.family_tree.state.RelationshipDraft
+import com.moxietech.family_tree.state.NewPersonFields
 import com.moxietech.family_tree.state.RelationshipEditor
 import com.moxietech.family_tree.state.RelationshipKind
 import com.moxietech.family_tree.state.SharedParents
@@ -216,21 +217,15 @@ internal fun RelationshipEditorPane(
     val privateLabel = stringResource(Res.string.private_person)
     val name: (String?) -> String = { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
     val check = remember(draft, graph) { RelationshipEditor.check(draft, graph) }
-    Box(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
-        Surface(
-            modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-            color = Palette.surface,
-            border = BorderStroke(1.dp, Palette.border),
-            shape = MaterialTheme.shapes.large,
-        ) {
-            Column(Modifier.padding(screenPadding()), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                when (val view = draft.view) {
-                    EditorView.Form, is EditorView.PickOnTree -> EditorForm(draft, graph, check, name, canPickOnTree, controller, notInView)
-                    is EditorView.Search -> SearchView(draft, graph, view, label, controller)
-                    is EditorView.NewPerson -> NewPersonView(draft, graph, view, label, controller)
-                    EditorView.ConfirmDiscard -> DiscardView(draft, name, controller)
-                }
-            }
+    // FT-130: each view is an [EditorFrame]: heading and actions fixed, its body scrolling. The
+    // frame takes only the height it needs within the pane; the pane itself still fills its
+    // place, as the phone sheet's half and full heights are measured from it (FT-117).
+    Box(modifier.fillMaxSize().padding(screenPadding()), contentAlignment = Alignment.TopCenter) {
+        when (val view = draft.view) {
+            EditorView.Form, is EditorView.PickOnTree -> EditorForm(draft, graph, check, name, canPickOnTree, controller, notInView)
+            is EditorView.Search -> SearchView(draft, graph, view, label, controller)
+            is EditorView.NewPerson -> NewPersonView(draft, graph, view, label, controller)
+            EditorView.ConfirmDiscard -> DiscardView(draft, name, controller)
         }
     }
 }
@@ -328,8 +323,39 @@ private fun EditorForm(
     } else {
         title(draft, first)
     }
-    Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall)
+    val reveal = remember(draft.id) { RevealFirstMissing() }
+    EditorFrame(
+        header = { Text(heading, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineSmall) },
+        footer = {
+            TextButton(onClick = controller::cancelRelationshipEditor, enabled = !draft.saving) { Text(stringResource(Res.string.cancel)) }
+            Button(
+                onClick = {
+                    reveal.request()
+                    controller.saveRelationship()
+                },
+                enabled = !draft.saving,
+            ) { Text(stringResource(Res.string.save)) }
+        },
+        reveal = reveal,
+    ) {
+        EditorFormBody(draft, graph, check, name, canPickOnTree, controller, notInView, first, marked, act)
+    }
+}
 
+/** FT-130: the form's questions, summary and messages, in the frame's scrolling body. */
+@Composable
+private fun EditorFormBody(
+    draft: RelationshipDraft,
+    graph: TreeGraphDto,
+    check: RelationshipCheck,
+    name: (String?) -> String,
+    canPickOnTree: Boolean,
+    controller: FamilyTreeController,
+    notInView: List<String>,
+    first: String,
+    marked: Set<Missing>,
+    act: (EditorAction) -> Unit,
+) {
     draft.createdPeople.forEach { Note(stringResource(Res.string.editor_person_created, name(it))) }
     if (draft.possibleDuplicates.isNotEmpty()) {
         Note(stringResource(Res.string.editor_possible_duplicates, draft.possibleDuplicates.joinToString(", ") { name(it) }))
@@ -384,7 +410,8 @@ private fun EditorForm(
 
     check.problem?.takeIf { it != EditorProblem.NO_PARENTS }?.let { problem ->
         val message = problemMessage(problem, draft, check, name)
-        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.announced(message))
+        // FT-130: a Save refused by a problem shows it, after any question still missing.
+        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.revealWhenMissing(true).announced(message))
         // FT-120 (S14): a connection that already exists is refused with a way to it.
         check.duplicateFamily?.let { family ->
             OutlinedButton(onClick = { controller.viewExistingRelationship(family) }, enabled = !draft.saving) {
@@ -394,7 +421,7 @@ private fun EditorForm(
     }
     val warns = (check.warnsBiologicalParents || draft.serverWarnsBiologicalParents) && !draft.confirmBiologicalParents && check.problem == null
     if (warns) {
-        Text(stringResource(Res.string.editor_warn_biological, name(check.child)), color = MaterialTheme.colorScheme.error)
+        Text(stringResource(Res.string.editor_warn_biological, name(check.child)), color = MaterialTheme.colorScheme.error, modifier = Modifier.revealWhenMissing(true))
         OutlinedButton(onClick = { controller.saveRelationship(confirm = true) }, enabled = !draft.saving) {
             Text(stringResource(Res.string.editor_confirm))
         }
@@ -404,7 +431,8 @@ private fun EditorForm(
     if (notInView.isNotEmpty()) Note(stringResource(Res.string.editor_not_in_view, notInView.joinToString(", ") { name(it) }))
     draft.error?.let { error ->
         val message = stringResource(editorErrorMessage(error, draft))
-        Column(Modifier.announced(message), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // FT-130: a failed save comes into view; for missing answers the first marked question does instead.
+        Column(Modifier.revealOnChange(error.takeIf { it != EditorError.MISSING }).announced(message), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(message, color = MaterialTheme.colorScheme.error)
             when (error) {
                 EditorError.CHANGED, EditorError.CHANGED_OFFLINE ->
@@ -413,10 +441,6 @@ private fun EditorForm(
                 else -> Unit
             }
         }
-    }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        TextButton(onClick = controller::cancelRelationshipEditor, enabled = !draft.saving) { Text(stringResource(Res.string.cancel)) }
-        Button(onClick = { controller.saveRelationship() }, enabled = !draft.saving) { Text(stringResource(Res.string.save)) }
     }
 }
 
@@ -632,21 +656,27 @@ private fun SiblingFields(
 @Composable
 private fun SearchView(draft: RelationshipDraft, graph: TreeGraphDto, view: EditorView.Search, label: (PersonDto) -> String, controller: FamilyTreeController) {
     val act = controller::editRelationship
-    TextButton(onClick = { controller.editorBack() }) { Text("← " + stringResource(Res.string.editor_back)) }
-    LabeledTextField(Res.string.editor_search_label, view.query) { act(EditorAction.SetQuery(it)) }
-    val results = remember(draft, graph, view.query) { RelationshipEditor.searchResults(draft, graph, view.query) }
-    if (results.isEmpty()) Text(stringResource(Res.string.editor_no_matches), color = Palette.muted)
-    Column(Modifier.selectableGroup()) {
-        results.forEach { person ->
-            Text(
-                label(person),
-                modifier = Modifier.fillMaxWidth()
-                    .selectable(selected = false, role = Role.Button) { act(EditorAction.ChoosePerson(view.slot, person.id)) }
-                    .padding(vertical = 10.dp),
-            )
+    EditorFrame(
+        header = {
+            TextButton(onClick = { controller.editorBack() }) { Text("← " + stringResource(Res.string.editor_back)) }
+            LabeledTextField(Res.string.editor_search_label, view.query) { act(EditorAction.SetQuery(it)) }
+        },
+        footer = null,
+    ) {
+        val results = remember(draft, graph, view.query) { RelationshipEditor.searchResults(draft, graph, view.query) }
+        if (results.isEmpty()) Text(stringResource(Res.string.editor_no_matches), color = Palette.muted)
+        Column(Modifier.selectableGroup()) {
+            results.forEach { person ->
+                Text(
+                    label(person),
+                    modifier = Modifier.fillMaxWidth()
+                        .selectable(selected = false, role = Role.Button) { act(EditorAction.ChoosePerson(view.slot, person.id)) }
+                        .padding(vertical = 10.dp),
+                )
+            }
         }
+        draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error, modifier = Modifier.revealOnChange(it)) }
     }
-    draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error) }
 }
 
 /** The short person form; possible matches are offered while typing (the `:core` duplicate check). */
@@ -654,9 +684,36 @@ private fun SearchView(draft: RelationshipDraft, graph: TreeGraphDto, view: Edit
 private fun NewPersonView(draft: RelationshipDraft, graph: TreeGraphDto, view: EditorView.NewPerson, label: (PersonDto) -> String, controller: FamilyTreeController) {
     val act = controller::editRelationship
     val fields = view.fields
-    TextButton(onClick = { controller.editorBack() }, enabled = !view.saving) { Text("← " + stringResource(Res.string.editor_back)) }
+    val reveal = remember(draft.id) { RevealFirstMissing() }
+    EditorFrame(
+        header = { TextButton(onClick = { controller.editorBack() }, enabled = !view.saving) { Text("← " + stringResource(Res.string.editor_back)) } },
+        footer = {
+            Button(
+                onClick = {
+                    reveal.request()
+                    controller.createPersonInEditor()
+                },
+                enabled = !view.saving,
+            ) { Text(stringResource(Res.string.editor_save_person)) }
+        },
+        reveal = reveal,
+    ) { NewPersonBody(draft, graph, view, label, fields, act) }
+}
+
+/** FT-130: the short person form's fields and matches, in the frame's scrolling body. */
+@Composable
+private fun NewPersonBody(
+    draft: RelationshipDraft,
+    graph: TreeGraphDto,
+    view: EditorView.NewPerson,
+    label: (PersonDto) -> String,
+    fields: NewPersonFields,
+    act: (EditorAction) -> Unit,
+) {
     Note(stringResource(Res.string.editor_new_person_note))
-    LabeledTextField(Res.string.given_names, fields.givenNames, isError = draft.error == EditorError.NAME_REQUIRED) {
+    // FT-130 (PR #50 review): each Save person without a name brings this field into view.
+    val nameMissing = draft.error == EditorError.NAME_REQUIRED
+    LabeledTextField(Res.string.given_names, fields.givenNames, modifier = Modifier.revealWhenMissing(nameMissing), isError = nameMissing) {
         act(EditorAction.SetNewPerson(fields.copy(givenNames = it)))
     }
     LabeledTextField(Res.string.surname_paternal, fields.surnamePaternal) { act(EditorAction.SetNewPerson(fields.copy(surnamePaternal = it))) }
@@ -682,10 +739,8 @@ private fun NewPersonView(draft: RelationshipDraft, graph: TreeGraphDto, view: E
             }
         }
     }
-    draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error) }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-        Button(onClick = controller::createPersonInEditor, enabled = !view.saving) { Text(stringResource(Res.string.editor_save_person)) }
-    }
+    // A failure with no particular field (offline, refused) comes into view; a missing name reveals its field instead.
+    draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error, modifier = Modifier.revealOnChange(it.takeIf { e -> e != EditorError.NAME_REQUIRED })) }
 }
 
 @Composable
@@ -696,11 +751,13 @@ private fun DiscardView(draft: RelationshipDraft, name: (String?) -> String, con
     } else {
         stringResource(Res.string.editor_discard_question_created, draft.createdPeople.joinToString(", ") { name(it) })
     }
-    Text(question, style = MaterialTheme.typography.titleMedium)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
-        TextButton(onClick = { controller.editorBack() }) { Text(stringResource(Res.string.editor_keep_editing)) }
-        Button(onClick = controller::discardRelationshipDraft) { Text(stringResource(Res.string.editor_discard)) }
-    }
+    EditorFrame(
+        header = { Text(question, style = MaterialTheme.typography.titleMedium) },
+        footer = {
+            TextButton(onClick = { controller.editorBack() }) { Text(stringResource(Res.string.editor_keep_editing)) }
+            Button(onClick = controller::discardRelationshipDraft) { Text(stringResource(Res.string.editor_discard)) }
+        },
+    ) {}
 }
 
 /** A required group: a fieldset with its legend; a missing choice is marked in text, not colour alone. */
@@ -708,8 +765,12 @@ private fun DiscardView(draft: RelationshipDraft, name: (String?) -> String, con
 private fun Section(title: StringResource?, missing: Boolean, question: String? = null, content: @Composable () -> Unit) {
     Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         val legend = question ?: title?.let { stringResource(it) }
-        if (legend != null) Text(legend, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-        if (missing) Text("⚠ " + stringResource(Res.string.editor_required), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        // FT-130 (PR #50 review): Save reveals the question and its marker, a small rectangle that
+        // always fits, rather than the whole group, which can be taller than a short frame.
+        Column(Modifier.revealWhenMissing(missing), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (legend != null) Text(legend, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            if (missing) Text("⚠ " + stringResource(Res.string.editor_required), color = MaterialTheme.colorScheme.error, fontSize = 13.sp)
+        }
         content()
     }
 }

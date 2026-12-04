@@ -9,6 +9,80 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-130 Scroll relationship forms with fixed actions
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-130-scroll-forms`. The user asked for FT-130 next (2026-12-04).
+
+- **The defect, reproduced:** the editor was one scrolling block, heading and Save/Cancel
+  included, at the end of everything. At 1024×600 and 1280×720 (and at 200% zoom) Save
+  and Cancel weren't on screen until the whole form was scrolled. The new rendered tests
+  fail on the previous layout ("Save … is not displayed").
+- **`ui/EditorFrame.kt` `EditorFrame`**, used by every editor view:
+  - the heading (or ← Back and the search field) stays at the top, and the actions
+    (Save/Cancel, *Save person*, *Keep editing*/*Discard*) at the bottom, under a divider;
+  - the body between them scrolls on its own. A footer never covers a field, the summary
+    or an error, and long labels wrap in the footer rather than leaving the window;
+  - the frame takes only the height it needs, up to its container;
+  - below a frame height of 320 dp (a short window, a large zoom) the heading scrolls with
+    the questions, so the actions keep their place. At 200% of 1280×720 the app's own
+    header and toolbar leave the editor about that much;
+  - `VerticalScrollIndicator` (expect/actual) draws Compose's `VerticalScrollbar` on
+    desktop and the web (`jvmMain`, `webMain`), and nothing on the phone apps. It is sized
+    to the body, so it never stretches the frame.
+- **Views:** `RelationshipEditorPane` no longer scrolls itself.
+  - The form, search, new person and the discard question each fill the frame's header,
+    body and footer slots.
+  - One scrolling region per view: search results and the new-person form scroll in the
+    same body, with no nested scroll areas.
+- **Into view:**
+  - Save marks a new attempt (`RevealFirstMissing`). The first question still marked
+    *Required* claims it and scrolls into view (`Modifier.revealWhenMissing` on each
+    `Section`), then a blocking problem or the biological-parents warning if no question
+    is missing.
+  - Other errors from a save (offline, changed, refused) scroll into view when they
+    appear (`revealOnChange`). The "complete the marked choices" message doesn't, so it
+    never scrolls past the first missing question.
+  - Keyboard focus already scrolls a focused field into view inside the scrolling body.
+- **Unchanged:** values (controller state) while scrolling, resizing or showing errors;
+  Save disabled while saving; validation and proposals.
+- **Phone sheet:** unchanged. The pane still fills the sheet so its half and full heights
+  measure as before (letting it wrap broke the sheet's anchors), and the footer is
+  reachable at full height. All of `ui/EditorSheetTest` passes unchanged.
+- **Tests added:** rendered `jvmTest` `ui/EditorFrameTest` (3), through the real tree screen:
+  - at 1024×600 the add-child form's Save and Cancel are displayed, and Save brings the
+    first *Required* question into view between the heading and the unmoved actions;
+  - at 1280×720 an ended partnership's last choice scrolls clear above the actions;
+  - at 640×360 dp (1280×720 at 200%) in Spanish, *Guardar*/*Cancelar* are displayed, and
+    the first *Obligatorio* comes into view after Save.
+
+  All three fail with the previous editor layout. The 200% case also fails without the
+  short-frame rule.
+- **Verified:** `./gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:jsBrowserTest :app:shared:compileKotlinJs
+  :app:androidApp:assembleDebug :app:desktopApp:compileKotlin` passed: shared JVM 405 (402
+  before), Android host 356, Wasm browser 338, JS browser 338; the JS compile, the Android
+  debug build and the desktop compile.
+- **Not run:**
+  - The story's browser walkthroughs (1280×720, 1024×600, 200% zoom, phone-width web with
+    the keyboard open, both languages) need the server and Keycloak, which are shared with
+    another project here; the rendered tests cover the same sizes.
+  - The iOS build (no Mac).
+- **PR #50 review fixes (reveals at 200%):**
+  - *Save person* without a name scrolled to the error after all the fields, and pressing
+    it again triggered nothing new. It now asks for a reveal like Save, and the *Given
+    names* field is the one revealed, on every attempt. The trailing error scrolls into
+    view only for failures with no particular field.
+  - A missing question revealed its whole group, which can be taller than a short frame,
+    so its *Required* marker could stay out of view. The reveal now targets the legend and
+    the marker only.
+  - `ui/EditorFrameTest` (5) adds, at 640×360 dp: Save pressed again after scrolling
+    below the first missing question shows its marker; *Save person* without a name shows
+    *Given names*, twice from the bottom of the form. Both fail without the fix.
+    Re-verified: shared JVM 407, Android host 356, Wasm browser 338, JS browser 338, the
+    JS compile and the Android debug build.
+- **Next:** FT-131 → FT-132 → FT-133, or FT-118 and FT-121 from the scheduled board.
+
 ## 2026-12-04 — FT-134 Recover from web failures without exposing internals
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3476,7 +3550,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (52)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (19)**
+**Done (53)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (18)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3532,6 +3606,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
 | — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
 | — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Done |
+| — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3557,7 +3632,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Draft |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
@@ -3568,9 +3642,9 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
-are confirmed. FT-129 (collapse) and FT-134 (failure recovery) were done first at the
-user's request (2026-12-04); the other four drafts have no execution slots yet. Suggested
-sequence for them: FT-130 (unreachable Save), then FT-131 → FT-132 → FT-133 (dates).
+are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
+were done first at the user's request (2026-12-04); the other three drafts have no
+execution slots yet. Suggested sequence for them: FT-131 → FT-132 → FT-133 (dates).
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3590,7 +3664,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129 and FT-134 done (2026-12-04); the other stories are unscheduled drafts |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134 and FT-130 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -5045,7 +5119,7 @@ accessibility tools were actually verified.
 ### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. FT-129 and FT-134 are built (2026-12-04); the other stories are still planning only,
+decisions table. FT-129, FT-134 and FT-130 are built (2026-12-04); the other stories are still planning only,
 with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
@@ -5078,7 +5152,7 @@ walkthrough with keyboard, pointer, tree navigation and resize, including hidden
 
 #### FT-130 — Scroll relationship forms with fixed actions
 
-`Draft · P2 · E9` · **Depends on:** existing FT-114/FT-120 forms.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-130-scroll-relationship-forms-with-fixed-actions)) · **Depends on:** existing FT-114/FT-120 forms.
 
 **User story.** As an editor adding a child or changing a relationship, I can reach
 every question and Save/Cancel regardless of the panel height.
