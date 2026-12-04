@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,7 +23,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -149,6 +147,7 @@ private fun TreeContent(
     viewport: TreeViewport,
 ) {
     var dialog by remember(screen.instance) { mutableStateOf<TreeDialog?>(null) }
+    val sidePanelFocus = remember(screen.instance) { SidePanelFocus() }
     val peopleById = remember(graph) { graph.people.associateBy { it.id } }
     val privateLabel = stringResource(Res.string.private_person)
     val label: (PersonDto) -> String = { viewer.displayName(it) ?: privateLabel }
@@ -277,23 +276,28 @@ private fun TreeContent(
                 }
                 if (editing) RelationshipEditorSheet(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView)
             } else {
-                Row(Modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(start = margin, end = margin, bottom = margin)) { canvas() }
-                    VerticalDivider(color = Palette.border)
+                // FT-129: the side panel can be hidden; the canvas then takes its width, keeping
+                // its zoom and scrolling, and an open draft waits in the controller.
+                val collapsed = screen.sidebarCollapsed
+                if (collapsed && editing) ResumeEditingBanner(sidePanelFocus, onResume = controller::showSidebar)
+                SidePanelLayout(
+                    collapsed = collapsed,
+                    width = when {
+                        editing -> 440.dp
+                        family != null -> 380.dp
+                        else -> 340.dp
+                    },
+                    focus = sidePanelFocus,
+                    onHide = controller::hideSidebar,
+                    onShow = controller::showSidebar,
+                    canvas = { Box(Modifier.fillMaxSize().padding(start = margin, end = margin, bottom = margin)) { canvas() } },
+                ) { modifier ->
                     if (editing) {
-                        RelationshipEditorPane(
-                            editor,
-                            graph,
-                            label,
-                            canPickOnTree = true,
-                            controller = controller,
-                            notInView = notInView,
-                            modifier = Modifier.width(440.dp).fillMaxHeight(),
-                        )
+                        RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView, modifier = modifier)
                     } else if (family != null) {
-                        details(Modifier.width(380.dp).fillMaxHeight())
+                        details(modifier)
                     } else {
-                        panel(Modifier.width(340.dp).fillMaxHeight())
+                        panel(modifier)
                     }
                 }
             }

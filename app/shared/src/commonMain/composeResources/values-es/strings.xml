@@ -469,4 +469,11 @@
     <string name="notice_relationship_removed">Quitado. Todas las personas implicadas siguen en el árbol.</string>
     <string name="notice_removal_queued">Enviado para su aprobación. Nada cambia en el árbol hasta que lo apruebe quien administra la rama.</string>
     <string name="editor_view_relationship">Ver la relación</string>
+    <!-- FT-129: ocultar y mostrar el panel lateral del árbol -->
+    <string name="sidebar_hide">Ocultar panel</string>
+    <string name="sidebar_show">Mostrar panel</string>
+    <string name="sidebar_hidden">Panel lateral oculto</string>
+    <string name="sidebar_shown">Panel lateral visible</string>
+    <string name="resume_editing">Seguir editando</string>
+    <string name="resume_editing_hint">Tu borrador de relación está oculto. No se ha guardado ni descartado nada.</string>
 </resources>

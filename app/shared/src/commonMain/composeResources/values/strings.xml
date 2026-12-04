@@ -469,4 +469,11 @@
     <string name="notice_relationship_removed">Removed. Everyone involved stays in the tree.</string>
     <string name="notice_removal_queued">Submitted for approval. Nothing changes on the tree until the branch owner approves it.</string>
     <string name="editor_view_relationship">View relationship</string>
+    <!-- FT-129: hiding and showing the tree screen's side panel -->
+    <string name="sidebar_hide">Hide panel</string>
+    <string name="sidebar_show">Show panel</string>
+    <string name="sidebar_hidden">Side panel hidden</string>
+    <string name="sidebar_shown">Side panel shown</string>
+    <string name="resume_editing">Resume editing</string>
+    <string name="resume_editing_hint">Your relationship draft is hidden. Nothing was saved or discarded.</string>
 </resources>

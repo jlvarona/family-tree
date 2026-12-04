@@ -9,6 +9,69 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-129 Collapse and resume the web tree sidebar
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-129-collapse-sidebar`. The user asked for FT-129 to be implemented next
+(2026-12-04), ahead of the suggested E9 sequence; the E9 and E10 drafts are committed
+on the same branch, unchanged, as their own commit.
+
+- **State** (`TreeScreen.sidebarCollapsed`; `FamilyTreeController.hideSidebar` /
+  `showSidebar`): the flag belongs to the tree screen, so it survives a view change and a
+  visit to a person page and back, and goes with another tree, the screen and the session.
+  Hiding never saves or discards. The draft, its errors and its step are already controller
+  state (`AppState.editor`), so showing the panel brings back exactly what was there.
+- **Protections kept:**
+  - Back and Escape unwind as before (`closeTopPane`). When the draft stays open after the
+    step (a nested view back to the form, or the discard question), the panel is shown
+    again, so the question is never answered unseen. An unchanged draft just closes and the
+    panel stays hidden.
+  - Browser Back follows the same order, and a hidden changed draft keeps the leave prompt.
+    A hidden panel is not a layer, so it adds no history entry and isn't something Back
+    closes.
+  - Leaving the tree and signing out drop a hidden draft as before.
+- **One flow at a time:** asking for another flow while a draft is hidden
+  (`openRelationshipEditor`, and so a drop or a shortcut) never replaces it. It shows the
+  hidden draft (*Resume editing*), where Cancel offers the usual discard question. A flow
+  started with the panel hidden and no draft shows the panel, since the editor lives there.
+  A person picked on the tree returns to a visible form.
+- **UI** (`ui/SidePanel.kt`):
+  - `SidePanelLayout` puts **Hide panel ›** at the top of the panel. Hidden, the panel
+    becomes a narrow rail with a **‹** button labelled *Show panel*, and the canvas takes
+    the width with its zoom and scrolling unchanged (nothing refits).
+  - `ResumeEditingBanner` shows above the tree while a draft is hidden ("Your relationship
+    draft is hidden. Nothing was saved or discarded." with **Resume editing**).
+  - Only the user's own toggles move the focus: to *Show panel* after hiding, to
+    *Hide panel* after showing or resuming. They also announce "Side panel hidden" /
+    "Side panel shown" through `LocalAnnouncer`, and both buttons carry the state in
+    their semantics.
+  - The panel opening for a flow, or after Back, leaves the focus where FT-116 puts it.
+  - Phones have no side panel: the sheets are unchanged and ignore the flag.
+- **Strings (EN/ES):** `sidebar_hide`, `sidebar_show`, `sidebar_hidden`, `sidebar_shown`,
+  `resume_editing`, `resume_editing_hint`.
+- **Tests added:**
+  - `FamilyTreeControllerTest` (9): hiding keeps the selection and a changed draft's
+    values, errors and step; another flow shows a hidden draft and doesn't replace it; a
+    flow started while hidden shows the panel; Back with a hidden changed draft shows the
+    discard question; Back with an unchanged one closes it and the panel stays hidden; a
+    pick on the tree returns to a visible form; browser Back and the leave prompt with a
+    hidden draft; leaving the tree and signing out drop it; the flag survives a view
+    change and is not a Back layer.
+  - Rendered `jvmTest` `ui/SidePanelTest` (3): focus moves and announcements on hide and
+    show; no focus move or announcement for a change the user didn't make; *Resume
+    editing*.
+  - `ui/WideSidePanelTest` (2): through the real tree screen at 1280 dp, a hidden draft
+    resumed unchanged, and the selected-person panel hidden and shown with its selection.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 123, shared JVM 388 (374 before), Android host
+  348, Wasm browser 330; the JS compile, the Android debug build and the desktop compile.
+  **Not run:** the story's browser walkthrough (keyboard, pointer, tree navigation, resize,
+  hidden drafts, screen reader), which needs the server and Keycloak; this machine's
+  Postgres and Keycloak are shared with another project.
+- **Next:** the remaining E9 stories (suggested FT-134, FT-130, then FT-131 → FT-133), or
+  FT-118 and FT-121 from the scheduled board.
+
 ## 2026-12-03 — FT-117 Android: tap-to-connect and Back navigation
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3295,7 +3358,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (50)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (21)**
+**Done (51)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3349,6 +3412,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
 | — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
 | — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
+| — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3374,7 +3438,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Draft |
 | — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Draft |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
@@ -3387,10 +3450,10 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
-are confirmed; the six story drafts have no execution slots yet. Suggested sequence:
-FT-134 (failure recovery), FT-130 (unreachable Save), FT-129 (collapse), then FT-131 →
-FT-132 → FT-133 (dates). This does not reorder existing scheduled stories or authorize
-implementation.
+are confirmed. FT-129 (collapse) was done first at the user's request (2026-12-04); the
+other five drafts have no execution slots yet. Suggested sequence for them: FT-134
+(failure recovery), FT-130 (unreachable Save), then FT-131 → FT-132 → FT-133 (dates).
+This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -3409,7 +3472,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Draft — decisions confirmed; stories unscheduled |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -4861,18 +4924,18 @@ accessibility tools were actually verified.
 
 ---
 
-### E9 — Web client usability and failure recovery (Draft)
+### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. These are planning changes only: no client behavior or schema has
-changed. Scope is the web client; shared components must preserve the agreed mobile
+decisions table. FT-129 is built (2026-12-04); the other stories are still planning only,
+with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
 browser verification and documentation updates.
 
 #### FT-129 — Collapse and resume the web tree sidebar
 
-`Draft · P2 · E9` · **Depends on:** existing FT-115/FT-116 editor and navigation.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-129-collapse-and-resume-the-web-tree-sidebar)) · **Depends on:** existing FT-115/FT-116 editor and navigation.
 
 **User story.** As a tree editor, I can hide the right sidebar to see more of the
 tree and resume my work without losing it.
