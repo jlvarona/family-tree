@@ -156,6 +156,8 @@ class FamilyTreeController(
      * in its history instead.
      */
     fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
+        // FT-141 (PR #53 review): the account panel, over everything, closes first; nothing under it changes.
+        Layer.ACCOUNT -> true.also { closeAccountPanel() }
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
         // FT-129: when the draft stays open (a nested view unwound, the discard question), a
         // hidden side panel is shown again so the step Back took is visible.
@@ -182,6 +184,7 @@ class FamilyTreeController(
 
     /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
     private fun topLayer(state: AppState): Layer? {
+        if (state.accountPanelOpen) return Layer.ACCOUNT
         if (state.editor != null) return Layer.EDITOR
         if (state.removal != null) return Layer.REMOVAL
         val route = state.route
@@ -201,7 +204,7 @@ class FamilyTreeController(
         }
     }
 
-    private enum class Layer { EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+    private enum class Layer { ACCOUNT, EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
 
     private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
 
@@ -288,6 +291,14 @@ class FamilyTreeController(
     }
 
     fun dismissDateFormatError() = _state.update { it.copy(dateFormatError = null) }
+
+    /** FT-141: the header's *Account* button: opens the account panel, or closes it. */
+    fun toggleAccountPanel() {
+        if (_state.value.accountPanelOpen) closeAccountPanel() else _state.update { it.copy(accountPanelOpen = true) }
+    }
+
+    /** FT-141: *Close*, Back or Escape: the panel closes and its message goes. */
+    fun closeAccountPanel() = _state.update { it.copy(accountPanelOpen = false, dateFormatError = null) }
 
     /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
     fun recoverFromUnexpectedFailure() {

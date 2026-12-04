@@ -81,6 +81,28 @@ Status: **Done** (story complete; awaiting the user's review) on
   and the desktop compile.
 - **Not run:** a browser walkthrough (keyboard and screen reader in the panel, several
   browser locales), which needs the shared server and Keycloak; the iOS build (no Mac).
+- **PR #53 review fixes:**
+  - **Short heights:** the panel had no scrolling, so at 640×360 dp Sign out (moved here
+    from the header) fell off screen. The panel now drops over the page, no taller than
+    the page: its choices scroll and Sign out and Close stay at its bottom.
+  - **Back and Escape:** the panel's state lived in the UI, so Escape and Back unwound the
+    controller's layers under it (an editor closed, the panel stayed). It is now
+    `AppState.accountPanelOpen`, the top layer of `closeTopPane` (`Layer.ACCOUNT`, with its
+    browser history entry), so it closes first and nothing under it changes. Focus returns
+    to **Account**.
+  - **Locale:** Automatic chose the order from the region alone, so `es-US` was
+    month/day/year, against CLDR's `d/M/y`. Language and region now decide together:
+    year-first languages (zh, ja, ko, hu, lt, mn) and regions (CN, JP, KR, KP, TW, HU, LT,
+    MN, SE, CA); month/day/year only for English and Filipino in the US, its territories
+    and the Philippines; day/month/year elsewhere. This follows CLDR's short patterns,
+    since common code can't read the platform's own.
+  - **Tests:** `DateFormatsTest` (es-US day/month/year, fil-PH, en-CA, fr-CA, zh-US),
+    `FamilyTreeControllerTest` (2: the panel as the top layer for Back over an editor, and
+    browser Back closing it first), and rendered `ui/AccountPanelTest` (4: at 640×360 Sign
+    out and Close displayed while the choices scroll; Escape closing the panel before the
+    editor under it and returning focus to Account, then alone).
+  - Re-verified: core 123 on JVM, JS and Wasm; shared JVM 421; Android host 364; JS and
+    Wasm browser 346; the JS compile, the Android debug build and the desktop compile.
 - **Next:** FT-131 (date picker and keyboard entry in the chosen format).
 
 ## 2026-12-04 — FT-140 Store dates as ISO 8601 and validate them in the API

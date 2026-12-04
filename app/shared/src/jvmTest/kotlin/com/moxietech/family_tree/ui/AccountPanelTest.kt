@@ -1,5 +1,14 @@
 package com.moxietech.family_tree.ui
 
+import kotlin.test.assertNull
+import kotlin.test.assertNotNull
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -77,6 +86,49 @@ class AccountPanelTest {
             waitForIdle()
             onNodeWithText("Automático, según tu idioma y región · por ejemplo 12/03/1901").assertIsSelected()
             onNodeWithText("Mes con nombre · por ejemplo 12 mar 1901").assertExists()
+        }
+    }
+    // --- PR #53 review ----------------------------------------------------------------------
+
+    @Test
+    fun atAShortHeightSignOutAndCloseStayOnScreenAndTheChoicesScroll() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree)
+            setContent { Box(Modifier.size(640.dp, 360.dp)) { FamilyTreeApp(harness.controller) } }
+            waitForIdle()
+            onNodeWithText("Account").performClick()
+            waitForIdle()
+            onNodeWithText("Sign out").assertIsDisplayed()
+            onNodeWithText("Close").assertIsDisplayed()
+            onNodeWithText("Month by name · for example 12 Mar 1901").performScrollTo().assertIsDisplayed()
+            onNodeWithText("Sign out").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun escapeClosesTheAccountPanelBeforeAnEditorUnderItAndFocusReturnsToAccount() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree)
+            setContent { Box(Modifier.size(1280.dp, 800.dp)) { FamilyTreeApp(harness.controller) } }
+            harness.controller.openRelationshipEditor(com.moxietech.family_tree.state.EditorStart.Shortcut("ana", com.moxietech.family_tree.state.RelationshipKind.PARTNERS))
+            waitForIdle()
+            onNodeWithText("Account").performClick()
+            waitForIdle()
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            onNodeWithText("Date format").assertDoesNotExist()
+            assertNotNull(harness.controller.state.value.editor, "the editor under the panel is untouched")
+            onNodeWithText("Account").assertIsFocused()
+
+            // Alone, too: Escape closes the panel, and a second Escape the editor.
+            onNodeWithText("Account").performClick()
+            waitForIdle()
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            onNodeWithText("Date format").assertDoesNotExist()
+            onRoot().performKeyInput { pressKey(Key.Escape) }
+            waitForIdle()
+            assertNull(harness.controller.state.value.editor)
         }
     }
 }

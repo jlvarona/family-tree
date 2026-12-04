@@ -24,10 +24,16 @@ enum class DateFormat {
 
 object DateFormats {
 
-    /** Regions whose usual numeric order is month/day/year. */
+    /** Regions where month/day/year is usual, for the languages in [monthFirstLanguages] only. */
     private val monthFirst = setOf("US", "PH", "FM", "MH", "PW", "AS", "GU", "MP", "PR", "UM", "VI")
 
-    /** Regions whose usual numeric order is year-month-day. */
+    /** Languages written month/day/year in those regions (en-US, fil-PH); others there keep their own order (es-US is d/M/y). */
+    private val monthFirstLanguages = setOf("en", "fil", "tl")
+
+    /** Languages written year-month-day wherever they are used. */
+    private val yearFirstLanguages = setOf("zh", "ja", "ko", "hu", "lt", "mn")
+
+    /** Regions whose usual order is year-month-day whatever the language (en-CA and fr-CA, sv-SE). */
     private val yearFirst = setOf("CN", "JP", "KR", "KP", "TW", "HU", "LT", "MN", "SE", "CA")
 
     /** [name] as a format, or null when it isn't one (an answer from a newer server, a typo). */
@@ -35,20 +41,29 @@ object DateFormats {
 
     /**
      * The format dates are written in: the account's [preference], or for [DateFormat.AUTO]
-     * the platform locale's usual one (FT-141, user decision: language and region). A known
-     * region decides its order (`US` month/day/year, `GB` day/month/year, `JP` year-month-day,
-     * every other region day/month/year, the most common order). With no region, Spanish is
-     * day/month/year and anything else is written with the month by name, which no reader can
-     * misread. Never returns [DateFormat.AUTO].
+     * the platform locale's usual one, from its language and region together (FT-141, user
+     * decision; PR #53 review). A mapping that follows the Unicode CLDR short date patterns
+     * of the locales people use, since common code can't read the platform's own:
+     * - year-month-day for languages written that way anywhere (zh, ja, ko, hu, lt, mn) and in
+     *   regions where every language is (CN, JP, KR, KP, TW, HU, LT, MN, SE, CA);
+     * - month/day/year only for English and Filipino in the US, its territories and the
+     *   Philippines; other languages there keep their own order (`es-US` is day/month/year);
+     * - day/month/year in any other region, the most common order (`en-GB`, `es-MX`, an
+     *   unknown region);
+     * - with no region, Spanish is day/month/year and anything else names the month, which no
+     *   reader can misread.
+     * Never returns [DateFormat.AUTO].
      */
     fun effective(preference: DateFormat, language: String, region: String?): DateFormat {
         if (preference != DateFormat.AUTO) return preference
+        val lang = language.trim().lowercase()
         val area = region?.trim()?.uppercase()?.takeIf { it.isNotEmpty() }
         return when {
-            area != null && area in monthFirst -> DateFormat.MONTH_DAY_YEAR
+            lang in yearFirstLanguages -> DateFormat.YEAR_MONTH_DAY
             area != null && area in yearFirst -> DateFormat.YEAR_MONTH_DAY
+            area != null && area in monthFirst && lang in monthFirstLanguages -> DateFormat.MONTH_DAY_YEAR
             area != null -> DateFormat.DAY_MONTH_YEAR
-            language.trim().lowercase() == "es" -> DateFormat.DAY_MONTH_YEAR
+            lang == "es" -> DateFormat.DAY_MONTH_YEAR
             else -> DateFormat.MONTH_NAME
         }
     }

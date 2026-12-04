@@ -3496,6 +3496,34 @@ class FamilyTreeControllerTest {
         assertIs<Loadable.Loading>(controller.state.value.account)
     }
 
+    @Test
+    fun theAccountPanelIsTheTopLayerForBack() = runTest {
+        // PR #53 review: Back and Escape close the account panel before anything under it.
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.toggleAccountPanel()
+        assertTrue(controller.hasOpenLayer())
+        assertTrue(controller.closeTopPane())
+        assertFalse(controller.state.value.accountPanelOpen)
+        assertNotNull(controller.state.value.editor, "the editor stays")
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.editor)
+    }
+
+    @Test
+    fun browserBackClosesTheAccountPanelFirst() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        runCurrent()
+        controller.toggleAccountPanel()
+        runCurrent()
+        bridge.back()
+        runCurrent()
+        assertFalse(controller.state.value.accountPanelOpen)
+        assertNotNull(controller.state.value.editor)
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
     // --- FT-134: failures recovered where they happen -------------------------------------
 
     @Test

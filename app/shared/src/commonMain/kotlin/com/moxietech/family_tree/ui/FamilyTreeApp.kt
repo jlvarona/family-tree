@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.foundation.layout.heightIn
 import family_tree.app.shared.generated.resources.account_menu_closed
 import family_tree.app.shared.generated.resources.account_menu_open
 import family_tree.app.shared.generated.resources.account_menu
@@ -179,15 +180,15 @@ private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: (
 @Composable
 private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
     // FT-141: every date below is written in the account's format (Automatic: the platform locale's).
-    var accountOpen by remember { mutableStateOf(false) }
+    // The account panel's state is the controller's, so Back and Escape close it first (PR #53 review).
     CompositionLocalProvider(LocalDateFormat provides effectiveDateFormat(state.account.valueOrNull?.dateFormat)) {
         Column(Modifier.fillMaxSize()) {
-            Header(state, state.account.valueOrNull, controller, accountOpen = accountOpen, onAccount = { accountOpen = !accountOpen })
-            if (accountOpen) AccountPanel(state.account.valueOrNull, state, controller, onClose = { accountOpen = false })
+            Header(state, state.account.valueOrNull, controller, accountOpen = state.accountPanelOpen, onAccount = controller::toggleAccountPanel)
             HorizontalDivider(color = Palette.border)
             state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
             if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
-            Box(Modifier.fillMaxSize()) {
+            BoxWithConstraints(Modifier.fillMaxSize()) {
+                val panelHeight = maxHeight
                 when (val account = state.account) {
                     Loadable.Loading -> LoadingPane()
                     is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
@@ -205,6 +206,10 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
                             ?.let { JoinTreeScreen(it, controller) }
                             ?: LoadingPane()
                     }
+                }
+                // PR #53 review: over the page and no taller than it, so Sign out and Close stay reachable.
+                if (state.accountPanelOpen) {
+                    AccountPanel(state.account.valueOrNull, state, controller, Modifier.fillMaxWidth().heightIn(max = panelHeight))
                 }
             }
         }
@@ -289,7 +294,14 @@ private fun Header(state: AppState, account: AccountDto?, controller: FamilyTree
         // FT-141: the account menu (date format, sign out), an in-page panel below the header.
         val expanded = stringResource(if (accountOpen) Res.string.account_menu_open else Res.string.account_menu_closed)
         val button: @Composable () -> Unit = { Text(stringResource(Res.string.account_menu)) }
-        val described = Modifier.semantics { stateDescription = expanded }
+        // PR #53 review: when the panel closes (Close, Back, Escape) the focus comes back here.
+        val accountFocus = remember { FocusRequester() }
+        var wasOpen by remember { mutableStateOf(accountOpen) }
+        LaunchedEffect(accountOpen) {
+            if (wasOpen && !accountOpen) runCatching { accountFocus.requestFocus() }
+            wasOpen = accountOpen
+        }
+        val described = Modifier.focusRequester(accountFocus).semantics { stateDescription = expanded }
         if (compact) {
             TextButton(onClick = onAccount, modifier = described, content = { button() })
         } else {

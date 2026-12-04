@@ -13,8 +13,13 @@ class DateFormatsTest {
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "en", "GB"))
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "MX"))
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "ES"))
-        assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "US"), "the region decides, not the language")
+        // PR #53 review: language and region together, as CLDR's es-US d/M/y.
+        assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "es", "US"), "Spanish in the US is day/month/year")
+        assertEquals(DateFormat.MONTH_DAY_YEAR, DateFormats.effective(DateFormat.AUTO, "fil", "PH"))
         assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "en", "jp"), "any case")
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "en", "CA"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "fr", "CA"))
+        assertEquals(DateFormat.YEAR_MONTH_DAY, DateFormats.effective(DateFormat.AUTO, "zh", "US"), "a year-first language keeps its order")
         assertEquals(DateFormat.DAY_MONTH_YEAR, DateFormats.effective(DateFormat.AUTO, "en", "ZZ"), "an unknown region: the most common order")
     }
 

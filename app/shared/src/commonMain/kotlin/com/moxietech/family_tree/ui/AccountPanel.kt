@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -55,12 +58,15 @@ private const val SAMPLE = "1901-03-12"
  * Sign out stays here even when the account couldn't be loaded ([account] null).
  */
 @Composable
-internal fun AccountPanel(account: AccountDto?, state: AppState, controller: FamilyTreeController, onClose: () -> Unit) {
+internal fun AccountPanel(account: AccountDto?, state: AppState, controller: FamilyTreeController, modifier: Modifier = Modifier) {
     val labels = dateLabels()
     val automatic = effectiveDateFormat(DateFormat.AUTO.name)
     val chosen = DateFormats.of(account?.dateFormat) ?: DateFormat.AUTO
+    // PR #53 review: bounded by [modifier] to the page's height; the choices scroll and the
+    // actions stay at the bottom, so Sign out and Close are reachable at any height.
+    Column(modifier.background(Palette.surface).border(1.dp, Palette.border)) {
     Column(
-        Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = screenPadding(), vertical = 12.dp),
+        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = screenPadding(), vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         account?.let { Text(it.email, color = Palette.muted) }
@@ -87,13 +93,11 @@ internal fun AccountPanel(account: AccountDto?, state: AppState, controller: Fam
                 Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.announced(message))
             }
         }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
-            TextButton(onClick = {
-                controller.dismissDateFormatError()
-                onClose()
-            }) { Text(stringResource(Res.string.account_close)) }
-        }
+    }
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = screenPadding(), vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+        TextButton(onClick = controller::closeAccountPanel) { Text(stringResource(Res.string.account_close)) }
+    }
     }
 }
 

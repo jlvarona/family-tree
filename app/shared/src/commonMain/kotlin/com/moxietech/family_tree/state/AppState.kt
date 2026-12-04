@@ -379,6 +379,11 @@ data class AppState(
     val dateFormatSaving: Boolean = false,
     /** FT-141: the last date-format change failed and was undone; the account panel says so. */
     val dateFormatError: ApiFailure? = null,
+    /**
+     * FT-141 (PR #53 review): the account panel is open. It is the top layer for Back and
+     * Escape ([FamilyTreeController.closeTopPane]): it closes before anything under it.
+     */
+    val accountPanelOpen: Boolean = false,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time
