@@ -3676,8 +3676,8 @@ what would be imported, skipped or questioned, before anything is written to any
   deceased only on conservative evidence; everyone else is living, and so private, by
   default.
   - *A death, burial or cremation that the file asserts.* The `DEAT`, `BURI` or `CREM`
-    structure has the payload `Y`, or a `DATE`, `PLAC`, `AGE` or `CAUS`. A structure that
-    holds only notes, sources or nothing at all asserts nothing (GEDCOM event semantics),
+    structure has the payload `Y`, a `DATE` or a `PLAC` (GEDCOM 7 §3.3.1). A structure
+    that holds only `AGE`, `CAUS`, notes, sources or nothing at all asserts nothing,
     so it is not evidence and is listed as "death not asserted". A GEDCOM 7 `NO DEAT`
     never counts as evidence.
   - *A birth more than 110 years before the import date, judged on its latest possible
@@ -3711,7 +3711,8 @@ what would be imported, skipped or questioned, before anything is written to any
 **Verification:** `:core` parser and mapping tests on small fixture files for both
 versions (continuation lines, each encoding, broken pointers, unreadable dates, surname
 splitting, rule violations). Fixtures for the living rule: a notes-only `DEAT`, a
-`DEAT Y`, a dated `BURI`, a `NO DEAT`, and births of `AFT 1900`, `BEF` and `BET … AND`
+`DEAT Y`, a dated `BURI`, an `AGE`-only `DEAT` and a `CAUS`-only `DEAT` (both stay
+living), a `NO DEAT`, and births of `AFT 1900`, `BEF` and `BET … AND`
 on each side of the 110-year cutoff and across it. Fixtures for relations: one child
 with a birth family and an adoptive family (each keeps its own relation), a
 `PEDI SEALING` and a `PEDI OTHER` (link skipped and listed), a missing `PEDI`
@@ -3788,15 +3789,21 @@ duplicates.
   Any other pair above the possible threshold is offered as "possible" and needs its own
   decision. That includes name-only matches and pairs with competing candidates. The
   review says why: "name only", "no dates to compare" or "also similar to …".
-- **Matching families, places and sources:** a file family whose partners are both
-  matched is matched like this (PR #47 review):
-  - if those partners have exactly one family in the tree, it is that family;
-  - if they have several (married, divorced and remarried, for example), every candidate
-    is shown with its type and dates, as `:core` `FamilyChoices.familiesOf` lists them.
-    The owner picks one or chooses **Keep as a separate family**. Nothing is chosen
-    automatically, **Accept all suggested** doesn't decide it, and the merge can't be
-    confirmed until every such family is decided;
-  - if they have none, it is a new family.
+- **Matching families, places and sources** (PR #47 review). The file families of a
+  matched couple are paired with that couple's families in the tree, as a group.
+  - Each existing family pairs with at most one file family, and the reverse, so two
+    partnerships are never combined into one union. **Keep as a separate family** is
+    always offered for every file family, even when the tree has only one candidate.
+  - The review shows both sides with their type and dates: the file families, and the
+    tree's families as `:core` `FamilyChoices.familiesOf` lists them.
+  - One file family and one existing family whose dates don't conflict are paired by
+    default; the owner can change that.
+  - Every other case is the owner's explicit choice for each file family: an existing
+    family not yet paired, or a separate family. That covers several families on either
+    side (married, divorced and remarried, for example) and dates that conflict. Nothing
+    is chosen automatically, **Accept all suggested** doesn't decide it, and the merge
+    can't be confirmed until every such family is decided.
+  - A couple with no family in the tree gets new families, one per file family.
 
   Matched families gain the file's missing child links. Places and sources are matched
   by their normalized name or title and confirmed like people.
@@ -3817,22 +3824,37 @@ duplicates.
 - **Audit and undo:** every record created or changed carries the import's ID in its
   audit entries, and the activity feed shows the merge as one entry. **Undo import**
   reverts the whole merge (user decision, 2026-12-04); otherwise individual records are
-  reverted as today. Undo is allowed only when both checks pass (PR #47 review):
-  - *no import record changed since,* as FT-016's "superseded" rule;
-  - *nothing created outside the import depends on an import record.* Examples: a new
-    citation on an imported source, a new event, union or child link on an imported
-    person, a place now used by another event, a grant anchor, a member link or an
-    invitation naming an imported person, or a pending proposal about an import record.
+  reverted as today. The undo treats two kinds of records differently (PR #47 review):
+  - *Created records* are the people, families, child links, events, places, sources and
+    citations the import added. The undo deletes them.
+  - *Restored records* are existing records the import changed, such as a matched
+    person's filled-in bio. The undo writes each changed field back to its recorded
+    before value. The record itself stays, and so does everything that already
+    referenced it: a matched person's existing families, events and citations are
+    unaffected, and never block.
 
-  An unchanged version is not enough: a new citation doesn't change its source's version.
+  Undo is allowed only when both checks pass:
+  - *no created or restored record changed since,* as FT-016's "superseded" rule;
+  - *nothing created after the import depends on a record the undo will delete.*
+    Examples: a new citation on an imported source, a new event, union or child link on
+    an imported person, a place now used by another event, a grant anchor, a member link
+    or an invitation naming an imported person, or a pending proposal about a created
+    record.
+
+  New references to a restored record don't block, since it survives the undo.
+  An unchanged version is not enough for created records: a new citation doesn't change
+  its source's version.
+
   The check runs as a preflight in the undo's own transaction under the graph lock, and
-  again as the activity feed decides whether to offer **Undo import**. When it passes,
-  the import is reversed in dependency order: citations, events, child links, unions,
-  people, then places and sources. Each filled-in field of a matched person is written
-  back to its recorded before value at the version the import left, through the same
-  write bodies and audit as FT-016. Any blocker, including a reference committed
-  concurrently, refuses the whole undo atomically (`409`, nothing changed) with a message
-  naming the dependent records, so later work is never removed or invalidated.
+  again as the activity feed decides whether to offer **Undo import**. When it passes:
+  - created records are deleted in dependency order: citations, events, child links,
+    unions, people, then places and sources;
+  - restored fields are written back at the version the import left;
+  - both go through the same write bodies and audit as FT-016.
+
+  Any blocker, including a reference committed concurrently, refuses the whole undo
+  atomically (`409`, nothing changed) with a message naming the dependent records, so
+  later work is never removed or invalidated.
 - Retry-safe with a request ID, as in FT-127.
 
 **Verification:**
@@ -3844,12 +3866,19 @@ duplicates.
   - a corroborated, unambiguous match (suggested).
 - Server tests for a merge:
   - matched, new and conflicting people, and matched places;
-  - a couple with one family in the tree, and a couple married twice (merge blocked
-    until the owner picks a family or a separate one; no automatic pick);
+  - a couple with one family in the tree and one in the file (paired by default, and can
+    be kept separate);
+  - a couple married twice in the tree (merge blocked until the owner picks a family or a
+    separate one; no automatic pick);
+  - two file families for the same couple and one existing family (at most one pairs
+    with it, and both partnerships can be kept, never merged into one union);
   - a stale matched record (`409`, nothing written);
   - rule violations skipped, and audit tagging.
 - Server tests for undo:
   - an untouched import fully reversed, with filled-in fields restored;
+  - a merge that filled a matched person's empty bio: undo is offered, restores the bio,
+    and keeps that person's existing families and events (they don't block);
+  - a new event added afterwards to that matched, restored person (doesn't block);
   - a changed record (refused);
   - a new citation on an otherwise unchanged imported source (refused with the citation
     named, nothing changed);
