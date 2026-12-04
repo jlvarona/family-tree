@@ -3907,8 +3907,8 @@ desktop/shared build repair.
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`Draft · P3 · E4` · **Depends on:** nothing new (uses `:core` dates, names and the
-relationship rules).
+`Draft · P3 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
 what would be imported, skipped or questioned, before anything is written to any tree.
@@ -3926,11 +3926,14 @@ what would be imported, skipped or questioned, before anything is written to any
     family), baptism or christening, burial (a cremation is recorded as a burial, as the
     app has no cremation type; user decision, 2026-12-04), immigration, emigration, residence and occupation; any other event or
     attribute becomes `OTHER` with its GEDCOM type kept as its description.
-  - Dates (exact, `ABT`, `BEF`, `AFT`, `BET … AND`, `FROM … TO`) are converted to the
-    ISO 8601 / EDTF form of FT-140 (decisions table, "Dates: storage, validation and
-    format"); a date that can't be converted isn't imported (the API accepts only
-    readable dates) and is listed with its original text, so nothing is lost silently.
-    FT-032's export converts back to GEDCOM dates.
+  - Dates are converted to the ISO 8601 / EDTF form of FT-140 (decisions table,
+    "Dates: storage, validation and format"): exact, `ABT`, `BEF`, `AFT` and
+    `BET … AND` as single dates (`BET` to a bracket range), and `FROM … TO`, `FROM` and
+    `TO` as periods (`1880/1885`, `1880/..`, `../1885`), so an uncertain date never
+    becomes a period or the reverse.
+  - A date that can't be converted isn't imported (the API accepts only readable dates)
+    and is listed with its original text, so nothing is lost silently. FT-032's export
+    converts back to GEDCOM dates, keeping the two kinds apart.
   - `PLAC` becomes a place, the same text in the file being one place.
   - `NOTE` on a person becomes their bio (several joined in file order); notes elsewhere
     become the event's or family's notes.
@@ -5203,9 +5206,16 @@ accepts a date it can't read.
   | Before | `[..1901-03-12]` |
   | After | `[1890..]` |
   | Between (one date in a range) | `[1880..1885]` |
+  | Period, from … to (it lasted) | `1880/1885` |
+  | Period, from … (open end) | `1880/..` |
+  | Period, … to (open start) | `../1885` |
 
   The bracket forms mean one date somewhere in the range, which is what a birth or a
-  marriage date is, not an interval it lasted. Negative and five-digit years follow ISO
+  marriage date is. The slash forms are EDTF intervals: something that lasted, such as
+  a residence (PR #51 review). GEDCOM keeps the same distinction (`BET 1880 AND 1885`
+  versus `FROM 1880 TO 1885`), so the two never map to each other. The parser,
+  formatter and GEDCOM conversion handle them separately; a period's bounds are its
+  start's earliest and its end's latest (open ends unbounded). Negative and five-digit years follow ISO
   8601 (`-0044`, `Y12000` only if ever needed); the storable range stays PostgreSQL's
   `date` range.
 - **One parser in `:core`** (pure, fully unit tested) parses, validates and normalises
@@ -5221,17 +5231,40 @@ accepts a date it can't read.
   and the bounds. Existing rows whose text the old parser reads are converted to the
   ISO form with the same meaning; the rest are cleared (user decision, 2026-12-04: the
   existing data is test data and may be discarded; production starts empty).
+- **Saved history keeps working (PR #51 review).** Audit snapshots (FT-016 revert) and
+  pending change proposals (FT-014) hold dates written before this story, in the old
+  text and DTO shape.
+  - Audit entries stay immutable. A `:core` compatibility reader turns a legacy date text
+    into its ISO form when a revert replays a snapshot, and reads the old DTO shape.
+  - A snapshot date it can't read makes that entry's revert unavailable
+    (`ActivityRules` `UNSUPPORTED`, so the feed shows no *Revert*), never a `400` on
+    replay.
+  - Pending proposals: the migration converts the date fields of their stored request
+    bodies with the same reader, keeping each proposal's base version and subjects.
+  - A proposal whose date can't be converted is kept as it is, never silently changed.
+    Approving it is a `409` with a code explaining that its date can't be read (the
+    reviewer can reject it, and the proposer submits again).
+  - Nothing deletes audit entries or proposals.
 - **Display stays separate:** until FT-131, the client shows stored dates through one
   `:core` formatter (a readable, localized rendering), never the raw ISO string, and
   still never invents missing parts or drops uncertainty.
-- GEDCOM import and export (FT-031, FT-032) convert GEDCOM dates to and from this form;
-  their stories are updated to say so.
+- GEDCOM import and export (FT-031, FT-032) convert GEDCOM dates to and from this form,
+  `BET`/`AND` to bracket ranges and `FROM`/`TO` to periods; their stories are updated
+  to say so.
 
-**Verification:** `:core` tests for every form above (valid and invalid: Feb 29 on leap
-and non-leap years, month lengths, reversed and open ranges, BC years, the storage
-limits) and for conversion of the old texts; server route tests for valid, invalid
-(`400`, code, nothing written) and null dates on each date field and on proposal
-create/approve; a migration test over sample old rows.
+**Verification:**
+- `:core` tests for every form above, valid and invalid: Feb 29 on leap and non-leap
+  years, month lengths, reversed and open ranges, closed and open periods, BC years, and
+  the storage limits.
+- `:core` tests for converting the old texts, and round trips from GEDCOM to ISO and back
+  that keep `BET … AND` and `FROM … TO` distinct, including open periods.
+- Server route tests for valid, invalid (`400`, code, nothing written) and null dates on
+  each date field, and on proposal create and approve.
+- Migration tests over sample old rows, plus history fixtures: reverting an update
+  audited before the migration (legacy date text converted, the write applies), a
+  snapshot with an unreadable date (revert unavailable), approving a proposal queued
+  before the migration (converted, applies), and one whose date couldn't be converted
+  (`409`, unchanged).
 
 #### FT-141 — Choose a preferred date format on the account
 
@@ -5278,8 +5311,9 @@ date in my format without losing genealogical uncertainty.
   they are entered (user decision, 2026-12-04; the API refuses them too, FT-140); never
   silently swap month/day, and never change a date when the format changes.
 - Allow rapid year navigation and direct historical-year entry in the picker.
-  Keyboard entry also covers year-only, month/year, about, before/after and between,
-  in the app's language (for example "about 1890" / "hacia 1890"). The calendar never
+  Keyboard entry also covers year-only, month/year, about, before/after, between and
+  from … to periods, in the app's language (for example "about 1890" / "hacia 1890",
+  "from 1880 to 1885" / "de 1880 a 1885"). The calendar never
   fills missing parts or removes uncertainty; dates outside its range remain editable
   by keyboard.
 - Convert entry to the ISO 8601 / EDTF form (FT-140) and back without altering its
