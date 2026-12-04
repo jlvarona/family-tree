@@ -122,6 +122,28 @@ internal class TreeViewport {
 }
 
 /**
+ * FT-129 (PR #48 review): keeps the offset the user chose while the scroll range changes size.
+ * A scroll state clamps its value when the viewport grows (the side panel hidden), and that
+ * clamped value would stay after the viewport shrinks back. Here a scroll of the user's (or a
+ * reveal's) is remembered, a clamp to the end of a smaller range is not, and every change of
+ * the range scrolls back to the remembered offset as far as the new range allows.
+ */
+internal suspend fun ScrollState.holdOffsetAcrossResizes() {
+    var wanted = value
+    var lastValue = value
+    var lastMax = maxValue
+    snapshotFlow { value to maxValue }.collect { (current, max) ->
+        val resized = max != lastMax
+        val clamped = current == max && current < wanted
+        if (!resized && current != lastValue && !clamped) wanted = current
+        lastValue = current
+        lastMax = max
+        val target = wanted.coerceAtMost(max)
+        if (resized && target != current) scrollTo(target)
+    }
+}
+
+/**
  * FT-116: the connection handles of a wider pointer layout. A handle shows on the selected,
  * hovered or focused card; pressing it (click, Enter, a screen reader) opens *Connect to…* from
  * that person ([open]), and dragging it to a person, a family or empty canvas calls [drop] with
@@ -184,6 +206,12 @@ internal fun TreeCanvas(
     val privateLabel = stringResource(Res.string.private_person)
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
+    // FT-129 (PR #48 review): a wider canvas (the side panel hidden) clamps the scroll offset;
+    // the offset the user chose comes back when the canvas narrows again. A zoom starts afresh.
+    LaunchedEffect(viewport, zoom) {
+        launch { viewport.horizontal.holdOffsetAcrossResizes() }
+        launch { viewport.vertical.holdOffsetAcrossResizes() }
+    }
     BringIntoView(layout, selectedFamily, viewport, config)
     Box(
         modifier

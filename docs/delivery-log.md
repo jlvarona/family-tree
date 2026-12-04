@@ -69,6 +69,16 @@ on the same branch, unchanged, as their own commit.
   **Not run:** the story's browser walkthrough (keyboard, pointer, tree navigation, resize,
   hidden drafts, screen reader), which needs the server and Keycloak; this machine's
   Postgres and Keycloak are shared with another project.
+- **PR #48 review fix (viewport):** keeping the same `TreeViewport` wasn't enough. A scroll
+  state clamps its offset when the canvas grows, so after scrolling near the right edge,
+  hiding and showing the panel returned to another part of the tree (5567 → 5195 in the
+  test). `ScrollState.holdOffsetAcrossResizes` (`ui/TreeCanvas.kt`, both axes, restarted on
+  zoom) remembers the offset the user chose, ignores a clamp to the end of a smaller range,
+  and scrolls back to it as far as the new range allows whenever the range changes. Rendered
+  `jvmTest` `ui/SidePanelViewportTest` (2) uses the real `TreeCanvas` in `SidePanelLayout`:
+  an offset near the right edge comes back after hide and show (fails without the fix), and
+  a scroll made while hidden is kept. Re-verified: shared JVM 390, Android host 348, Wasm
+  browser 330, the JS compile and the Android debug build.
 - **Next:** the remaining E9 stories (suggested FT-134, FT-130, then FT-131 → FT-133), or
   FT-118 and FT-121 from the scheduled board.
 
