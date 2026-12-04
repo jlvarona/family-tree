@@ -101,6 +101,28 @@ sealed interface Route {
         internal const val JOIN_SEGMENT = "join"
 
         /**
+         * FT-116: the marker of the browser history entry an open editor, pane or selection
+         * keeps (`…?open=1`), so browser Back removes that entry and unwinds one step instead
+         * of leaving the screen. [parse] ignores it: the route is the same with or without.
+         */
+        private const val OPEN_PARAM = "open"
+
+        fun hasOpenMarker(fragment: String): Boolean = queryParts(fragment).any { it.isOpenParam() }
+
+        fun withOpenMarker(fragment: String): String =
+            if (hasOpenMarker(fragment)) fragment else join(fragment.substringBefore('?'), queryParts(fragment) + "$OPEN_PARAM=1")
+
+        fun withoutOpenMarker(fragment: String): String =
+            join(fragment.substringBefore('?'), queryParts(fragment).filterNot { it.isOpenParam() })
+
+        private fun queryParts(fragment: String): List<String> =
+            if ('?' in fragment) fragment.substringAfter('?').split('&').filter { it.isNotEmpty() } else emptyList()
+
+        private fun String.isOpenParam() = this == OPEN_PARAM || startsWith("$OPEN_PARAM=")
+
+        private fun join(path: String, query: List<String>) = if (query.isEmpty()) path else path + "?" + query.joinToString("&")
+
+        /**
          * A valid UUID in any spelling the API accepts (dashed or hex-only, any
          * case) becomes its canonical dashed lower-case form, the one the API
          * returns; anything else stays as typed, for the API to reject.

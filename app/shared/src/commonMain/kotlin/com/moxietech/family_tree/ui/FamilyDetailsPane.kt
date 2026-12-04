@@ -21,10 +21,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -243,7 +241,7 @@ private fun RemovalCard(
         shape = MaterialTheme.shapes.medium,
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(message, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Text(message, modifier = Modifier.announced(message))
             // Offline: the question stays above the error, so it's clear what *Remove* will do again.
             if (removal.error == RemovalError.OFFLINE || removal.error == RemovalError.SERVER) Text(question, fontSize = 13.sp, color = Palette.muted)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {

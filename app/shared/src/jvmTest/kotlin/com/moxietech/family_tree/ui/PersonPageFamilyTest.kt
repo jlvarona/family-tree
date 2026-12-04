@@ -50,6 +50,19 @@ class PersonPageFamilyTest {
     }
 
     @Test
+    fun aNoticeIsAlsoSpokenWhereLiveRegionsArentCarried() = runComposeUiTest {
+        // FT-116: the web's DOM mirror doesn't carry live regions, so the text goes to the announcer too.
+        val said = mutableListOf<String>()
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(LocalAnnouncer provides { said += it }) {
+                FamilyDetailsOverPage(CanvasTarget.Family("U"), alone, null, label, true, Notice.RemovalQueued, {}, actions)
+            }
+        }
+        waitForIdle()
+        assertEquals(listOf("Submitted for approval. Nothing changes on the tree until the branch owner approves it."), said)
+    }
+
+    @Test
     fun aRemovedChildIsAnnouncedWhileItsFamilyStaysOpen() = runComposeUiTest {
         setContent {
             FamilyDetailsOverPage(CanvasTarget.Family("U"), alone, null, label, true, Notice.RelationshipRemoved, {}, actions)

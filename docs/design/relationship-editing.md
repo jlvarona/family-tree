@@ -218,6 +218,40 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
 - After a save the zoom and scroll stay, the new family is selected, and the tree scrolls
   only if it is off screen (user decision).
 
+### 3.10 Web connection and navigation as built (FT-116)
+
+- **Where the editor opens (user decision, 2026-12-03):** on wider web windows it stays in
+  the side panel's place next to the tree (§3.9), not an anchored popover: it never clips
+  at any zoom or window size and keeps the dashed preview in sight. On phone widths it is
+  a full-height pane (§5).
+- **Connection handle:** on wider layouts, for editors, a round **+** handle sits on the
+  top-right corner of the selected, hovered or keyboard-focused card (never on a private
+  placeholder, never while a flow is open). It is a named button ("Connect Ana to someone:
+  drag to a person or a family, or press to choose"), next in the tab order after its card:
+  pressing it opens *Connect to…* from that person. Dragging it draws a dashed line to the
+  pointer, outlines the person or family under it and shows "Drop on a person or a family
+  to connect, or on empty space to add a new person."; releasing resolves through the hit
+  index (§3.9 drops; overlapping targets ask "Which one?"); releasing on the same person
+  does nothing. Scrolling, zoom and card selection are unchanged; phones keep the tap path.
+- **Browser Back and Forward (user decision: Back deselects too, as §6):** while anything
+  is open or selected on the screen shown, the browser's current entry is a marked copy of
+  the route (`…?open=1`) added on top of the plain one. Browser Back removes it and closes
+  one thing (§6 order); if something is still open (the discard question, the selected
+  person) a marked entry is added again, so the next Back closes the next thing, and with
+  nothing open Back leaves the screen. Closing on screen removes the entry, so Back never
+  needs an extra press. Forward to a marked entry reopens nothing (it is only unmarked), and
+  a reload of a marked address opens nothing: no save is ever replayed. The apps keep their
+  own Back (`closeTopPane`) and add no entries.
+- **Escape** unwinds exactly like Back and never leaves the screen.
+- **Unsaved draft:** while the draft has changes, reloading or closing the tab shows the
+  browser's own "Leave site?" prompt (user decision); signing out never asks. The draft is
+  still never stored or restored.
+- **Focus:** when the editor or the drop menu closes, the keyboard focus returns to the card
+  the flow started from.
+- **Screen readers on the web:** Compose 1.12 mirrors names, roles and click actions into
+  the page, but not live regions, so prompts, errors and results are also written to a
+  hidden polite `aria-live` element.
+
 ## 4. Inspect, edit, remove (FT-120)
 
 Selecting a couple's dot or line opens **family details**: partners, type, dates and
@@ -246,7 +280,7 @@ Non-biological child lines are dashed and labelled (not colour alone).
 
 | Surface | Start | Editor | Notes |
 | --- | --- | --- | --- |
-| Web, desktop | Handle drag, Connect to…, keyboard | Anchored next to the people where it fits, else centered dialog | Escape and browser Back unwind (§6) |
+| Web, desktop | Handle drag, Connect to…, keyboard | In the side panel's place next to the tree (FT-116 user decision; the anchored popover was dropped) | Escape and browser Back unwind (§6, §3.10) |
 | Tablet | Tap path; handle drag with a pointer | Centered dialog, family still visible | Same unwinding |
 | Android phone | Tap path | Bottom sheet; search and new person full height | System and predictive Back unwind |
 | iPhone | Tap path | Sheet; search and new person full height | Swipe-down closes only the sheet; edge-swipe follows Back |

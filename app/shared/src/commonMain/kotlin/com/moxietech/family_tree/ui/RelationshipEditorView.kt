@@ -27,10 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -225,13 +223,14 @@ internal fun RelationshipEditorPane(
 /** The banner shown while the editor waits for a person picked on the tree. */
 @Composable
 internal fun PickOnTreeBanner(draft: RelationshipDraft, controller: FamilyTreeController) {
+    val prompt = stringResource(Res.string.editor_pick_banner)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = screenPadding()).padding(bottom = 12.dp)
             .background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .announced(prompt),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.editor_pick_banner), color = Palette.accent, modifier = Modifier.weight(1f))
+            Text(prompt, color = Palette.accent, modifier = Modifier.weight(1f))
             TextButton(onClick = { controller.editorBack() }) { Text(stringResource(Res.string.cancel)) }
         }
         draft.error?.let { Text(stringResource(editorErrorMessage(it, draft)), color = MaterialTheme.colorScheme.error) }
@@ -313,7 +312,8 @@ private fun EditorForm(
     }
 
     check.problem?.takeIf { it != EditorProblem.NO_PARENTS }?.let { problem ->
-        Text(problemMessage(problem, draft, check, name), color = MaterialTheme.colorScheme.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        val message = problemMessage(problem, draft, check, name)
+        Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.announced(message))
         // FT-120 (S14): a connection that already exists is refused with a way to it.
         check.duplicateFamily?.let { family ->
             OutlinedButton(onClick = { controller.viewExistingRelationship(family) }, enabled = !draft.saving) {
@@ -332,8 +332,9 @@ private fun EditorForm(
     // FT-115: someone in the draft isn't drawn in this view; search found them and the view stays.
     if (notInView.isNotEmpty()) Note(stringResource(Res.string.editor_not_in_view, notInView.joinToString(", ") { name(it) }))
     draft.error?.let { error ->
-        Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(stringResource(editorErrorMessage(error, draft)), color = MaterialTheme.colorScheme.error)
+        val message = stringResource(editorErrorMessage(error, draft))
+        Column(Modifier.announced(message), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(message, color = MaterialTheme.colorScheme.error)
             when (error) {
                 EditorError.CHANGED, EditorError.CHANGED_OFFLINE ->
                     OutlinedButton(onClick = controller::reloadForReview) { Text(stringResource(Res.string.editor_load_latest)) }

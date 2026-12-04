@@ -1,6 +1,18 @@
 package com.moxietech.family_tree.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.key
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import family_tree.app.shared.generated.resources.connect_drag_hint
+import family_tree.app.shared.generated.resources.connect_handle_label
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -34,6 +46,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -102,7 +115,22 @@ internal class TreeViewport {
     var zoom by mutableStateOf(1f)
     val horizontal = ScrollState(0)
     val vertical = ScrollState(0)
+
+    /** FT-116: the person whose card takes the keyboard focus next (the source of a flow that closed). */
+    var returnFocusTo by mutableStateOf<String?>(null)
 }
+
+/**
+ * FT-116: the connection handles of a wider pointer layout. A handle shows on the selected,
+ * hovered or focused card; pressing it (click, Enter, a screen reader) opens *Connect to…* from
+ * that person ([open]), and dragging it to a person, a family or empty canvas calls [drop] with
+ * the target `TreeHitIndex` resolved (null: empty canvas). A drop back on the same person does
+ * nothing.
+ */
+internal class ConnectHandles(val open: (String) -> Unit, val drop: (String, CanvasTarget?) -> Unit)
+
+/** A connection being dragged from [source]'s handle, in layout units. */
+private data class Drag(val source: String, val fromX: Float, val fromY: Float, val toX: Float, val toY: Float)
 
 /** What the canvas needs to name families and child lines for screen readers. */
 internal class FamilyLabels(val unions: Map<String, UnionDto>)
@@ -133,10 +161,25 @@ internal fun TreeCanvas(
     selectedFamily: CanvasTarget? = null,
     onTarget: (CanvasTarget?) -> Unit = {},
     draft: DraftDrawing? = null,
+    connect: ConnectHandles? = null,
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
     var choices by remember(layout) { mutableStateOf<Choices?>(null) }
+    var drag by remember(layout) { mutableStateOf<Drag?>(null) }
+    // Handles go away when a flow opens or editing isn't allowed: a drag in progress ends with nothing.
+    LaunchedEffect(connect == null) { if (connect == null) drag = null }
+    // While dragging, the target under the pointer is outlined (never the source itself).
+    val dropTarget = drag?.let { d ->
+        (index.at(d.toX, d.toY, zoom) as? CanvasHit.Single)?.target?.takeIf { it != CanvasTarget.Person(d.source) }
+    }
+    val focusRequesters = remember(layout) { mutableMapOf<String, FocusRequester>() }
+    LaunchedEffect(viewport.returnFocusTo, layout) {
+        val id = viewport.returnFocusTo ?: return@LaunchedEffect
+        // A card no longer drawn (another view, a removed person) takes nothing.
+        focusRequesters[id]?.let { runCatching { it.requestFocus() } }
+        viewport.returnFocusTo = null
+    }
     val privateLabel = stringResource(Res.string.private_person)
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
@@ -158,12 +201,14 @@ internal fun TreeCanvas(
                             when (val hit = index.at(x, y, viewport.zoom)) {
                                 CanvasHit.None -> onTarget(null)
                                 is CanvasHit.Single -> onTarget(hit.target)
-                                is CanvasHit.Ambiguous -> choices = Choices(x, y, hit.targets)
+                                is CanvasHit.Ambiguous -> choices = Choices(x, y, hit.targets, onTarget)
                             }
                         }
                     },
             ) {
-                val highlighted = remember(layout, selectedFamily) { highlightedSegments(layout, selectedFamily) }
+                val highlighted = remember(layout, selectedFamily, dropTarget) {
+                    highlightedSegments(layout, selectedFamily) + highlightedSegments(layout, dropTarget)
+                }
                 Canvas(Modifier.size(layout.width.dp, layout.height.dp)) {
                     val stroke = 1.5.dp.toPx()
                     fun line(s: Segment, color: Color, width: Float, effect: PathEffect? = null) = drawLine(
@@ -177,18 +222,63 @@ internal fun TreeCanvas(
                     highlighted.forEach { line(it, Palette.accent, 4.dp.toPx()) }
                     val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                     draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
+                    drag?.let { d -> line(Segment(d.fromX, d.fromY, d.toX, d.toY), Palette.accent, 2.5.dp.toPx(), dashes) }
                 }
                 layout.people.forEach { placed ->
                     val person = people[placed.personId] ?: return@forEach
-                    PersonCard(
-                        person = person,
-                        viewer = viewer,
-                        selected = placed.personId == selectedId,
-                        isRoot = placed.personId == rootId,
-                        onClick = { onSelect(placed.personId) },
-                        modifier = Modifier.offset(placed.x.dp, placed.y.dp)
-                            .size(config.cardWidth.dp, config.cardHeight.dp),
-                    )
+                    key(placed.personId) {
+                        val cardInteraction = remember { MutableInteractionSource() }
+                        val handleInteraction = remember { MutableInteractionSource() }
+                        val requester = remember { FocusRequester() }
+                        focusRequesters[placed.personId] = requester
+                        PersonCard(
+                            person = person,
+                            viewer = viewer,
+                            selected = placed.personId == selectedId,
+                            isRoot = placed.personId == rootId,
+                            onClick = { onSelect(placed.personId) },
+                            modifier = Modifier.offset(placed.x.dp, placed.y.dp)
+                                .size(config.cardWidth.dp, config.cardHeight.dp)
+                                .focusRequester(requester),
+                            interaction = cardInteraction,
+                            dropTarget = dropTarget == CanvasTarget.Person(placed.personId),
+                        )
+                        // FT-116: the handle follows its card in the focus order. Private
+                        // placeholders get none, like every other relationship action.
+                        if (connect != null && !person.redacted) {
+                            val cardHovered by cardInteraction.collectIsHoveredAsState()
+                            val cardFocused by cardInteraction.collectIsFocusedAsState()
+                            val handleHovered by handleInteraction.collectIsHoveredAsState()
+                            val handleFocused by handleInteraction.collectIsFocusedAsState()
+                            val shown = placed.personId == selectedId || cardHovered || cardFocused || handleHovered ||
+                                handleFocused || drag?.source == placed.personId
+                            if (shown) {
+                                ConnectHandle(
+                                    placed = placed,
+                                    name = nameOf(placed.personId),
+                                    config = config,
+                                    interaction = handleInteraction,
+                                    onOpen = { connect.open(placed.personId) },
+                                    onDrag = { x, y ->
+                                        val from = handleCenter(placed, config)
+                                        drag = Drag(placed.personId, from.first, from.second, x, y)
+                                    },
+                                    onEnd = {
+                                        val ended = drag
+                                        drag = null
+                                        if (ended != null) {
+                                            when (val hit = index.at(ended.toX, ended.toY, viewport.zoom)) {
+                                                CanvasHit.None -> connect.drop(ended.source, null)
+                                                is CanvasHit.Single -> if (hit.target != CanvasTarget.Person(ended.source)) connect.drop(ended.source, hit.target)
+                                                is CanvasHit.Ambiguous -> choices = Choices(ended.toX, ended.toY, hit.targets) { connect.drop(ended.source, it) }
+                                            }
+                                        }
+                                    },
+                                    onCancel = { drag = null },
+                                )
+                            }
+                        }
+                    }
                 }
                 layout.families.forEach { family ->
                     family.children.forEach { link ->
@@ -211,7 +301,7 @@ internal fun TreeCanvas(
                                     text = { Text(targetLabel(target, labels, nameOf)) },
                                     onClick = {
                                         choices = null
-                                        onTarget(target)
+                                        open.onPick(target)
                                     },
                                 )
                             }
@@ -219,6 +309,17 @@ internal fun TreeCanvas(
                     }
                 }
             }
+        }
+        if (drag != null) {
+            Text(
+                stringResource(Res.string.connect_drag_hint),
+                fontSize = 13.sp,
+                color = Palette.accent,
+                modifier = Modifier.align(Alignment.TopCenter).padding(12.dp)
+                    .background(Palette.surface, RoundedCornerShape(8.dp))
+                    .border(BorderStroke(1.dp, Palette.accent), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
         ZoomControls(
             zoom = zoom,
@@ -228,8 +329,61 @@ internal fun TreeCanvas(
     }
 }
 
-/** Overlapping targets at a tap, offered by name. */
-private class Choices(val x: Float, val y: Float, val targets: List<CanvasTarget>)
+/** Overlapping targets at a tap or a drop, offered by name; [onPick] takes the one chosen. */
+private class Choices(val x: Float, val y: Float, val targets: List<CanvasTarget>, val onPick: (CanvasTarget) -> Unit)
+
+private const val HANDLE_DP = TreeHitIndex.TARGET_DP
+
+/** FT-116: a handle's centre, on its card's top-right corner (clear of partners' and children's lines), in layout units. */
+private fun handleCenter(placed: com.moxietech.family_tree.tree.PlacedPerson, config: LayoutConfig): Pair<Float, Float> =
+    placed.x + config.cardWidth - HANDLE_DP to placed.y
+
+/**
+ * FT-116: a card's connection handle: a named button (click, Enter, Space or a screen reader
+ * opens *Connect to…*) that is also dragged, reporting the pointer in layout units (the content
+ * is scaled, so positions inside it already are). A drag takes the gesture from the scrolling.
+ */
+@Composable
+private fun ConnectHandle(
+    placed: com.moxietech.family_tree.tree.PlacedPerson,
+    name: String,
+    config: LayoutConfig,
+    interaction: MutableInteractionSource,
+    onOpen: () -> Unit,
+    onDrag: (Float, Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val (cx, cy) = handleCenter(placed, config)
+    val left = cx - HANDLE_DP / 2
+    val top = cy - HANDLE_DP / 2
+    val label = stringResource(Res.string.connect_handle_label, name)
+    val density = LocalDensity.current
+    Box(
+        Modifier.offset(left.dp, top.dp)
+            .size(HANDLE_DP.dp)
+            .pointerInput(placed.personId) {
+                detectDragGestures(
+                    onDrag = { change, _ ->
+                        change.consume()
+                        val x = left + with(density) { change.position.x.toDp().value }
+                        val y = top + with(density) { change.position.y.toDp().value }
+                        onDrag(x, y)
+                    },
+                    onDragEnd = onEnd,
+                    onDragCancel = onCancel,
+                )
+            }
+            .hoverable(interaction)
+            .background(Palette.accent, CircleShape)
+            .border(BorderStroke(2.dp, Palette.surface), CircleShape)
+            .semantics { contentDescription = label }
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("+", color = Palette.surface, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clearAndSetSemantics {})
+    }
+}
 
 /** The segments of the highlighted family (all its lines and children's lines) or child's line. */
 private fun highlightedSegments(layout: TreeLayout, target: CanvasTarget?): List<Segment> = when (target) {
@@ -466,15 +620,19 @@ private fun PersonCard(
     isRoot: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    interaction: MutableInteractionSource = remember { MutableInteractionSource() },
+    /** FT-116: the card a dragged connection would be dropped on (outlined thicker, and tinted). */
+    dropTarget: Boolean = false,
 ) {
     val name = viewer.displayName(person)
     val shape = RoundedCornerShape(12.dp)
-    val borderColor = if (selected || isRoot) Palette.accent else Palette.border
+    val borderColor = if (selected || isRoot || dropTarget) Palette.accent else Palette.border
     Column(
         modifier = modifier
-            .background(Palette.surface, shape)
-            .border(BorderStroke(if (selected) 2.dp else 1.dp, borderColor), shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .background(if (dropTarget) Palette.noticeBackground else Palette.surface, shape)
+            .border(BorderStroke(if (dropTarget) 3.dp else if (selected) 2.dp else 1.dp, borderColor), shape)
+            .hoverable(interaction)
+            .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {

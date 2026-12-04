@@ -36,6 +36,30 @@ interface BrowserBridge {
     /** Calls [listener] whenever `location.hash` changes (back/forward, typed URL). */
     fun onHashChange(listener: () -> Unit)
 
+    /**
+     * FT-116: true when the platform's own Back is the browser's history (the web), so an
+     * open editor, pane or selection keeps one history entry of its own and browser Back
+     * unwinds it before leaving the screen. The apps call `FamilyTreeController.closeTopPane`
+     * from their Back instead, so the default is false.
+     */
+    val unwindsWithHistory: Boolean get() = false
+
+    /** FT-116: `history.back()`, used only to remove the controller's own history entry. */
+    fun historyBack() = Unit
+
+    /**
+     * FT-116: while [on], reloading or closing the tab asks first (the browser's own
+     * "Leave site?" prompt); set while a relationship draft has unsaved changes.
+     */
+    fun setLeaveWarning(on: Boolean) = Unit
+
+    /**
+     * FT-116: says [text] to a screen reader politely. The apps' live regions do that
+     * themselves; Compose's web DOM mirror (1.12) doesn't carry them, so the web writes the
+     * text to a hidden `aria-live` element.
+     */
+    fun announce(text: String) = Unit
+
     fun sessionGet(key: String): String?
 
     fun sessionSet(key: String, value: String)

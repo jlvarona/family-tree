@@ -362,4 +362,20 @@ class RelationshipEditorTest {
         assertNull(shape(cycle))
         assertNull(shape(open(EditorStart.EditPartnership("AL"))))
     }
+
+    @Test
+    fun theOriginIsTheCardThatStartedTheFlowWhateverTheRoles() {
+        // PR #45 review: a person dropped on a family is the child, not the draft's first person.
+        val dropped = open(EditorStart.AddChildTo("AL", "elena"))
+        assertEquals("ana", dropped.first)
+        assertEquals("elena", dropped.origin)
+        assertEquals("elena", dropped.with(EditorAction.Swap).origin, "a role swap keeps it")
+
+        assertEquals("sofia", open(EditorStart.Connect("sofia")).origin)
+        assertEquals("rosa", open(EditorStart.Shortcut("rosa", RelationshipKind.PARENT)).origin)
+        assertEquals("ana", open(EditorStart.NewPersonAs("ana", RelationshipKind.CHILD)).origin)
+        assertNull(open(EditorStart.AddChildTo("AL")).origin, "from the family details: no card")
+        assertNull(open(EditorStart.EditPartnership("AL")).origin)
+        assertNull(open(EditorStart.EditChildLink("AL", "sofia")).origin)
+    }
 }

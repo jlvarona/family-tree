@@ -26,6 +26,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -112,8 +113,6 @@ import family_tree.app.shared.generated.resources.notice_relationship_queued
 import family_tree.app.shared.generated.resources.notice_relationship_removed
 import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -186,6 +185,19 @@ private fun TreeContent(
     // a person picked on the tree (a banner then explains, and a tapped card fills the choice).
     // FT-115: on wider screens it takes the side panel's place, so the tree and the draft's
     // preview stay in sight.
+    // FT-116 (§6): when a relationship flow started from a card (the editor, or the drop menu
+    // before it) closes, the keyboard focus returns to that card: the draft's origin, never one
+    // of its relationship roles (PR #45 review: a person dropped on a family is the child).
+    val flowSource = if (editor != null) editor.origin else screen.dropMenu
+    var lastFlowSource by remember(screen.instance) { mutableStateOf<String?>(null) }
+    LaunchedEffect(flowSource) {
+        if (flowSource != null) {
+            lastFlowSource = flowSource
+        } else {
+            lastFlowSource?.let { viewport.returnFocusTo = it }
+            lastFlowSource = null
+        }
+    }
     val editing = editor != null && editor.view !is EditorView.PickOnTree
     if (editing && compact) {
         RelationshipEditorPane(editor, graph, label, canPickOnTree = true, controller = controller, notInView = notInView)
@@ -249,6 +261,7 @@ private fun TreeContent(
                     viewport = viewport,
                     draft = drawing,
                     onAddPerson = { dialog = TreeDialog.ADD_PERSON },
+                    editorOpen = editor != null,
                 )
             }
             if (compact) {
@@ -450,6 +463,8 @@ private fun CanvasArea(
     viewport: TreeViewport,
     draft: DraftDrawing?,
     onAddPerson: () -> Unit,
+    /** FT-116: a relationship editor is open (also while picking on the tree): no handles. */
+    editorOpen: Boolean = false,
 ) {
     val (slice, layout) = when (content) {
         CanvasContent.Empty -> {
@@ -519,6 +534,13 @@ private fun CanvasArea(
             selectedFamily = screen.selectedFamily,
             onTarget = controller::selectFamily,
             draft = draft,
+            // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no
+            // handle shows while a flow is open.
+            connect = if (canEdit && !LocalCompact.current && !editorOpen && screen.dropMenu == null) {
+                ConnectHandles(open = { controller.openRelationshipEditor(EditorStart.Connect(it, null)) }, drop = controller::drop)
+            } else {
+                null
+            },
         )
     }
 }
@@ -529,13 +551,14 @@ private fun CanvasArea(
  */
 @Composable
 private fun DropMenuBanner(source: String, controller: FamilyTreeController) {
+    val title = stringResource(Res.string.drop_menu_title, source)
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = screenPadding()).padding(bottom = 12.dp)
             .background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
+            .announced(title),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(stringResource(Res.string.drop_menu_title, source), color = Palette.accent, fontWeight = FontWeight.SemiBold)
+        Text(title, color = Palette.accent, fontWeight = FontWeight.SemiBold)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(onClick = { controller.chooseNewPersonAs(RelationshipKind.PARTNERS) }) { Text(stringResource(Res.string.drop_new_partner, source)) }
             OutlinedButton(onClick = { controller.chooseNewPersonAs(RelationshipKind.CHILD) }) { Text(stringResource(Res.string.drop_new_child, source)) }
@@ -554,17 +577,13 @@ private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, con
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (notice) {
-            Notice.RelationshipSaved, Notice.RelationshipRemoved -> Text(
-                stringResource(if (notice == Notice.RelationshipSaved) Res.string.notice_relationship_saved else Res.string.notice_relationship_removed),
-                color = Palette.accent,
-                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-            )
+            Notice.RelationshipSaved, Notice.RelationshipRemoved -> {
+                val message = stringResource(if (notice == Notice.RelationshipSaved) Res.string.notice_relationship_saved else Res.string.notice_relationship_removed)
+                Text(message, color = Palette.accent, modifier = Modifier.weight(1f).announced(message))
+            }
             Notice.RelationshipQueued, Notice.RemovalQueued -> {
-                Text(
-                    stringResource(if (notice == Notice.RemovalQueued) Res.string.notice_removal_queued else Res.string.notice_relationship_queued),
-                    color = Palette.accent,
-                    modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
-                )
+                val message = stringResource(if (notice == Notice.RemovalQueued) Res.string.notice_removal_queued else Res.string.notice_relationship_queued)
+                Text(message, color = Palette.accent, modifier = Modifier.weight(1f).announced(message))
                 if (FamilyTreeController.canUseProposals(screen)) {
                     TextButton(onClick = controller::openProposals) { Text(stringResource(Res.string.proposals_open)) }
                 }

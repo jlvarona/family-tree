@@ -432,6 +432,8 @@
     <string name="drop_new_partner">Persona nueva: pareja de %1$s</string>
     <string name="drop_new_child">Persona nueva: hijo o hija de %1$s</string>
     <string name="drop_new_parent">Persona nueva: padre o madre de %1$s</string>
+    <string name="connect_handle_label">Conectar a %1$s con alguien: arrastra hasta una persona o una familia, o pulsa para elegir</string>
+    <string name="connect_drag_hint">Suelta sobre una persona o una familia para conectar, o en un espacio vacío para añadir una persona nueva.</string>
     <!-- FT-120: detalles de la familia y quitar relaciones -->
     <string name="family_details_title">Detalles de la familia</string>
     <string name="family_details_close">Cerrar los detalles de la familia</string>
