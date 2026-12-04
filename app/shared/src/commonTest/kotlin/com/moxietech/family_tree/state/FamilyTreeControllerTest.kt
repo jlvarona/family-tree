@@ -154,6 +154,7 @@ class FamilyTreeControllerTest {
         /** Each events call takes the next gate / failure, if any. */
         val eventGates = ArrayDeque<CompletableDeferred<Unit>>()
         val eventFailures = ArrayDeque<ApiFailure>()
+        val eventErrors = ArrayDeque<Throwable>()
 
         override suspend fun person(treeId: String, personId: String): PersonDto {
             calls += "person:$personId"
@@ -167,6 +168,7 @@ class FamilyTreeControllerTest {
             calls += "events:$personId"
             eventGates.removeFirstOrNull()?.await()
             eventFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            eventErrors.removeFirstOrNull()?.let { throw it }
             return events.filter { it.personId == personId }
         }
 
@@ -271,7 +273,8 @@ class FamilyTreeControllerTest {
 
         // --- FT-120 ------------------------------------------------------------------------
         /** Each removal fails with the next queued exception (with its code), if any; [queueRemoval] answers `202`. */
-        val removalErrors = ArrayDeque<ApiException>()
+        /** FT-134: any Throwable, so a failure outside the API's contract can be sent too. */
+        val removalErrors = ArrayDeque<Throwable>()
         var queueRemoval = false
 
         /** Removes the union from the graph, as the server would, so a reload shows it. */
@@ -300,7 +303,7 @@ class FamilyTreeControllerTest {
 
         /** Each addChild / one-step save fails with the next queued exception (with its code), if any. */
         val addChildErrors = ArrayDeque<ApiException>()
-        val withChildErrors = ArrayDeque<ApiException>()
+        val withChildErrors = ArrayDeque<Throwable>()
 
         override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto {
             calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${request.relation}"
@@ -3429,6 +3432,113 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "same tree screen, same layout")
         assertFalse(controller.hasOpenLayer(), "a hidden panel is not something Back closes")
+    }
+
+    // --- FT-134: failures recovered where they happen -------------------------------------
+
+    @Test
+    fun aPersonWithAnUnreachablePhotoOpensAsReliablyAsOneWithout() = runTest {
+        // The reported defect: the same pages failed every time, others never. Only a person with
+        // a photo fetches from photo storage; that failure belongs to the photo, not the page.
+        api.replacePerson(personOf("kid").copy(profileMediaId = "m9"))
+        repeat(4) { transfer.downloadFailures += ApiFailure.UNAVAILABLE } // the first opening and three more
+        val controller = openPersonPage("kid")
+        repeat(3) {
+            controller.navigate(Route.Person(TREE_ID, "kid"))
+            runCurrent()
+            val page = controller.state.value.personScreen!!
+            assertIs<Loadable.Ready<*>>(page.person, "the person with the photo")
+            assertIs<Loadable.Ready<*>>(page.graph)
+            assertIs<Loadable.Ready<*>>(page.events)
+            assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.photos[PhotoKey(TREE_ID, "m9")])
+
+            controller.navigate(Route.Person(TREE_ID, "mum"))
+            runCurrent()
+            assertIs<Loadable.Ready<*>>(controller.state.value.personScreen!!.person, "the control person, without a photo")
+        }
+        assertFalse(controller.state.value.unexpectedFailure)
+
+        // Photo storage reachable again: Try again fetches the photo, with no reload of the tab.
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        controller.retry()
+        runCurrent()
+        assertIs<Loadable.Ready<*>>(controller.state.value.photos[PhotoKey(TREE_ID, "m9")])
+    }
+
+    @Test
+    fun aReadFailingOutsideTheApiContractIsThatSectionsFailureNotACrash() = runTest {
+        api.eventErrors += IllegalStateException("internal detail at https://internal.example/sql?select")
+        val controller = openPersonPage()
+        val page = controller.state.value.personScreen!!
+        assertEquals(Loadable.Failed(ApiFailure.SERVER), page.events)
+        assertIs<Loadable.Ready<*>>(page.person, "the rest of the page is shown")
+        assertFalse(controller.state.value.unexpectedFailure)
+        controller.retry()
+        runCurrent()
+        assertIs<Loadable.Ready<*>>(controller.state.value.personScreen!!.events, "Try again reads it again")
+    }
+
+    @Test
+    fun aWriteFailingOutsideTheApiContractStaysUsableAndIsNeverResent() = runTest {
+        // PR #49 review: the failure belongs to the write. Its busy state clears, it says so in
+        // place, and the user can keep it or try again; nothing is sent again by itself.
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        api.removalErrors += Error("Fail to fetch")
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        val failed = controller.removal()!!
+        assertFalse(failed.sending, "no longer waiting")
+        assertEquals(RemovalError.SERVER, failed.error)
+        assertTrue(failed.canConfirm)
+        assertFalse(controller.state.value.unexpectedFailure, "handled where it happened")
+        assertEquals(1, api.calls.count { it.startsWith("deleteChild") }, "not resent")
+
+        controller.cancelRemoval()
+        assertNull(controller.removal(), "Keep it closes the confirmation")
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertNull(controller.removal(), "trying again, when the user chooses, removes the child")
+        assertTrue(controller.graphNow().unions.single().children.isEmpty())
+    }
+
+    @Test
+    fun aRelationshipSaveFailingOutsideTheContractKeepsTheDraftAndItsRequestId() = runTest {
+        api.withChildErrors += IllegalStateException("internal detail")
+        val controller = openTree()
+        childOfMum(controller)
+        controller.saveRelationship()
+        runCurrent()
+        val draft = controller.state.value.editor!!
+        assertFalse(draft.saving)
+        assertEquals(EditorError.SERVER, draft.error)
+        val firstId = draft.sent!!.requestId
+        controller.saveRelationship()
+        runCurrent()
+        assertNull(controller.state.value.editor, "saved on the user's own second Save")
+        assertEquals(listOf(firstId, firstId), api.withChildRequests.map { it.requestId }, "the same request ID, so a save that did arrive isn't made twice")
+    }
+
+    @Test
+    fun theLastResortShowsTheStandardMessageUntilTriedAgainOrSignedOut() = runTest {
+        val controller = openTree()
+        // Every operation handles its own failures; this is for one that doesn't (a bug).
+        controller.lastResort.handleException(kotlin.coroutines.EmptyCoroutineContext, Error("unhandled"))
+        assertTrue(controller.state.value.unexpectedFailure)
+        assertNotNull(controller.state.value.treeScreen, "the screen stays")
+        val reads = api.calls.count { it.startsWith("graph") }
+        controller.recoverFromUnexpectedFailure()
+        runCurrent()
+        assertFalse(controller.state.value.unexpectedFailure)
+        assertTrue(api.calls.count { it.startsWith("graph") } > reads, "what is shown is read again")
+
+        controller.lastResort.handleException(kotlin.coroutines.EmptyCoroutineContext, Error("unhandled"))
+        controller.signOut()
+        assertFalse(controller.state.value.unexpectedFailure, "it goes with the session")
     }
 
     @Test

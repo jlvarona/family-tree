@@ -369,6 +369,12 @@ data class AppState(
      * and when edit access is lost.
      */
     val removal: RemovalState? = null,
+    /**
+     * FT-134: an operation failed in a way no screen handles (a last-resort catch, never an
+     * API error, which its own screen shows). The app shows a standard localized message with
+     * *Try again*; no detail of the failure is kept here or shown.
+     */
+    val unexpectedFailure: Boolean = false,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time

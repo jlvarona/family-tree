@@ -183,6 +183,8 @@ import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import family_tree.app.shared.generated.resources.back_to_trees
+import com.moxietech.family_tree.navigation.Route
 
 /** Colours from the person page mockup (docs/mockups/person-page.dc.html) not already in [Palette]. */
 private object PersonColors {
@@ -221,8 +223,9 @@ internal fun PersonPage(screen: PersonScreen, account: AccountDto, controller: F
     val tree = screen.tree
     val person = screen.person
     when {
-        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry)
-        person is Loadable.Failed -> FailurePane(person.failure, onRetry = controller::retry)
+        // FT-134: a page that couldn't load offers Try again and a way back to its tree.
+        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
+        person is Loadable.Failed -> FailurePane(person.failure, onRetry = controller::retry, backLabel = Res.string.back_to_tree, onBack = { controller.navigate(Route.Tree(screen.treeId)) })
         tree is Loadable.Ready && person is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }
             PersonContent(screen, person.value, viewer, controller)
@@ -304,7 +307,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
                 screen.notice?.let { PageNotice(it, controller::dismissPersonNotice) }
-                HeaderCard(header, facts, wide, photo, photoControls, onShowInTree = controller::showInTree)
+                HeaderCard(header, facts, wide, photo, photoControls, onShowInTree = controller::showInTree, onReloadPhoto = controller::retry)
                 val story: @Composable () -> Unit = { StorySection(header) }
                 val timelineSection: @Composable () -> Unit = {
                     TimelineSection(header, events, timeline, sources, scans, onRetry = controller::retry)
@@ -424,6 +427,7 @@ private fun HeaderCard(
     photo: Loadable<ByteArray>?,
     controls: PhotoControls,
     onShowInTree: () -> Unit,
+    onReloadPhoto: () -> Unit,
 ) {
     val content: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -436,7 +440,12 @@ private fun HeaderCard(
             } else {
                 avatar()
             }
-            if (photo is Loadable.Failed) Text(stringResource(Res.string.photo_load_failed), fontSize = 12.sp, color = Palette.muted)
+            // FT-134: a photo that couldn't be loaded (photo storage unreachable, say) leaves the
+            // rest of the page as it is, and can be fetched again.
+            if (photo is Loadable.Failed) {
+                Text(stringResource(Res.string.photo_load_failed), fontSize = 12.sp, color = Palette.muted)
+                TextButton(onClick = onReloadPhoto) { Text(stringResource(Res.string.retry)) }
+            }
             if (controls.editable) PhotoActions(controls)
         }
     }

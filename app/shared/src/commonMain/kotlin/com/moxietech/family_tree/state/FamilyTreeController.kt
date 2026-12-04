@@ -44,6 +44,8 @@ import com.moxietech.family_tree.navigation.TreeViewKind
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.partners
 import com.moxietech.family_tree.validation.Validation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +93,15 @@ class FamilyTreeController(
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
+
+    /**
+     * FT-134: the last resort for a failure no operation handled. Each operation maps its own
+     * failures (API errors to its screen's messages); anything else reaching the session's
+     * coroutines is shown as the standard "something went wrong" message instead of escaping
+     * as an uncaught error with its stack trace. Nothing of it is logged or displayed: causes
+     * may quote URLs, tokens or personal data. Cancellation never arrives here.
+     */
+    internal val lastResort = CoroutineExceptionHandler { _, _ -> _state.update { it.copy(unexpectedFailure = true) } }
 
     private var sessionScope: CoroutineScope = newSessionScope()
     private var subject: String? = null
@@ -246,6 +257,14 @@ class FamilyTreeController(
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
     }
+
+    /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
+    fun recoverFromUnexpectedFailure() {
+        _state.update { it.copy(unexpectedFailure = false) }
+        refresh()
+    }
+
+    fun dismissUnexpectedFailure() = _state.update { it.copy(unexpectedFailure = false) }
 
     fun retry() {
         val current = _state.value
@@ -420,7 +439,8 @@ class FamilyTreeController(
                     is RemovalTarget.Child -> api.deleteChild(removal.treeId, target.unionId, target.childId, removal.version)
                     is RemovalTarget.Family -> api.deleteUnion(removal.treeId, target.unionId, removal.version)
                 }
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 val error = FamilyDetails.errorFor(e)
                 _state.update { state ->
@@ -726,7 +746,8 @@ class FamilyTreeController(
         inSession { owner ->
             val result = try {
                 send(sending.treeId, plan, requestId)
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (isCurrent(owner)) updateEditor(sending.id) { failedSave(it, e) }
                 return@inSession
             }
@@ -888,7 +909,8 @@ class FamilyTreeController(
                         isLiving = fields.isLiving,
                     ),
                 )
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (isCurrent(owner)) {
                     updateEditor(draft.id) { current ->
                         val nested = current.view as? EditorView.NewPerson
@@ -1025,7 +1047,8 @@ class FamilyTreeController(
                 if (!isCurrent(owner)) return@inSession
                 loadTrees()
                 if (_state.value.joinScreen?.instance == screen.instance) navigate(Route.Tree(link.treeId))
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 val retryable = e.failure in RETRYABLE_JOIN_FAILURES
                 if (!retryable && invitation === link) dropInvitation()
                 if (isCurrent(owner)) {
@@ -1159,7 +1182,8 @@ class FamilyTreeController(
             try {
                 val result = api.mergePeople(screen.treeId, request)
                 if (isCurrent(owner)) onMerged(screen, merge.id, result)
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 if (e.failure == ApiFailure.CONFLICT) {
                     // The values or relationships may have changed: review everything again.
@@ -1432,7 +1456,8 @@ class FamilyTreeController(
                 val current = currentPersonScreen(page.instance)?.person?.valueOrNull ?: return@inSession
                 val updated = api.setProfilePhoto(page.treeId, current.id, null, current.version)
                 if (isCurrent(owner)) updatePersonScreen(page.instance) { it.copy(person = Loadable.Ready(updated), photo = null) }
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 if (e.failure == ApiFailure.CONFLICT) reloadPerson(page.instance)
                 updatePersonScreen(page.instance) {
@@ -1524,7 +1549,8 @@ class FamilyTreeController(
                 if (!isCurrent(owner)) return@inSession
                 updatePersonScreen(instance) { it.copy(person = Loadable.Ready(updated), photo = null) }
                 updated.profileMediaId?.let { loadPhoto(page.treeId, it, keepOffline = true) }
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 val error = photoErrorFor(e.failure, step)
                 // What a retry starts from: a failed transfer or an upload the server didn't
@@ -1829,7 +1855,8 @@ class FamilyTreeController(
                 // Read the list again, so every proposal shows the server's current shaping.
                 loadProposals(screen.instance, panel.id)
                 if (outcome == ProposalOutcome.APPLIED) refreshTree(screen.instance)
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 updateProposals(screen.instance, panel.id) { it.copy(busyId = null, error = proposalErrorFor(e.failure)) }
                 if (e.failure == ApiFailure.CONFLICT || e.failure == ApiFailure.NOT_FOUND) {
@@ -1931,7 +1958,8 @@ class FamilyTreeController(
                         current.copy(entries = Loadable.Ready(shown + older), nextBefore = page.nextBefore, loadingMore = false)
                     }
                 }
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 updateActivity(screen.instance, panel.id) { current ->
                     if (current.load != read) current else current.copy(loadingMore = false, error = activityErrorFor(e.failure))
@@ -1959,7 +1987,8 @@ class FamilyTreeController(
                 updateActivity(screen.instance, panel.id) { it.copy(busyId = null, reverted = true) }
                 loadActivity(screen.instance, panel.id)
                 refreshTree(screen.instance)
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (!isCurrent(owner)) return@inSession
                 updateActivity(screen.instance, panel.id) { it.copy(busyId = null, error = activityErrorFor(e.failure)) }
                 if (e.failure == ApiFailure.CONFLICT || e.failure == ApiFailure.NOT_FOUND) loadActivity(screen.instance, panel.id)
@@ -2179,7 +2208,8 @@ class FamilyTreeController(
         inSession { owner ->
             try {
                 block(owner, version)
-            } catch (e: ApiException) {
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
                 if (formIsCurrent(owner, version)) formError(formErrorFor(e.failure))
             } finally {
                 if (formIsCurrent(owner, version)) _state.update { it.copy(form = it.form.copy(submitting = false)) }
@@ -2226,7 +2256,7 @@ class FamilyTreeController(
     }
 
     private fun newSessionScope(): CoroutineScope =
-        CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]) + lastResort)
 
     private fun resetSession() {
         cancelCitationWork()
@@ -2243,6 +2273,19 @@ class FamilyTreeController(
     }
 
     /** [block]'s result; FT-022: marked with when it was saved if the offline cache answered it. */
+    /**
+     * FT-134: a write's failure as its own screen shows it. An API error is itself; anything
+     * outside the API's contract (a bug, an engine error) is [ApiFailure.SERVER], so the
+     * operation that failed clears its busy state and shows its inline error, keeping its draft
+     * and request ID, and the user decides whether to try again: nothing is resent by itself.
+     * Cancellation is never a failure.
+     */
+    private fun Throwable.asApiFailure(): ApiException = when (this) {
+        is CancellationException -> throw this
+        is ApiException -> this
+        else -> ApiException(ApiFailure.SERVER)
+    }
+
     private suspend fun <T> load(block: suspend () -> T): Loadable<T> {
         val origin = CacheOrigin()
         return try {
@@ -2250,6 +2293,11 @@ class FamilyTreeController(
             Loadable.Ready(value, savedAt = origin.savedAt)
         } catch (e: ApiException) {
             Loadable.Failed(e.failure)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // FT-134: anything else failing a read is that read's failure, with its own Retry.
+            Loadable.Failed(ApiFailure.SERVER)
         }
     }
 

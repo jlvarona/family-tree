@@ -476,4 +476,7 @@
     <string name="sidebar_shown">Panel lateral visible</string>
     <string name="resume_editing">Seguir editando</string>
     <string name="resume_editing_hint">Tu borrador de relación está oculto. No se ha guardado ni descartado nada.</string>
+    <!-- FT-134: recuperación de errores -->
+    <string name="back_to_trees">Volver a tus árboles</string>
+    <string name="error_unexpected">Algo salió mal. Inténtalo de nuevo en un momento.</string>
 </resources>

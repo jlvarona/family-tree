@@ -35,8 +35,12 @@ class SessionManagerTest {
         var gate: CompletableDeferred<Unit>? = null
         val entered = CompletableDeferred<Unit>()
 
+        /** FT-134: thrown by the engine instead of answering, as the web engines report a refused fetch. */
+        var refusal: Throwable? = null
+
         val client = HttpClient(
             MockEngine { request ->
+                refusal?.let { throw it }
                 calls += (request.body as FormDataContent).formData
                 gate?.let {
                     entered.complete(Unit)
@@ -421,6 +425,16 @@ class SessionManagerTest {
     fun unreachableKeycloakKeepsTheSession() = runTest {
         signInFrom()
         endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
+
+        assertEquals(TokenResult.Unavailable, session.onRejected(TokenResult.Token("access-1", 1)))
+        assertIs<AuthState.SignedIn>(session.state.value)
+    }
+
+    @Test
+    fun aRefusedFetchToKeycloakIsUnavailableAndKeepsTheSession() = runTest {
+        // FT-134: Ktor's JS and Wasm engines report "Failed to fetch" as kotlin.Error, not an Exception.
+        signInFrom()
+        endpoint.refusal = Error("Fail to fetch")
 
         assertEquals(TokenResult.Unavailable, session.onRejected(TokenResult.Token("access-1", 1)))
         assertIs<AuthState.SignedIn>(session.state.value)

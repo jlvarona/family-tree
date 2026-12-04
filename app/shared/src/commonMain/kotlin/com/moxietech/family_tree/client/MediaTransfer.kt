@@ -68,7 +68,7 @@ class HttpMediaTransfer(private val http: HttpClient) : MediaTransfer {
             response.bodyAsBytes()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             throw ApiException(ApiFailure.UNAVAILABLE)
         }
     }
@@ -92,8 +92,11 @@ class HttpMediaTransfer(private val http: HttpClient) : MediaTransfer {
             block()
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            // The cause isn't kept: it would include the signed URL.
+        } catch (e: Throwable) {
+            // FT-134: Throwable, as the web engines' refused fetch is kotlin.Error or JsError
+            // (an unreachable photo store, or one without a CORS rule for this origin, failed
+            // every page of a person with a photo). The cause isn't kept: it would include the
+            // signed URL.
             throw ApiException(ApiFailure.UNAVAILABLE)
         }
 }

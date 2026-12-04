@@ -147,6 +147,8 @@ internal fun MessagePane(
     modifier: Modifier = Modifier,
     actionLabel: StringResource? = null,
     onAction: (() -> Unit)? = null,
+    secondaryLabel: StringResource? = null,
+    onSecondary: (() -> Unit)? = null,
 ) {
     Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
         Column(
@@ -156,18 +158,32 @@ internal fun MessagePane(
         ) {
             Text(stringResource(message), textAlign = TextAlign.Center, color = Palette.text)
             if (actionLabel != null && onAction != null) Button(onClick = onAction) { Text(stringResource(actionLabel)) }
+            if (secondaryLabel != null && onSecondary != null) OutlinedButton(onClick = onSecondary) { Text(stringResource(secondaryLabel)) }
         }
     }
 }
 
+/**
+ * The standard page for a page that couldn't load: the localized message for [failure] (never
+ * the error's own text), *Try again* when another attempt can help, and FT-134's way back
+ * ([backLabel], [onBack]: to the tree from a person page, to the tree list from a tree).
+ */
 @Composable
-internal fun FailurePane(failure: ApiFailure, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun FailurePane(
+    failure: ApiFailure,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+    backLabel: StringResource? = null,
+    onBack: (() -> Unit)? = null,
+) {
     val retryable = failure != ApiFailure.NOT_FOUND && failure != ApiFailure.FORBIDDEN
     MessagePane(
         message = failureMessage(failure),
-        modifier = modifier,
+        modifier = modifier.announced(stringResource(failureMessage(failure))),
         actionLabel = if (retryable) Res.string.retry else null,
         onAction = if (retryable) onRetry else null,
+        secondaryLabel = backLabel,
+        onSecondary = onBack,
     )
 }
 
