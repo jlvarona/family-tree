@@ -9,7 +9,6 @@ import com.moxietech.family_tree.domain.GedcomDate
 import com.moxietech.family_tree.domain.SourceId
 import com.moxietech.family_tree.domain.SourceType
 import com.moxietech.family_tree.domain.TreeId
-import com.moxietech.family_tree.format.GedcomDateParser
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
 import com.moxietech.family_tree.server.config.DatabaseDispatcher
@@ -52,7 +51,7 @@ object SourceService {
         val type = runCatching { SourceType.valueOf(rawType) }.getOrElse {
             throw ValidationException(listOf("Unknown source type '$rawType'"))
         }
-        return type to rawDate?.let { GedcomDateParser.parse(it) }
+        return type to com.moxietech.family_tree.server.graph.DateFields.parse("date", rawDate)
     }
 
     /**

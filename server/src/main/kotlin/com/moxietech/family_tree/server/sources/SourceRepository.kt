@@ -52,7 +52,7 @@ object SourceRepository {
             it[SourceTable.publisher] = publisher
             it[SourceTable.repository] = repository
             it[SourceTable.url] = url
-            it[SourceTable.dateText] = date?.displayText
+            it[SourceTable.dateText] = date?.value
             it[SourceTable.dateEarliest] = date?.earliest?.toJavaLocalDate()
             it[SourceTable.dateLatest] = date?.latest?.toJavaLocalDate()
             it[SourceTable.version] = version
@@ -87,7 +87,7 @@ object SourceRepository {
             it[SourceTable.publisher] = publisher
             it[SourceTable.repository] = repository
             it[SourceTable.url] = url
-            it[SourceTable.dateText] = date?.displayText
+            it[SourceTable.dateText] = date?.value
             it[SourceTable.dateEarliest] = date?.earliest?.toJavaLocalDate()
             it[SourceTable.dateLatest] = date?.latest?.toJavaLocalDate()
             it[SourceTable.version] = expectedVersion + 1
@@ -113,7 +113,7 @@ object SourceRepository {
         url = this[SourceTable.url],
         date = this[SourceTable.dateText]?.let { text ->
             GedcomDate(
-                displayText = text,
+                value = text,
                 earliest = this[SourceTable.dateEarliest]?.toKotlinLocalDate(),
                 latest = this[SourceTable.dateLatest]?.toKotlinLocalDate(),
             )

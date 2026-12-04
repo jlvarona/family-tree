@@ -59,7 +59,7 @@ object EventRepository {
             it[EventTable.personId] = personId
             it[EventTable.unionId] = unionId
             it[EventTable.type] = type.name
-            it[EventTable.dateText] = date?.displayText
+            it[EventTable.dateText] = date?.value
             it[EventTable.dateEarliest] = date?.earliest?.toJavaLocalDate()
             it[EventTable.dateLatest] = date?.latest?.toJavaLocalDate()
             it[EventTable.placeId] = placeId
@@ -92,7 +92,7 @@ object EventRepository {
             it[EventTable.personId] = personId
             it[EventTable.unionId] = unionId
             it[EventTable.type] = type.name
-            it[EventTable.dateText] = date?.displayText
+            it[EventTable.dateText] = date?.value
             it[EventTable.dateEarliest] = date?.earliest?.toJavaLocalDate()
             it[EventTable.dateLatest] = date?.latest?.toJavaLocalDate()
             it[EventTable.placeId] = placeId
@@ -140,7 +140,7 @@ object EventRepository {
         type = EventType.valueOf(this[EventTable.type]),
         date = this[EventTable.dateText]?.let { text ->
             GedcomDate(
-                displayText = text,
+                value = text,
                 earliest = this[EventTable.dateEarliest]?.toKotlinLocalDate(),
                 latest = this[EventTable.dateLatest]?.toKotlinLocalDate(),
             )

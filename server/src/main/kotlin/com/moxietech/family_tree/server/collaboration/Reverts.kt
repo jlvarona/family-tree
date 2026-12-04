@@ -20,7 +20,9 @@ import com.moxietech.family_tree.api.UpdatePlaceRequest
 import com.moxietech.family_tree.api.UpdateSourceRequest
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
-import com.moxietech.family_tree.api.displayTextOrNull
+import com.moxietech.family_tree.api.GedcomDateDto
+import com.moxietech.family_tree.api.valueOrNull
+import com.moxietech.family_tree.format.DateText
 import com.moxietech.family_tree.domain.AuditAction
 import com.moxietech.family_tree.server.errors.ConflictException
 import com.moxietech.family_tree.server.graph.EventService
@@ -99,8 +101,8 @@ internal object Reverts {
                     partner1Id = before.partner1Id,
                     partner2Id = before.partner2Id,
                     type = before.type,
-                    startDate = before.startDate?.displayTextOrNull(),
-                    endDate = before.endDate?.displayTextOrNull(),
+                    startDate = before.startDate.snapshotDate(),
+                    endDate = before.endDate.snapshotDate(),
                     version = after<UnionDto>(entry).version,
                     endReason = before.endReason,
                     // FT-113: the partners being restored were there before, confirmed then.
@@ -114,8 +116,8 @@ internal object Reverts {
                     partner1Id = before.partner1Id,
                     partner2Id = before.partner2Id,
                     type = before.type,
-                    startDate = before.startDate?.displayTextOrNull(),
-                    endDate = before.endDate?.displayTextOrNull(),
+                    startDate = before.startDate.snapshotDate(),
+                    endDate = before.endDate.snapshotDate(),
                     endReason = before.endReason,
                 )
                 UnionService.createUnionIn(scope, treeUuid, request, restore = Restore.after(id, before.version)).applied()
@@ -167,7 +169,7 @@ internal object Reverts {
                     personId = before.personId,
                     unionId = before.unionId,
                     type = before.type,
-                    date = before.date?.displayTextOrNull(),
+                    date = before.date.snapshotDate(),
                     placeId = before.place?.id,
                     notes = before.notes,
                     version = after<EventDto>(entry).version,
@@ -180,7 +182,7 @@ internal object Reverts {
                     personId = before.personId,
                     unionId = before.unionId,
                     type = before.type,
-                    date = before.date?.displayTextOrNull(),
+                    date = before.date.snapshotDate(),
                     placeId = before.place?.id,
                     notes = before.notes,
                 )
@@ -229,7 +231,7 @@ internal object Reverts {
                     publisher = before.publisher,
                     repository = before.repository,
                     url = before.url,
-                    date = before.date?.displayTextOrNull(),
+                    date = before.date.snapshotDate(),
                     version = after<SourceDto>(entry).version,
                 )
                 SourceService.updateSourceIn(treeUuid, scope.caller, id, request)
@@ -243,7 +245,7 @@ internal object Reverts {
                     publisher = before.publisher,
                     repository = before.repository,
                     url = before.url,
-                    date = before.date?.displayTextOrNull(),
+                    date = before.date.snapshotDate(),
                 )
                 SourceService.createSourceIn(treeUuid, scope.caller, request, restore = Restore.after(id, before.version))
             }
@@ -295,3 +297,12 @@ internal object Reverts {
 
     private fun unreadable() = ConflictException("This change's stored record can't be read, so it can't be reverted")
 }
+
+/**
+ * FT-140: a snapshot's date as a write takes it. Snapshots are immutable and may predate ISO
+ * storage, holding the old written form ("abt 1890"), which [DateText.toIso] converts; a
+ * stored ISO value passes through. One that can't be read is passed on as it is: the entry's
+ * revert is unavailable then ([com.moxietech.family_tree.activity.ActivityRules.unreadableDate]),
+ * so this is never reached for it.
+ */
+private fun GedcomDateDto?.snapshotDate(): String? = this?.valueOrNull()?.let { DateText.toIso(it) ?: it }

@@ -348,7 +348,7 @@
     <string name="editor_swap">Swap parent and child</string>
     <string name="editor_relationship_type">Relationship</string>
     <string name="editor_start_date">Start date</string>
-    <string name="editor_date_hint">Exact or approximate, for example 1998, abt 1890 or 12 Mar 2004.</string>
+    <string name="editor_date_hint">Exact or uncertain, for example 1998, 12 Mar 2004, abt 1890, bef 1900, bet 1880 and 1885 or from 1880 to 1885.</string>
     <string name="editor_ended_question">Has this relationship ended?</string>
     <string name="editor_not_ended">Not ended, or not known</string>
     <string name="editor_ended">Ended</string>
@@ -479,4 +479,26 @@
     <!-- FT-134: failure recovery -->
     <string name="back_to_trees">Back to your trees</string>
     <string name="error_unexpected">Something went wrong. Try again in a moment.</string>
+    <!-- FT-140: how stored dates are shown -->
+    <string name="date_month_1">Jan</string>
+    <string name="date_month_2">Feb</string>
+    <string name="date_month_3">Mar</string>
+    <string name="date_month_4">Apr</string>
+    <string name="date_month_5">May</string>
+    <string name="date_month_6">Jun</string>
+    <string name="date_month_7">Jul</string>
+    <string name="date_month_8">Aug</string>
+    <string name="date_month_9">Sep</string>
+    <string name="date_month_10">Oct</string>
+    <string name="date_month_11">Nov</string>
+    <string name="date_month_12">Dec</string>
+    <string name="date_about">about %1$s</string>
+    <string name="date_before">before %1$s</string>
+    <string name="date_after">after %1$s</string>
+    <string name="date_between">between %1$s and %2$s</string>
+    <string name="date_period">%1$s–%2$s</string>
+    <string name="date_period_from">from %1$s</string>
+    <string name="date_period_to">until %1$s</string>
+    <string name="date_bc">%1$s BC</string>
+    <string name="editor_problem_invalid_date">A date can’t be read. Write it like 1998, abt 1890, 12 Mar 2004, bet 1880 and 1885 or from 1880 to 1885.</string>
 </resources>

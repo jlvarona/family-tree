@@ -24,7 +24,6 @@ import com.moxietech.family_tree.server.collaboration.ChangeProposalViews
 import com.moxietech.family_tree.server.errors.ForbiddenException
 import com.moxietech.family_tree.server.graph.RelationshipChecks.toException
 import kotlinx.serialization.json.JsonPrimitive
-import com.moxietech.family_tree.format.GedcomDateParser
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
 import com.moxietech.family_tree.server.config.DatabaseDispatcher
@@ -208,8 +207,8 @@ object UnionService {
         // Compare parsed IDs, so two spellings of one UUID count as the same person (FT-070).
         if (partner1Uuid == partner2Uuid) throw samePartners()
         val kind = unionKind(rawType, rawEndReason)
-        val startDate = start?.let { GedcomDateParser.parse(it) }
-        val endDate = end?.let { GedcomDateParser.parse(it) }
+        val startDate = DateFields.parse("startDate", start)
+        val endDate = DateFields.parse("endDate", end)
         Validation.validateDateOrder(startDate, endDate).requireValid()
         return ValidUnion(partner1Uuid, partner2Uuid, kind.type, startDate, endDate, kind.endReason)
     }
@@ -410,8 +409,8 @@ object UnionService {
         // (FT-012): a caller outside the branch learns nothing about the body's values.
         scope.requireRelationship(before.partnerUuids())
         val kind = unionKind(request.type, request.endReason)
-        val startDate = request.startDate?.let { GedcomDateParser.parse(it) }
-        val endDate = request.endDate?.let { GedcomDateParser.parse(it) }
+        val startDate = DateFields.parse("startDate", request.startDate)
+        val endDate = DateFields.parse("endDate", request.endDate)
         Validation.validateDateOrder(startDate, endDate).requireValid()
         val partner1Uuid = parseUuidField("partner1Id", request.partner1Id)
         val partner2Uuid = parseOptionalUuidField("partner2Id", request.partner2Id)

@@ -235,7 +235,7 @@ class GrantPrivacyTest {
         // One dated, noted event per person, and one on each union.
         for (label in LABELS) {
             f.events[label] = EventService.createEvent(
-                f.treeId, owner, CreateEventRequest(personId = f.id(label), type = "BIRTH", date = "1 JAN 1950", notes = "born $label"),
+                f.treeId, owner, CreateEventRequest(personId = f.id(label), type = "BIRTH", date = "1950-01-01", notes = "born $label"),
             ).id
         }
         for (label in f.unions.keys) {
@@ -515,7 +515,7 @@ class GrantPrivacyTest {
                     assertEquals(f.id(pair.first), union.partner1Id, "$actor $label")
                     assertEquals(f.id(pair.second), union.partner2Id, "$actor $label")
                     val bothVisible = sees(actor, pair.first) && sees(actor, pair.second)
-                    assertEquals(if (bothVisible) expectedYears.getValue(label) else null, union.startDate?.displayText, "$actor $label dates")
+                    assertEquals(if (bothVisible) expectedYears.getValue(label) else null, union.startDate?.value, "$actor $label dates")
                 }
             }
             assertEquals(listOf(f.id("me"), f.id("sib")).sorted(), fromList.getValue(f.union("P")).children.map { it.childId }.sorted(), "$actor links")
@@ -666,7 +666,7 @@ class GrantPrivacyTest {
             HttpMethod.Post, "${f.path}/unions", Actor.CONTRIBUTOR,
             encode(CreateUnionRequest(f.id("me"), null, "PARTNERS", startDate = "2010")),
         ).decoded<UnionDto>(HttpStatusCode.Created)
-        assertEquals("2010", union.startDate?.displayText)
+        assertEquals("2010", union.startDate?.value)
     }
 
     @Test
@@ -734,7 +734,7 @@ class GrantPrivacyTest {
             encode(CreateGrantRequest(Actor.PAIR_VIEWER.id.value, "VIEWER", f.id("out2"), "ANCESTORS")),
         ).decoded<GrantDto>(HttpStatusCode.Created)
         assertEquals("out2", person("out2").givenNames)
-        for (union in unions()) assertEquals("1990", union.startDate?.displayText)
+        for (union in unions()) assertEquals("1990", union.startDate?.value)
         assertEquals(1, client.get<List<CitationDto>>(unionCitations, Actor.PAIR_VIEWER).size)
         assertEquals(1, client.get<List<CitationDto>>(eventCitations, Actor.PAIR_VIEWER).size)
 
@@ -887,7 +887,7 @@ class GrantPrivacyTest {
         }
         val kept = client.send(
             HttpMethod.Put, event, Actor.HOME_ONLY,
-            encode(UpdateEventRequest(personId = f.id("aunt"), type = "BIRTH", date = "2 FEB 1950", version = 1)),
+            encode(UpdateEventRequest(personId = f.id("aunt"), type = "BIRTH", date = "1950-02-02", version = 1)),
         ).decoded<EventDto>()
         assertEquals(f.id("aunt"), kept.personId)
     }

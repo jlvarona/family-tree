@@ -9,7 +9,8 @@ import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.format.DuplicatePersonScorer
-import com.moxietech.family_tree.format.GedcomDateParser
+import com.moxietech.family_tree.format.DateText
+import com.moxietech.family_tree.format.IsoDates
 import com.moxietech.family_tree.format.PersonNameFormatter
 import com.moxietech.family_tree.relationships.Family
 import com.moxietech.family_tree.relationships.FamilyChoices
@@ -260,6 +261,9 @@ enum class EditorProblem {
     /** The end date is before the start date. */
     DATE_ORDER,
 
+    /** FT-140: a date can't be read; nothing is sent (the API would refuse it too). */
+    INVALID_DATE,
+
     /** The record being edited is no longer in the tree. */
     RECORD_GONE,
 }
@@ -438,9 +442,9 @@ object RelationshipEditor {
                     kind = RelationshipKind.PARTNERS,
                     partnership = PartnershipFields(
                         type = kind?.type ?: UnionType.UNKNOWN,
-                        startDate = union.startDate?.displayText.orEmpty(),
+                        startDate = union.startDate?.value?.let(DateText::entryText).orEmpty(),
                         ended = ended,
-                        endDate = union.endDate?.displayText.orEmpty(),
+                        endDate = union.endDate?.value?.let(DateText::entryText).orEmpty(),
                         endReason = kind?.endReason ?: UnionEndReason.UNKNOWN,
                     ),
                     editing = EditTarget.Partnership(union.id, union.version),
@@ -613,17 +617,32 @@ object RelationshipEditor {
         }
     }
 
-    private class Dates(val start: String?, val end: String?, val endReason: UnionEndReason?, val outOfOrder: Boolean)
+    /** [start] and [end] are the stored ISO forms (FT-140), what the plan sends. */
+    private class Dates(val start: String?, val end: String?, val endReason: UnionEndReason?, val outOfOrder: Boolean, val unreadable: Boolean) {
+        val problem: EditorProblem?
+            get() = when {
+                unreadable -> EditorProblem.INVALID_DATE
+                outOfOrder -> EditorProblem.DATE_ORDER
+                else -> null
+            }
+    }
 
-    /** §3.2: *Ended* with nothing filled saves the reason Unknown; *Not ended* clears both. */
+    /**
+     * §3.2: *Ended* with nothing filled saves the reason Unknown; *Not ended* clears both.
+     * FT-140: what is typed is read into the stored ISO form ([DateText], the written forms of
+     * the hint, until FT-131's date input); a date that can't be read blocks Save.
+     */
     private fun dates(fields: PartnershipFields): Dates {
-        val start = fields.startDate.trim().ifEmpty { null }
+        val startText = fields.startDate.trim().ifEmpty { null }
         val ended = fields.ended == true
-        val end = if (ended) fields.endDate.trim().ifEmpty { null } else null
+        val endText = if (ended) fields.endDate.trim().ifEmpty { null } else null
         val reason = if (ended) fields.endReason else null
-        val parsedStart: GedcomDate? = start?.let(GedcomDateParser::parse)
-        val parsedEnd: GedcomDate? = end?.let(GedcomDateParser::parse)
-        return Dates(start, end, reason, Validation.validateDateOrder(parsedStart, parsedEnd).isNotEmpty())
+        val start = startText?.let(DateText::toIso)
+        val end = endText?.let(DateText::toIso)
+        val unreadable = (startText != null && start == null) || (endText != null && end == null)
+        val parsedStart: GedcomDate? = start?.let(IsoDates::toGedcomDate)
+        val parsedEnd: GedcomDate? = end?.let(IsoDates::toGedcomDate)
+        return Dates(start, end, reason, Validation.validateDateOrder(parsedStart, parsedEnd).isNotEmpty(), unreadable)
     }
 
     private fun checkNewPartnership(draft: RelationshipDraft, graph: TreeGraphDto): RelationshipCheck {
@@ -638,8 +657,7 @@ object RelationshipEditor {
         val dates = dates(fields)
         val problem = when {
             second == draft.first -> EditorProblem.SAME_PERSON
-            dates.outOfOrder -> EditorProblem.DATE_ORDER
-            else -> null
+            else -> dates.problem
         }
         val type = fields.type
         val plan = if (missing.isEmpty() && problem == null && second != null && type != null) {
@@ -664,7 +682,7 @@ object RelationshipEditor {
         val type = fields.type ?: UnionType.UNKNOWN
         val partners = listOfNotNull(union.partner1Id, union.partner2Id)
         val missing = setOfNotNull(Missing.ENDED.takeIf { fields.ended == null })
-        val problem = EditorProblem.DATE_ORDER.takeIf { dates.outOfOrder }
+        val problem = dates.problem
         return RelationshipCheck(
             missing = missing,
             problem = problem,

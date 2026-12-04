@@ -305,7 +305,7 @@ private fun describe(subject: ProposalSubject, label: (PersonDto) -> String): St
         is ProposalSubject.OfEvent -> {
             val type = stringResource(eventLabel(subject.type))
             val named = subject.subject?.let { stringResource(Res.string.proposal_event_of, type, describe(it, label)) } ?: type
-            listOfNotNull(named, PersonProfile.cleanText(subject.date)?.takeIf { it.isNotBlank() }).joinToString(" · ")
+            listOfNotNull(named, shownDate(PersonProfile.cleanText(subject.date))).joinToString(" · ")
         }
         is ProposalSubject.OfPlace -> listOfNotNull(
             PersonProfile.cleanText(subject.name),
@@ -341,6 +341,8 @@ private fun valueText(key: String, value: JsonElement, proposal: ChangeProposalD
         )
         key == "type" && "UNION" in operation -> stringResource(unionTypeLabel(raw))
         key == "endReason" -> unionEndLabel(UnionType.MARRIED.name, raw)?.let { stringResource(it) } ?: raw
+        // FT-140: a proposed date is shown in words, never as stored.
+        key == "startDate" || key == "endDate" || key == "date" -> shownDate(raw) ?: raw
         key == "type" && "EVENT" in operation -> stringResource(eventLabel(raw))
         key == "relation" -> stringResource(
             when (raw) {

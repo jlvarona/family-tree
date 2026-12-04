@@ -5,7 +5,7 @@ import com.moxietech.family_tree.api.GedcomDateDto
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
-import com.moxietech.family_tree.api.displayTextOrNull
+import com.moxietech.family_tree.api.valueOrNull
 import com.moxietech.family_tree.domain.EventType
 
 /** How a person is presented: the private placeholder, or living / deceased with details. */
@@ -220,7 +220,8 @@ object PersonProfile {
 
     private fun UnionDto.partnerIds(): List<String> = listOfNotNull(partner1Id, partner2Id)
 
-    private fun GedcomDateDto?.text(): String? = this?.displayTextOrNull()?.let(::cleanLine)
+    /** FT-140: the stored date value; the UI shows it through `DateDisplay` (`shownDate`), never as stored. */
+    private fun GedcomDateDto?.text(): String? = this?.valueOrNull()?.let(::cleanLine)
 
     /** A date's display text as one cleaned line, or null. */
     internal fun dateText(date: GedcomDateDto?): String? = date.text()

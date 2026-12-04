@@ -1,0 +1,60 @@
+package com.moxietech.family_tree.format
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+/** FT-140: stored dates shown in words, never as the stored text. */
+class DateDisplayTest {
+
+    private val english = DateLabels(
+        months = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"),
+        about = "about %1\$s",
+        before = "before %1\$s",
+        after = "after %1\$s",
+        between = "between %1\$s and %2\$s",
+        period = "%1\$s–%2\$s",
+        periodFrom = "from %1\$s",
+        periodTo = "until %1\$s",
+        bc = "%1\$s BC",
+    )
+
+    private val spanish = english.copy(
+        months = listOf("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"),
+        about = "hacia %1\$s",
+        between = "entre %1\$s y %2\$s",
+        bc = "%1\$s a. C.",
+    )
+
+    @Test
+    fun everyFormIsShownInWords() {
+        mapOf(
+            "1901-03-12" to "12 Mar 1901",
+            "1901-03" to "Mar 1901",
+            "1901" to "1901",
+            "1890~" to "about 1890",
+            "[..1901-03-12]" to "before 12 Mar 1901",
+            "[1890..]" to "after 1890",
+            "[1880..1885]" to "between 1880 and 1885",
+            "1880/1885" to "1880–1885",
+            "1880/.." to "from 1880",
+            "../1885" to "until 1885",
+            "-0044" to "45 BC",
+            "0000" to "1 BC",
+        ).forEach { (iso, shown) -> assertEquals(shown, DateDisplay.format(iso, english), iso) }
+    }
+
+    @Test
+    fun theWordsComeFromTheLabelsGiven() {
+        assertEquals("12 ene 1901", DateDisplay.format("1901-01-12", spanish))
+        assertEquals("hacia 1890", DateDisplay.format("1890~", spanish))
+        assertEquals("entre 1880 y 1885", DateDisplay.format("[1880..1885]", spanish))
+        assertEquals("45 a. C.", DateDisplay.format("-0044", spanish))
+    }
+
+    @Test
+    fun aValueFromBeforeIsoStorageIsReadAndAnUnreadableOneShownAsItIs() {
+        // An offline copy or an old audit snapshot may still hold the written form.
+        assertEquals("about 1890", DateDisplay.format("abt 1890", english))
+        assertEquals("sometime in spring", DateDisplay.format("sometime in spring", english))
+    }
+}

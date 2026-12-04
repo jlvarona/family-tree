@@ -465,9 +465,9 @@ private fun HeaderCard(
             )
             val factLine = buildList {
                 when {
-                    facts.born != null && facts.died != null -> add(stringResource(Res.string.date_range, facts.born, facts.died))
-                    facts.born != null -> add(stringResource(Res.string.fact_born, facts.born))
-                    facts.died != null -> add(stringResource(Res.string.fact_died, facts.died))
+                    facts.born != null && facts.died != null -> add(stringResource(Res.string.date_range, shownDate(facts.born)!!, shownDate(facts.died)!!))
+                    facts.born != null -> add(stringResource(Res.string.fact_born, shownDate(facts.born)!!))
+                    facts.died != null -> add(stringResource(Res.string.fact_died, shownDate(facts.died)!!))
                 }
                 facts.birthplace?.let { add(stringResource(Res.string.fact_birthplace, it)) }
             }
@@ -638,7 +638,7 @@ private fun TimelineRow(entry: TimelineEntry, citations: List<CitationEntry>?, s
     var expanded by remember(entry.eventId) { mutableStateOf(false) }
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
-            entry.date ?: stringResource(Res.string.date_unknown),
+            shownDate(entry.date) ?: stringResource(Res.string.date_unknown),
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             color = if (entry.date == null) Palette.muted else Palette.text,
@@ -754,7 +754,7 @@ private fun CitationRow(entry: CitationEntry, showSupports: Boolean, scans: Scan
 @Composable
 private fun factLabel(fact: CitedFact): String = when (fact) {
     is CitedFact.Profile -> stringResource(Res.string.citation_supports_person)
-    is CitedFact.Event -> listOfNotNull(stringResource(eventLabel(fact.type)), fact.date).joinToString(" · ")
+    is CitedFact.Event -> listOfNotNull(stringResource(eventLabel(fact.type)), shownDate(fact.date)).joinToString(" · ")
     is CitedFact.Union -> {
         val type = stringResource(unionTypeLabel(fact.unionType))
         fact.partnerName?.let { stringResource(Res.string.citation_supports_union, type, it) } ?: type
@@ -867,8 +867,8 @@ private fun RelativeRow(link: RelativeLink, onOpen: (String) -> Unit) {
             add(stringResource(unionTypeLabel(type)))
             unionEndLabel(type, link.unionEndReason)?.let { add(stringResource(it)) }
         }
-        val start = link.unionStart
-        val end = link.unionEnd
+        val start = shownDate(link.unionStart)
+        val end = shownDate(link.unionEnd)
         when {
             start != null && end != null -> add(stringResource(Res.string.date_range, start, end))
             start != null -> add(stringResource(Res.string.date_from, start))

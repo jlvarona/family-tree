@@ -150,7 +150,9 @@ object ActivityService {
     private fun status(record: AuditRecord, isLatest: Boolean, mergedAway: Boolean): RevertStatus {
         val photoChanged = record.entityType == ActivityRules.PERSON && record.action == AuditAction.UPDATE &&
             ActivityRules.photoChanged(snapshot(record.beforeJson), snapshot(record.afterJson))
-        return ActivityRules.status(record.entityType, record.action, isLatest, photoChanged, mergedAway)
+        // FT-140: an update or delete whose snapshot date can't be read can't be written back.
+        val unreadableDate = record.action != AuditAction.CREATE && ActivityRules.unreadableDate(snapshot(record.beforeJson))
+        return ActivityRules.status(record.entityType, record.action, isLatest, photoChanged, mergedAway, unreadableDate)
     }
 
     private fun snapshot(text: String?): JsonObject? =

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.ui
 
+import com.moxietech.family_tree.format.DateText
 import kotlinx.coroutines.flow.first
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.material3.SheetValue
@@ -117,6 +118,7 @@ import family_tree.app.shared.generated.resources.editor_problem_cycle_short
 import family_tree.app.shared.generated.resources.editor_problem_duplicate_short
 import family_tree.app.shared.generated.resources.editor_possible_duplicates
 import family_tree.app.shared.generated.resources.editor_problem_cycle
+import family_tree.app.shared.generated.resources.editor_problem_invalid_date
 import family_tree.app.shared.generated.resources.editor_problem_date_order
 import family_tree.app.shared.generated.resources.editor_problem_duplicate
 import family_tree.app.shared.generated.resources.editor_problem_gone
@@ -518,7 +520,8 @@ private fun PartnershipFieldsView(draft: RelationshipDraft, check: RelationshipC
             ChoiceRow(stringResource(unionTypeLabel(type.name)), fields.type == type) { act(EditorAction.SetType(type)) }
         }
     }
-    LabeledTextField(Res.string.editor_start_date, fields.startDate, supportingText = { Text(stringResource(Res.string.editor_date_hint)) }) {
+    // FT-140: a date that can't be read is marked on its field (and Save is blocked with the problem).
+    LabeledTextField(Res.string.editor_start_date, fields.startDate, isError = unreadableDate(fields.startDate), supportingText = { Text(stringResource(Res.string.editor_date_hint)) }) {
         act(EditorAction.SetStartDate(it))
     }
     Section(null, Missing.ENDED in marked, question = stringResource(Res.string.editor_ended_question)) {
@@ -526,7 +529,7 @@ private fun PartnershipFieldsView(draft: RelationshipDraft, check: RelationshipC
         ChoiceRow(stringResource(Res.string.editor_ended), fields.ended == true) { act(EditorAction.SetEnded(true)) }
     }
     if (fields.ended == true) {
-        LabeledTextField(Res.string.editor_end_date, fields.endDate, supportingText = { Text(stringResource(Res.string.editor_end_date_hint)) }) {
+        LabeledTextField(Res.string.editor_end_date, fields.endDate, isError = unreadableDate(fields.endDate), supportingText = { Text(stringResource(Res.string.editor_end_date_hint)) }) {
             act(EditorAction.SetEndDate(it))
         }
         Section(Res.string.editor_how_ended, false) {
@@ -795,8 +798,8 @@ private fun Note(text: String) {
 @Composable
 internal fun familyDetail(union: UnionDto): String {
     val parts = mutableListOf(stringResource(unionTypeLabel(union.type)))
-    val start = union.startDate?.displayText?.takeIf { it.isNotBlank() }
-    val end = union.endDate?.displayText?.takeIf { it.isNotBlank() }
+    val start = shownDate(union.startDate?.value)
+    val end = shownDate(union.endDate?.value)
     if (start != null || end != null) parts += "${start ?: "?"}–${end ?: ""}"
     unionEndLabel(union.type, union.endReason)?.let { parts += stringResource(it) }
     return parts.joinToString(" · ")
@@ -839,6 +842,7 @@ private fun problemMessage(problem: EditorProblem, draft: RelationshipDraft, che
     EditorProblem.DUPLICATE_LINK -> stringResource(Res.string.editor_problem_duplicate, name(check.child))
     EditorProblem.NO_PARENTS -> stringResource(Res.string.editor_no_parents, name(draft.first))
     EditorProblem.DATE_ORDER -> stringResource(Res.string.editor_problem_date_order)
+    EditorProblem.INVALID_DATE -> stringResource(Res.string.editor_problem_invalid_date)
     EditorProblem.RECORD_GONE -> stringResource(Res.string.editor_problem_gone)
 }
 
@@ -881,3 +885,6 @@ private fun endReasonLabel(reason: UnionEndReason): StringResource = when (reaso
     UnionEndReason.SEPARATION -> Res.string.end_reason_separation
     UnionEndReason.DEATH -> Res.string.end_reason_death
 }
+
+/** FT-140: typed text that isn't empty and can't be read as a date. */
+private fun unreadableDate(text: String): Boolean = text.isNotBlank() && DateText.toIso(text) == null

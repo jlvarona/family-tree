@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.server
 
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
+import com.moxietech.family_tree.api.UpdateUnionRequest
+import com.moxietech.family_tree.api.UpdateEventRequest
+import com.moxietech.family_tree.api.UpdateSourceRequest
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateEventRequest
@@ -17,6 +21,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.MembershipStatus
 import com.moxietech.family_tree.module
+import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.server.config.ApiErrorResponse
 import com.moxietech.family_tree.server.config.AppDatabase
 import com.moxietech.family_tree.server.config.DEFAULT_API_AUDIENCE
@@ -192,7 +197,7 @@ class AuthenticatedAccessTest {
                 .decoded<PlaceDto>(HttpStatusCode.Created).id
             client.write(
                 "$a/events", Actor.OWNER_A,
-                encode(CreateEventRequest(personId = carmen, type = "BIRTH", date = "12 MAR 1955", placeId = madrid, notes = "Hospital")),
+                encode(CreateEventRequest(personId = carmen, type = "BIRTH", date = "1955-03-12", placeId = madrid, notes = "Hospital")),
             ).decoded<EventDto>(HttpStatusCode.Created)
             client.write("$a/events", Actor.OWNER_A, encode(CreateEventRequest(personId = luis, type = "DEATH", date = "2010")))
                 .decoded<EventDto>(HttpStatusCode.Created)
@@ -425,13 +430,13 @@ class AuthenticatedAccessTest {
         assertEquals("Sofia Ortega", client.read("$a/people/$sofia", Actor.OWNER_A).decoded<PersonDto>().fullName)
 
         val event = client.read("$a/people/$carmen/events", Actor.OWNER_A).decoded<List<EventDto>>().single()
-        assertEquals("12 MAR 1955", event.date?.displayText)
+        assertEquals("1955-03-12", event.date?.value)
         assertEquals("Madrid", event.place?.name)
         assertEquals("Hospital", event.notes)
 
         val parents = client.read("$a/unions", Actor.OWNER_A).decoded<List<UnionDto>>().single { it.id == parentsUnion }
-        assertEquals("1980", parents.startDate?.displayText)
-        assertEquals("2010", parents.endDate?.displayText)
+        assertEquals("1980", parents.startDate?.value)
+        assertEquals("2010", parents.endDate?.value)
     }
 
     @Test
@@ -466,7 +471,7 @@ class AuthenticatedAccessTest {
         assertAbsent(response.bodyAsText(), listOf("1955", "Madrid", "Hospital"), "living relative's events")
 
         val luisEvents = client.read("$a/people/$luis/events", Actor.RELATIVE).decoded<List<EventDto>>()
-        assertEquals("2010", luisEvents.single().date?.displayText)
+        assertEquals("2010", luisEvents.single().date?.value)
     }
 
     @Test
@@ -486,7 +491,7 @@ class AuthenticatedAccessTest {
         // A living child doesn't hide the deceased parents' union date.
         val grandparents = unions.getValue(grandparentsUnion)
         assertEquals("MARRIED", grandparents.type)
-        assertEquals("1950", grandparents.startDate?.displayText)
+        assertEquals("1950", grandparents.startDate?.value)
         assertEquals(listOf(carmen), grandparents.children.map { it.childId })
     }
 
@@ -578,8 +583,8 @@ class AuthenticatedAccessTest {
         assertEquals(setOf(grandparentsUnion, parentsUnion), graphUnions.keys)
         val parents = graphUnions.getValue(parentsUnion)
         assertEquals("MARRIED", parents.type)
-        assertEquals("1980", parents.startDate?.displayText)
-        assertEquals("2010", parents.endDate?.displayText)
+        assertEquals("1980", parents.startDate?.value)
+        assertEquals("2010", parents.endDate?.value)
         assertEquals(listOf(sofia to "BIRTH"), parents.children.map { it.childId to it.relation })
         assertEquals(listOf(carmen), graphUnions.getValue(grandparentsUnion).children.map { it.childId })
     }
@@ -603,7 +608,7 @@ class AuthenticatedAccessTest {
         assertNull(parents.startDate)
         assertNull(parents.endDate)
         val grandparents = unions.getValue(grandparentsUnion)
-        assertEquals("1950", grandparents.startDate?.displayText)
+        assertEquals("1950", grandparents.startDate?.value)
         assertEquals(listOf(carmen), grandparents.children.map { it.childId })
         assertAbsent(response.bodyAsText(), listOf("Carmen", "Sofia", "Lives in Madrid", "1980", "2010"), "member graph")
     }
@@ -715,31 +720,90 @@ class AuthenticatedAccessTest {
     // --- FT-071 date bounds round-trip through PostgreSQL ----------------------------------
 
     @Test
-    fun `storable date limits are stored and returned exactly, and an unsupported year stays text-only`() = api {
+    fun `storable date limits are stored and returned exactly, and a date beyond them is refused`() = api {
         val f = newFamily()
         val t = path(f.tree)
-        data class Case(val text: String, val stored: String?, val returned: String?)
+        data class Case(val iso: String, val stored: String, val returned: String)
         val cases = listOf(
             // ISO -4713-11-24 is PostgreSQL's first date, 24 Nov 4714 BC. A legacy Calendar
             // conversion stored 4713-01-01 BC (returned -4713-11-23); pgjdbc's LocalDate
             // binding stores -infinity. Both must be bypassed.
-            Case("24 Nov -4713", "4714-11-24 BC", "-4713-11-24"),
-            Case("31 Dec 5874897", "5874897-12-31", "+5874897-12-31"),
-            Case("5874898", null, null),
+            Case("-4713-11-24", "4714-11-24 BC", "-4713-11-24"),
+            // FT-140: ISO years have four digits, so 9999-12-31 is the last date one can write.
+            Case("9999-12-31", "9999-12-31", "9999-12-31"),
         )
         for (case in cases) {
-            val event = client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "BIRTH", date = case.text)))
+            val event = client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "BIRTH", date = case.iso)))
                 .decoded<EventDto>(HttpStatusCode.Created)
             for (column in listOf("date_earliest", "date_latest")) {
                 val stored = dataSource.query("select $column::text from event where id = ? and tree_id = ?", uuid(event.id), uuid(f.tree))
-                assertEquals(case.stored, stored, "${case.text} $column")
+                assertEquals(case.stored, stored, "${case.iso} $column")
             }
             val read = client.read("$t/people/${f.father}/events", Actor.OWNER_B).decoded<List<EventDto>>().single { it.id == event.id }
             for (date in listOf(event.date, read.date)) {
-                assertEquals(case.text, date?.displayText, case.text)
-                assertEquals(case.returned, date?.earliestIso, case.text)
-                assertEquals(case.returned, date?.latestIso, case.text)
+                assertEquals(case.iso, date?.value, case.iso)
+                assertEquals(case.returned, date?.earliestIso, case.iso)
+                assertEquals(case.returned, date?.latestIso, case.iso)
             }
+        }
+        // The day before PostgreSQL's first date can't be stored: refused, nothing written.
+        val refused = client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "BIRTH", date = "-4713-11-23")))
+        assertEquals(HttpStatusCode.BadRequest, refused.status)
+        assertEquals(ApiErrorCodes.INVALID_DATE, Json.decodeFromString<ApiErrorResponse>(refused.bodyAsText()).code)
+    }
+
+    @Test
+    fun `every date field takes only an ISO date, with uncertain forms, and refuses anything else`() = api {
+        val f = newFamily()
+        val t = path(f.tree)
+        suspend fun put(path: String, body: String) = client.request(path) {
+            method = HttpMethod.Put
+            bearerAuth(token(Actor.OWNER_B))
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+        suspend fun refused(field: String, response: HttpResponse) {
+            val body = response.bodyAsText()
+            assertEquals(HttpStatusCode.BadRequest, response.status, "$field: $body")
+            val error = Json.decodeFromString<ApiErrorResponse>(body)
+            assertEquals(ApiErrorCodes.INVALID_DATE, error.code, field)
+            assertTrue(error.message.startsWith(field.substringAfterLast(' ')), "${error.message} names the field")
+        }
+        val union = client.read("$t/unions", Actor.OWNER_B).decoded<List<UnionDto>>().single { it.id == f.union }
+        val event = client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "RESIDENCE", date = "1880/1885")))
+            .decoded<EventDto>(HttpStatusCode.Created)
+        val source = client.write("$t/sources", Actor.OWNER_B, encode(CreateSourceRequest("Census", "CENSUS", date = "[..1901-03-12]")))
+            .decoded<SourceDto>(HttpStatusCode.Created)
+        assertEquals("1880/1885", event.date?.value)
+        assertEquals("1880-01-01" to "1885-12-31", event.date?.earliestIso to event.date?.latestIso)
+        assertEquals("[..1901-03-12]", source.date?.value)
+        assertNull(source.date?.earliestIso)
+
+        val before = countsFor(f.tree)
+        for (bad in listOf("abt 1890", "12 Mar 1901", "1901-02-29", "[1885..1880]", "sometime")) {
+            refused("union create startDate", client.write("$t/unions", Actor.OWNER_B, encode(CreateUnionRequest(f.father, f.child, "PARTNERS", startDate = bad))))
+            refused("union update endDate", put("$t/unions/${union.id}", encode(UpdateUnionRequest(union.partner1Id, union.partner2Id, union.type, endDate = bad, version = union.version))))
+            refused(
+                "one-step save startDate",
+                client.write("$t/unions/with-child", Actor.OWNER_B, encode(CreateUnionWithChildRequest(f.father, null, "UNKNOWN", startDate = bad, childId = f.child, relation = "ADOPTED"))),
+            )
+            refused("event create date", client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "BIRTH", date = bad))))
+            refused("event update date", put("$t/events/${event.id}", encode(UpdateEventRequest(personId = f.father, type = "RESIDENCE", date = bad, version = event.version))))
+            refused("source create date", client.write("$t/sources", Actor.OWNER_B, encode(CreateSourceRequest("Book", "OTHER", date = bad))))
+            refused("source update date", put("$t/sources/${source.id}", encode(UpdateSourceRequest("Census", "CENSUS", date = bad, version = source.version))))
+        }
+        assertEquals(before, countsFor(f.tree), "nothing written, nothing audited")
+
+        // Blank is no date, as before; every uncertain form is accepted.
+        val cleared = put("$t/events/${event.id}", encode(UpdateEventRequest(personId = f.father, type = "RESIDENCE", date = " ", version = event.version)))
+            .decoded<EventDto>()
+        assertNull(cleared.date)
+        var version = cleared.version
+        for (good in listOf("1901-03-12", "1901-03", "1901", "1890~", "[..1901]", "[1890..]", "[1880..1885]", "1880/1885", "1880/..", "../1885", "-0044")) {
+            val saved = put("$t/events/${event.id}", encode(UpdateEventRequest(personId = f.father, type = "RESIDENCE", date = good, version = version)))
+                .decoded<EventDto>()
+            assertEquals(good, saved.date?.value, good)
+            version = saved.version
         }
     }
 
