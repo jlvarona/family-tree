@@ -3295,7 +3295,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (50)** · **In progress (0)** · **To do (16)** · **Blocked (0)** · **Draft (7)**
+**Done (50)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (10)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3352,7 +3352,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 27 | FT-031 | GEDCOM 7 import | E4 | P3 | To do |
 | 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
 | 29 | FT-040 | Comments | E5 | P3 | To do |
 | 30 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
@@ -3372,6 +3371,9 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
 | — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Draft |
+| — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
+| — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
+| — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
 
 Start with the API security fixes. Complete FT-072 before
 using real family data or enabling invitations. FT-017 and FT-061 remain deferred
@@ -3619,8 +3621,160 @@ desktop/shared build repair.
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
   `To do · P3 · #26`
-- **FT-031 GEDCOM 7 import.** `To do · P3 · #27`
+- **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
+  decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
+  previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
+  Points marked *Proposed* are not decided yet.
 - **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #28`
+
+#### FT-031 — GEDCOM import: read a file and preview it
+
+`Draft · P3 · E4` · **Depends on:** nothing new (uses `:core` dates, names and the
+relationship rules).
+
+**User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
+what would be imported, skipped or questioned, before anything is written to any tree.
+
+**Acceptance criteria:**
+
+- **Versions:** GEDCOM 7.0 and 5.5.1 (user decision). The parser lives in `:core`
+  (pure, no I/O, fully unit tested) and handles levels, cross-references and pointers,
+  `CONT`/`CONC` continuation, UTF-8 with or without a byte-order mark, and UTF-16 with
+  one. *Proposed:* 5.5.1 files declared `ANSEL` or `ASCII` are decoded; any other
+  declared character set is refused with a clear message.
+- **What is read** (user decision: people, families, facts and sources):
+  - `INDI`: names (`GIVN`, `SURN`, and the `NAME` value when the parts are missing), sex
+    (`M`, `F`, `X`/`U` → unknown), and events: birth, death, marriage and divorce (on the
+    family), baptism or christening, burial (cremation counts as burial unless decided
+    otherwise), immigration, emigration, residence and occupation; any other event or
+    attribute becomes `OTHER` with its GEDCOM type kept as its description.
+  - Dates through `:core` `GedcomDate` (exact, `ABT`, `BEF`, `AFT`, `BET … AND`,
+    `FROM … TO`); a date that can't be read is kept as its original text and listed.
+  - `PLAC` becomes a place, the same text in the file being one place.
+  - `NOTE` on a person becomes their bio (several joined in file order); notes elsewhere
+    become the event's or family's notes.
+  - `FAM`: partners from `HUSB`/`WIFE` in file order with no family roles inferred (the
+    app's partner model has none), the union type (married when a `MARR` exists, else
+    unknown; a `DIV` sets the divorce end reason), and children from `CHIL`, with each
+    child's relation from `PEDI` (`BIRTH` → biological, `ADOPTED`, `FOSTER`; any other
+    value or none → biological, listed when it was another value).
+  - `SOUR` records become sources (title, author, publication); a citation on a fact
+    becomes a citation with its `PAGE` and `QUAY` (0–3 → confidence 0–3).
+- **Surnames:** the app stores a paternal and a maternal surname. *Proposed:* a `SURN`
+  with exactly two words, or two `SURN` values, fills both in order; anything else goes to
+  the paternal surname whole, and the preview lists the people whose surnames were split,
+  so the owner can see the rule's effect. (Needs the user's decision.)
+- **Living people** (user decision): a person is deceased when the file records a death,
+  burial or cremation, or a birth more than 110 years before the import date; everyone
+  else is living, and so private, by default.
+- **Relationship rules:** the `:core` rules (FT-113) run on the file's graph: someone who
+  would be their own ancestor, a child who is a partner of the same family, the same
+  partner twice and duplicate child links are listed as problems with the records named;
+  more than two biological parents is a warning.
+- **Skipped and reported** (user decision): media (`OBJE` and file references), custom
+  `_TAG` structures, research notes and any other unknown structure, counted by tag; no
+  file a GEDCOM points at is ever fetched.
+- **Preview report:** counts of people, families, child links, events, places, sources and
+  citations; then the problems, warnings and skipped items, each naming the person or
+  family it concerns. The report is plain, localized (English and Spanish) and readable
+  with a screen reader.
+- **Where it runs:** *Proposed:* the server parses (the same `:core` code), so FT-127 and
+  FT-128 import exactly what was previewed. The file goes in the request body with a
+  size cap (*Proposed:* 20 MB, about 50,000 people), never to photo storage; the parsed
+  import is kept for its owner only for 24 hours, then deleted. A file that isn't GEDCOM
+  or is over the cap is refused with a clear message, and nothing is written to any tree
+  in this story.
+- **Who:** any signed-in account can preview a file; only its uploader sees the preview.
+- **Clients:** an *Import GEDCOM* action on the tree list (web and apps) opens the file
+  chooser (the existing `pickFile`, accepting `.ged` files) and shows the report.
+
+**Verification:** `:core` parser and mapping tests on small fixture files for both
+versions (continuation lines, each encoding, broken pointers, unreadable dates, `PEDI`
+values, surname splitting, the living rule, rule violations); server route tests for the
+cap, a non-GEDCOM file, the 24-hour expiry and another account's preview (`404`); a
+rendered test of the report.
+
+#### FT-127 — Import a GEDCOM file as a new tree
+
+`Draft · P3 · E4` · **Depends on:** FT-031.
+
+**User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
+my own, with its people, families, facts and sources.
+
+**Acceptance criteria:**
+
+- From the preview, **Create tree** asks for the tree's name (prefilled from the file
+  name) and creates a tree owned by the importer containing everything the preview said
+  would be imported; problems are skipped as the preview listed them (for example, the
+  child link that would make a cycle), never guessed around.
+- Every record goes through the same server write bodies and checks as a manual edit
+  (validation, tenant isolation, relationship rules) and is audited as usual; the
+  activity feed also shows one "Imported from [file name]" entry naming the counts. A
+  third biological parent the preview warned about is imported as confirmed and stays
+  listed in the report.
+- *Proposed:* one transaction for files up to the FT-031 cap, so a failure leaves no
+  partial tree; if that proves too slow for the largest files, a background job with
+  progress is a follow-up story.
+- Retry-safe: the confirmation carries a request ID (as FT-113), so a repeated delivery
+  never creates a second tree.
+- After the import the new tree opens, and the report stays available from it for the
+  24 hours the preview lives.
+- *Proposed:* undoing a new-tree import is deleting that tree; if the app has no tree
+  delete yet, it is added here for the owner, with a confirmation naming the tree.
+- Living people are private as in FT-031; nobody else is a member of the new tree.
+
+**Verification:** server tests for a full import (counts, relations, places, sources and
+citations as previewed), skipped problems, the request ID, a failure rolling back
+completely, audit and activity entries; a client test from preview to the opened tree.
+
+#### FT-128 — Merge a GEDCOM file into an existing tree
+
+`Draft · P3 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+
+**User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
+already there are recognised and filled in from the file, and the rest are added, without
+duplicates.
+
+**Acceptance criteria:**
+
+- **Who:** *Proposed:* the tree owner and whole-tree admins, who see everyone in the
+  tree, so matching reveals nobody; contributors (and turning out-of-branch changes into
+  proposals) are a follow-up.
+- **Matching people:** every person in the file is scored against the tree's people with
+  `:core` `DuplicatePersonScorer` (names, dates, places) plus family context (matched
+  parents, partners and children raise the score). A tree person is matched to at most
+  one file person. *Proposed:* scores above a high threshold are suggested as matches,
+  scores in between are offered as "possible", and the rest are new people; the owner
+  confirms or rejects each, with **Accept all suggested** for the high ones.
+- **Matching families, places and sources:** a file family whose partners are both
+  matched is the existing family of those partners (a repeated partnership only by the
+  owner's choice); places and sources are matched by their normalized name or title and
+  confirmed like people. Matched families gain the file's missing child links.
+- **Filling in a matched person:** fields empty in the tree are filled from the file.
+  When both have a value and they differ, the tree's value is kept by default and the
+  file's is shown beside it with a per-field choice, as in the merge pane (FT-007). A file
+  event of a type the person already has with a different date or place is offered as an
+  additional event or skipped (*Proposed* default: skipped).
+- **Review before writing:** the review lists new people, matched people with what will
+  change, conflicts with their choices, and the FT-031 problems; nothing is written until
+  **Merge into tree** is confirmed.
+- **Applying:** one transaction under the graph lock. Every matched record is checked at
+  the version the review read; if any changed meanwhile, nothing is written and the
+  changed records are shown again for review (`409`). The relationship rules run on the
+  merged graph; items they refuse are skipped and listed.
+- **Privacy:** imported living people are private as in FT-031; a match never makes a
+  private person visible to anyone who couldn't see them before.
+- **Audit and undo:** every record created or changed carries the import's ID in its
+  audit entries, and the activity feed shows the merge as one entry. *Proposed:* **Undo
+  import** reverts the whole merge while none of its records changed since (as FT-016's
+  "superseded" rule); otherwise individual records are reverted as today.
+- Retry-safe with a request ID, as in FT-127.
+
+**Verification:** `:core` tests for match scoring with family context, one-to-one
+matching, field filling and conflicts; server tests for a merge with matched, new and
+conflicting people, matched families and places, a stale matched record (`409`, nothing
+written), rule violations skipped, audit tagging and undo; rendered tests of the review
+(matches, conflicts with choices, accept all).
 
 ### E5 — Phase 5: Collaboration depth
 
