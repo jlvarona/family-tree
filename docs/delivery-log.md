@@ -3624,7 +3624,7 @@ desktop/shared build repair.
 - **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
-  Points marked *Proposed* are not decided yet.
+  The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
 - **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #28`
 
 #### FT-031 — GEDCOM import: read a file and preview it
@@ -3640,13 +3640,13 @@ what would be imported, skipped or questioned, before anything is written to any
 - **Versions:** GEDCOM 7.0 and 5.5.1 (user decision). The parser lives in `:core`
   (pure, no I/O, fully unit tested) and handles levels, cross-references and pointers,
   `CONT`/`CONC` continuation, UTF-8 with or without a byte-order mark, and UTF-16 with
-  one. *Proposed:* 5.5.1 files declared `ANSEL` or `ASCII` are decoded; any other
-  declared character set is refused with a clear message.
+  one. 5.5.1 files declared `ANSEL` or `ASCII` are decoded too (user decision,
+  2026-12-04); any other declared character set is refused with a clear message.
 - **What is read** (user decision: people, families, facts and sources):
   - `INDI`: names (`GIVN`, `SURN`, and the `NAME` value when the parts are missing), sex
     (`M`, `F`, `X`/`U` → unknown), and events: birth, death, marriage and divorce (on the
-    family), baptism or christening, burial (cremation counts as burial unless decided
-    otherwise), immigration, emigration, residence and occupation; any other event or
+    family), baptism or christening, burial (a cremation is recorded as a burial, as the
+    app has no cremation type; user decision, 2026-12-04), immigration, emigration, residence and occupation; any other event or
     attribute becomes `OTHER` with its GEDCOM type kept as its description.
   - Dates through `:core` `GedcomDate` (exact, `ABT`, `BEF`, `AFT`, `BET … AND`,
     `FROM … TO`); a date that can't be read is kept as its original text and listed.
@@ -3660,10 +3660,10 @@ what would be imported, skipped or questioned, before anything is written to any
     value or none → biological, listed when it was another value).
   - `SOUR` records become sources (title, author, publication); a citation on a fact
     becomes a citation with its `PAGE` and `QUAY` (0–3 → confidence 0–3).
-- **Surnames:** the app stores a paternal and a maternal surname. *Proposed:* a `SURN`
-  with exactly two words, or two `SURN` values, fills both in order; anything else goes to
-  the paternal surname whole, and the preview lists the people whose surnames were split,
-  so the owner can see the rule's effect. (Needs the user's decision.)
+- **Surnames** (user decision, 2026-12-04): the app stores a paternal and a maternal
+  surname. A `SURN` with exactly two words, or two `SURN` values, fills both in order;
+  anything else goes to the paternal surname whole, and the preview lists the people whose
+  surnames were split, so the owner can see the rule's effect.
 - **Living people** (user decision): a person is deceased when the file records a death,
   burial or cremation, or a birth more than 110 years before the import date; everyone
   else is living, and so private, by default.
@@ -3678,13 +3678,14 @@ what would be imported, skipped or questioned, before anything is written to any
   citations; then the problems, warnings and skipped items, each naming the person or
   family it concerns. The report is plain, localized (English and Spanish) and readable
   with a screen reader.
-- **Where it runs:** *Proposed:* the server parses (the same `:core` code), so FT-127 and
-  FT-128 import exactly what was previewed. The file goes in the request body with a
-  size cap (*Proposed:* 20 MB, about 50,000 people), never to photo storage; the parsed
-  import is kept for its owner only for 24 hours, then deleted. A file that isn't GEDCOM
+- **Where it runs** (user decision, 2026-12-04): the server parses (the same `:core`
+  code), so FT-127 and FT-128 import exactly what was previewed. The file goes in the
+  request body with a 20 MB cap (about 50,000 people), never to photo storage; the parsed
+  import is kept for its uploader only for 24 hours, then deleted. A file that isn't GEDCOM
   or is over the cap is refused with a clear message, and nothing is written to any tree
   in this story.
-- **Who:** any signed-in account can preview a file; only its uploader sees the preview.
+- **Who** (user decision, 2026-12-04): any signed-in account can preview a file; only its
+  uploader sees the preview.
 - **Clients:** an *Import GEDCOM* action on the tree list (web and apps) opens the file
   chooser (the existing `pickFile`, accepting `.ged` files) and shows the report.
 
@@ -3712,15 +3713,16 @@ my own, with its people, families, facts and sources.
   activity feed also shows one "Imported from [file name]" entry naming the counts. A
   third biological parent the preview warned about is imported as confirmed and stays
   listed in the report.
-- *Proposed:* one transaction for files up to the FT-031 cap, so a failure leaves no
-  partial tree; if that proves too slow for the largest files, a background job with
-  progress is a follow-up story.
+- One transaction for files up to the FT-031 cap, so a failure leaves no partial tree
+  (user decision, 2026-12-04); if that proves too slow for the largest files, a background
+  job with progress is a follow-up story.
 - Retry-safe: the confirmation carries a request ID (as FT-113), so a repeated delivery
   never creates a second tree.
 - After the import the new tree opens, and the report stays available from it for the
   24 hours the preview lives.
-- *Proposed:* undoing a new-tree import is deleting that tree; if the app has no tree
-  delete yet, it is added here for the owner, with a confirmation naming the tree.
+- Undoing a new-tree import is deleting that tree (user decision, 2026-12-04); if the app
+  has no tree delete yet, it is added here for the owner, with a confirmation naming the
+  tree.
 - Living people are private as in FT-031; nobody else is a member of the new tree.
 
 **Verification:** server tests for a full import (counts, relations, places, sources and
@@ -3737,24 +3739,25 @@ duplicates.
 
 **Acceptance criteria:**
 
-- **Who:** *Proposed:* the tree owner and whole-tree admins, who see everyone in the
-  tree, so matching reveals nobody; contributors (and turning out-of-branch changes into
+- **Who** (user decision, 2026-12-04): the tree owner and whole-tree admins, who see
+  everyone in the tree, so matching reveals nobody; contributors (and turning out-of-branch changes into
   proposals) are a follow-up.
 - **Matching people:** every person in the file is scored against the tree's people with
   `:core` `DuplicatePersonScorer` (names, dates, places) plus family context (matched
   parents, partners and children raise the score). A tree person is matched to at most
-  one file person. *Proposed:* scores above a high threshold are suggested as matches,
-  scores in between are offered as "possible", and the rest are new people; the owner
-  confirms or rejects each, with **Accept all suggested** for the high ones.
+  one file person. Three bands (user decision, 2026-12-04): scores above a high threshold
+  are suggested as matches, scores in between are offered as "possible", and the rest are
+  new people; the owner confirms or rejects each, with **Accept all suggested** for the
+  high ones. The two thresholds are set in the story from scoring sample files.
 - **Matching families, places and sources:** a file family whose partners are both
   matched is the existing family of those partners (a repeated partnership only by the
   owner's choice); places and sources are matched by their normalized name or title and
   confirmed like people. Matched families gain the file's missing child links.
-- **Filling in a matched person:** fields empty in the tree are filled from the file.
-  When both have a value and they differ, the tree's value is kept by default and the
-  file's is shown beside it with a per-field choice, as in the merge pane (FT-007). A file
-  event of a type the person already has with a different date or place is offered as an
-  additional event or skipped (*Proposed* default: skipped).
+- **Filling in a matched person** (user decision, 2026-12-04): fields empty in the tree
+  are filled from the file. When both have a value and they differ, the tree's value is
+  kept by default and the file's is shown beside it with a per-field choice, as in the
+  merge pane (FT-007). A file event of a type the person already has with a different
+  date or place is skipped by default, with the option to add it as an additional event.
 - **Review before writing:** the review lists new people, matched people with what will
   change, conflicts with their choices, and the FT-031 problems; nothing is written until
   **Merge into tree** is confirmed.
@@ -3765,9 +3768,10 @@ duplicates.
 - **Privacy:** imported living people are private as in FT-031; a match never makes a
   private person visible to anyone who couldn't see them before.
 - **Audit and undo:** every record created or changed carries the import's ID in its
-  audit entries, and the activity feed shows the merge as one entry. *Proposed:* **Undo
-  import** reverts the whole merge while none of its records changed since (as FT-016's
-  "superseded" rule); otherwise individual records are reverted as today.
+  audit entries, and the activity feed shows the merge as one entry. **Undo import**
+  reverts the whole merge while none of its records changed since (as FT-016's
+  "superseded" rule); otherwise individual records are reverted as today (user decision,
+  2026-12-04).
 - Retry-safe with a request ID, as in FT-127.
 
 **Verification:** `:core` tests for match scoring with family context, one-to-one
