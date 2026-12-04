@@ -402,7 +402,11 @@ rules. The server bootstraps them through the S3 API (`PutBucketCors`) when
 `MEDIA_S3_CREATE_BUCKET=true`: origins from `MEDIA_S3_CORS_ORIGINS`, methods `PUT` and
 `GET`, header `content-type`, `ETag` exposed, 600 s max age. The API itself still has no
 CORS. If the page shows "The photo couldn't be sent to photo storage", check the
-browser console for a CORS error first.
+browser console for a CORS error first. The same goes for "The photo couldn't be
+loaded" on the page of a person who has a photo: the store isn't running (it is opt-in,
+`--profile media`), or its CORS rules don't name the page's origin. Before FT-134 that
+failure escaped as an uncaught "Failed to fetch" error with a stack trace, every time,
+for exactly the people with a photo.
 
 **Deployment (not set up by this story).** Use a private S3 bucket with Block Public
 Access, default encryption, the same CORS rules for the production origin, and a

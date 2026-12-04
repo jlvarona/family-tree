@@ -456,7 +456,7 @@ class HttpFamilyTreeApi(
             json.decodeFromString(result, response.bodyAsText())
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             throw ApiException(ApiFailure.SERVER)
         }
 
@@ -489,8 +489,11 @@ class HttpFamilyTreeApi(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
-            // The cause isn't kept: it may include the URL or headers.
+        } catch (e: Throwable) {
+            // FT-134: Throwable, not Exception: on the web Ktor's JS and Wasm engines report a
+            // refused fetch ("Failed to fetch") as kotlin.Error or JsError, which escaped as an
+            // uncaught failure with its stack trace. The cause isn't kept: it may include the
+            // URL or headers.
             throw ApiException(ApiFailure.UNAVAILABLE)
         }
 
@@ -505,7 +508,7 @@ class HttpFamilyTreeApi(
         json.decodeFromString(ApiErrorCodeDto.serializer(), response.bodyAsText()).code
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         null
     }
 

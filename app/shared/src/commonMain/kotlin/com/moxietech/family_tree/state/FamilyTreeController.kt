@@ -44,6 +44,8 @@ import com.moxietech.family_tree.navigation.TreeViewKind
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.partners
 import com.moxietech.family_tree.validation.Validation
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -91,6 +93,15 @@ class FamilyTreeController(
 ) {
     private val _state = MutableStateFlow(AppState())
     val state: StateFlow<AppState> = _state.asStateFlow()
+
+    /**
+     * FT-134: the last resort for a failure no operation handled. Each operation maps its own
+     * failures (API errors to its screen's messages); anything else reaching the session's
+     * coroutines is shown as the standard "something went wrong" message instead of escaping
+     * as an uncaught error with its stack trace. Nothing of it is logged or displayed: causes
+     * may quote URLs, tokens or personal data. Cancellation never arrives here.
+     */
+    private val lastResort = CoroutineExceptionHandler { _, _ -> _state.update { it.copy(unexpectedFailure = true) } }
 
     private var sessionScope: CoroutineScope = newSessionScope()
     private var subject: String? = null
@@ -246,6 +257,14 @@ class FamilyTreeController(
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
     }
+
+    /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
+    fun recoverFromUnexpectedFailure() {
+        _state.update { it.copy(unexpectedFailure = false) }
+        refresh()
+    }
+
+    fun dismissUnexpectedFailure() = _state.update { it.copy(unexpectedFailure = false) }
 
     fun retry() {
         val current = _state.value
@@ -2226,7 +2245,7 @@ class FamilyTreeController(
     }
 
     private fun newSessionScope(): CoroutineScope =
-        CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+        CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]) + lastResort)
 
     private fun resetSession() {
         cancelCitationWork()
@@ -2250,6 +2269,11 @@ class FamilyTreeController(
             Loadable.Ready(value, savedAt = origin.savedAt)
         } catch (e: ApiException) {
             Loadable.Failed(e.failure)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // FT-134: anything else failing a read is that read's failure, with its own Retry.
+            Loadable.Failed(ApiFailure.SERVER)
         }
     }
 

@@ -114,6 +114,7 @@ import family_tree.app.shared.generated.resources.notice_relationship_saved
 import androidx.compose.ui.semantics.semantics
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import family_tree.app.shared.generated.resources.back_to_trees
 
 private enum class TreeDialog { ADD_PERSON }
 
@@ -126,8 +127,9 @@ internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppS
     // screen (the editor pane on a phone) and the reload after a save.
     val viewport = remember(screen.instance) { TreeViewport() }
     when {
-        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry)
-        graphState is Loadable.Failed -> FailurePane(graphState.failure, onRetry = controller::retry)
+        // FT-134: Try again, or back to the tree list.
+        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
+        graphState is Loadable.Failed -> FailurePane(graphState.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
         tree is Loadable.Ready && graphState is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }
             TreeContent(screen, graphState.value, viewer, state, controller, viewport)

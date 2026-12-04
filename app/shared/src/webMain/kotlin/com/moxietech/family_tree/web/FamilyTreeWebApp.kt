@@ -85,7 +85,7 @@ private suspend fun loadConfig(http: HttpClient, bridge: BrowserBridge): WebAppC
         configJson.decodeFromString(WebAppConfig.serializer(), response.bodyAsText()).takeIf { it.isUsable() }
     } catch (e: CancellationException) {
         throw e
-    } catch (e: Exception) {
+    } catch (e: Throwable) {
         null
     }
 }

@@ -476,4 +476,7 @@
     <string name="sidebar_shown">Side panel shown</string>
     <string name="resume_editing">Resume editing</string>
     <string name="resume_editing_hint">Your relationship draft is hidden. Nothing was saved or discarded.</string>
+    <!-- FT-134: failure recovery -->
+    <string name="back_to_trees">Back to your trees</string>
+    <string name="error_unexpected">Something went wrong. Try again in a moment.</string>
 </resources>

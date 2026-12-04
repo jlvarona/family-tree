@@ -74,6 +74,8 @@ import family_tree.app.shared.generated.resources.sign_out
 import family_tree.app.shared.generated.resources.signing_in
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
+import family_tree.app.shared.generated.resources.error_unexpected
+import family_tree.app.shared.generated.resources.dismiss
 
 /**
  * The web workflow (FT-005): sign-in, tree list, tree views and the person
@@ -174,6 +176,7 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
         Header(state, state.account.valueOrNull, controller)
         HorizontalDivider(color = Palette.border)
         state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
+        if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
         Box(Modifier.fillMaxSize()) {
             when (val account = state.account) {
                 Loadable.Loading -> LoadingPane()
@@ -194,6 +197,24 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
                 }
             }
         }
+    }
+}
+
+/**
+ * FT-134: the last-resort message for a failure no screen handled: standard and localized,
+ * never the error's own text, with *Try again* (what is shown is read again) and *Dismiss*.
+ */
+@Composable
+private fun UnexpectedFailureBanner(controller: FamilyTreeController) {
+    val text = stringResource(Res.string.error_unexpected)
+    Row(
+        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = 16.dp, vertical = 8.dp).announced(text),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(text, color = Palette.accent, modifier = Modifier.weight(1f))
+        TextButton(onClick = controller::recoverFromUnexpectedFailure) { Text(stringResource(Res.string.retry)) }
+        TextButton(onClick = controller::dismissUnexpectedFailure) { Text(stringResource(Res.string.dismiss)) }
     }
 }
 

@@ -9,6 +9,90 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-134 Recover from web failures without exposing internals
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-134-failure-recovery`. The user asked for FT-134 next (2026-12-04).
+
+- **Root cause found in code (the reported person-page failure).** Ktor 3.6's JS and Wasm
+  engines report a refused `fetch` ("Failed to fetch") as `kotlin.Error("Fail to fetch", …)`
+  or `JsError`, both `Throwable`s and not `Exception`s (checked in the engines' sources,
+  `compatibility/Utils.kt` and `browser/BrowserFetch.kt`). Every transport catch in the
+  client caught only `Exception`, so on the web a network failure escaped them. It ended as
+  an uncaught coroutine failure, which the browser and the development server overlay show
+  with the Ktor and coroutine stack trace. The operation never finished: a photo stayed
+  "loading", and a page or a save could stay waiting.
+  - **Why only some people, every time:** only a person with a profile photo makes the
+    direct request to photo storage (the presigned `GET`, `HttpMediaTransfer.download`).
+    The local store is opt-in (`docker compose --profile media up -d s3`), and its browser
+    CORS rules are added only when the server creates the bucket
+    (`MEDIA_S3_CREATE_BUCKET`, `MEDIA_S3_CORS_ORIGINS`). A store that isn't running, or
+    doesn't name the page's origin, fails that one request for exactly the people with a
+    photo, on every opening; retrying can't help. People without a photo never make it.
+  - **Limit:** the user's two example people weren't available in this session, so this
+    is established from the code and the engine sources and reproduced with synthetic
+    fixtures (a person with a photo whose store refuses the fetch, and a control without
+    one), not against their data. If the failing person has no profile photo, the
+    finding doesn't cover their case. The same escape applied to every API and Keycloak
+    request whenever the network failed, so any such failure would also show this trace.
+- **Fixed at the transport:** `HttpFamilyTreeApi` (request, response decoding, error
+  code), `HttpMediaTransfer` (upload, download, body), `SessionManager.requestTokens`
+  (request, body) and the web app's `config.json` load now catch `Throwable` after
+  rethrowing cancellation. A refused fetch becomes `ApiFailure.UNAVAILABLE` with no cause
+  kept (it may quote signed URLs), honouring the API's contract that only `ApiException`
+  comes out. The person page then shows "The photo couldn't be loaded." with
+  **Try again** under the avatar, and the rest of the page loads.
+- **At the owning operation:** the controller's `load` maps anything outside the contract
+  to that read's own `Loadable.Failed(SERVER)`, with its section's Try again, never a crash.
+  Cancellation still propagates.
+- **Last resort:** the session's coroutines carry a `CoroutineExceptionHandler`. A failure
+  no operation handled sets `AppState.unexpectedFailure`, and `FamilyTreeApp` shows the
+  standard localized banner "Something went wrong. Try again in a moment." with
+  **Try again** (`recoverFromUnexpectedFailure`: what is shown is read again) and
+  **Dismiss**. Nothing of the failure is kept, logged or shown, following the client's
+  rule that causes may quote URLs, tokens or personal data. It goes with the session.
+- **Page failures:** `FailurePane` (the standard page: localized message, never the error's
+  text) now announces itself and offers a way back. A person page goes back to its tree
+  (or, when the tree itself failed, to the tree list); a tree goes back to the tree list.
+  *Try again* restores the page without a tab reload, as before. A missing or forbidden
+  record offers only the way back.
+- **Writes and other surfaces, checked:**
+  - Writes keep their inline, localized errors and drafts (relationship editor, removal,
+    photo upload, add person, merge, proposals, activity). Retry stays the user's: request
+    IDs keep relationship creates retry-safe, and nothing replays a save by itself.
+  - Session expiry and the mobile offline cache are unchanged; their failures were
+    already `ApiException`s. A refused Keycloak refresh is now "unavailable" and keeps
+    the session, as a `503` did.
+  - Production builds have no development overlay, and with these catches nothing
+    reaches the browser's uncaught-error path.
+- **Strings (EN/ES):** `back_to_trees`, `error_unexpected`.
+- **Tests added:**
+  - `client/HttpFamilyTreeApiTest` (2) and `auth/SessionManagerTest` (1): an engine
+    throwing `kotlin.Error("Fail to fetch …")` is `UNAVAILABLE` for the API and photo
+    storage (no cause, no URL or engine text), and a refused Keycloak refresh keeps the
+    session. All three fail without the fix.
+  - `FamilyTreeControllerTest` (4): a person with an unreachable photo and a control
+    person open reliably three times each, and Try again fetches the photo once storage
+    is back; a read failing outside the contract is that section's `SERVER` failure and
+    Try again reads it again; a failure no operation handles shows the standard message,
+    which Try again clears while reading again; the message goes with the session.
+  - Rendered `jvmTest` `ui/FailureRecoveryTest` (2): Try again and the way back,
+    announced, with no engine text, URL or exception on the page; a missing record offers
+    only the way back.
+- **Verified:** `./gradlew :core:jvmTest :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest :app:shared:jsBrowserTest :app:shared:compileKotlinJs
+  :app:androidApp:assembleDebug :app:desktopApp:compileKotlin` passed: core 123, shared JVM
+  401 (392 before), Android host 355, Wasm browser 337, JS browser 337; the JS compile, the
+  Android debug build and the desktop compile.
+- **Not run:**
+  - The browser checks against a production build with the server unreachable and then
+    restored, and the user's two example people. They need the server, Keycloak and photo
+    storage, and this machine's Postgres and Keycloak are shared with another project.
+  - Recommended check: open the failing person with photo storage stopped (*The photo
+    couldn't be loaded.*, no trace), then started with `MEDIA_S3_CORS_ORIGINS` naming the
+    page's origin (the photo loads after Try again).
+- **Next:** FT-130, then FT-131 → FT-133, or FT-118 and FT-121 from the scheduled board.
+
 ## 2026-12-04 — FT-129 Collapse and resume the web tree sidebar
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3378,7 +3462,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (51)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
+**Done (52)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (19)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3433,6 +3517,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
 | — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
 | — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
+| — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3462,7 +3547,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
-| — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Draft |
 | — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
 | — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
@@ -3470,9 +3554,9 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
-are confirmed. FT-129 (collapse) was done first at the user's request (2026-12-04); the
-other five drafts have no execution slots yet. Suggested sequence for them: FT-134
-(failure recovery), FT-130 (unreachable Save), then FT-131 → FT-132 → FT-133 (dates).
+are confirmed. FT-129 (collapse) and FT-134 (failure recovery) were done first at the
+user's request (2026-12-04); the other four drafts have no execution slots yet. Suggested
+sequence for them: FT-130 (unreachable Save), then FT-131 → FT-132 → FT-133 (dates).
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3492,7 +3576,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129 done (2026-12-04); the other stories are unscheduled drafts |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129 and FT-134 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -4947,7 +5031,7 @@ accessibility tools were actually verified.
 ### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. FT-129 is built (2026-12-04); the other stories are still planning only,
+decisions table. FT-129 and FT-134 are built (2026-12-04); the other stories are still planning only,
 with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
@@ -5090,7 +5174,7 @@ request-count checks for the chosen data projection.
 
 #### FT-134 — Recover from web failures without exposing internals
 
-`Draft · P2 · E9` · **Depends on:** existing API error mapping and page/controller state.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-134-recover-from-web-failures-without-exposing-internals)) · **Depends on:** existing API error mapping and page/controller state.
 
 **Reported defect:** opening a person page produced a browser-visible `Failed to fetch`
 exception and Ktor/coroutine stack trace. **Corrected report (2026-12-04):** the failure

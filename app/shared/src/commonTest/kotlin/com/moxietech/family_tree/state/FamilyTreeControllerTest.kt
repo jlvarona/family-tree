@@ -154,6 +154,7 @@ class FamilyTreeControllerTest {
         /** Each events call takes the next gate / failure, if any. */
         val eventGates = ArrayDeque<CompletableDeferred<Unit>>()
         val eventFailures = ArrayDeque<ApiFailure>()
+        val eventErrors = ArrayDeque<Throwable>()
 
         override suspend fun person(treeId: String, personId: String): PersonDto {
             calls += "person:$personId"
@@ -167,6 +168,7 @@ class FamilyTreeControllerTest {
             calls += "events:$personId"
             eventGates.removeFirstOrNull()?.await()
             eventFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            eventErrors.removeFirstOrNull()?.let { throw it }
             return events.filter { it.personId == personId }
         }
 
@@ -271,7 +273,8 @@ class FamilyTreeControllerTest {
 
         // --- FT-120 ------------------------------------------------------------------------
         /** Each removal fails with the next queued exception (with its code), if any; [queueRemoval] answers `202`. */
-        val removalErrors = ArrayDeque<ApiException>()
+        /** FT-134: any Throwable, so a failure outside the API's contract can be sent too. */
+        val removalErrors = ArrayDeque<Throwable>()
         var queueRemoval = false
 
         /** Removes the union from the graph, as the server would, so a reload shows it. */
@@ -3429,6 +3432,83 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "same tree screen, same layout")
         assertFalse(controller.hasOpenLayer(), "a hidden panel is not something Back closes")
+    }
+
+    // --- FT-134: failures recovered where they happen -------------------------------------
+
+    @Test
+    fun aPersonWithAnUnreachablePhotoOpensAsReliablyAsOneWithout() = runTest {
+        // The reported defect: the same pages failed every time, others never. Only a person with
+        // a photo fetches from photo storage; that failure belongs to the photo, not the page.
+        api.replacePerson(personOf("kid").copy(profileMediaId = "m9"))
+        repeat(4) { transfer.downloadFailures += ApiFailure.UNAVAILABLE } // the first opening and three more
+        val controller = openPersonPage("kid")
+        repeat(3) {
+            controller.navigate(Route.Person(TREE_ID, "kid"))
+            runCurrent()
+            val page = controller.state.value.personScreen!!
+            assertIs<Loadable.Ready<*>>(page.person, "the person with the photo")
+            assertIs<Loadable.Ready<*>>(page.graph)
+            assertIs<Loadable.Ready<*>>(page.events)
+            assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.photos[PhotoKey(TREE_ID, "m9")])
+
+            controller.navigate(Route.Person(TREE_ID, "mum"))
+            runCurrent()
+            assertIs<Loadable.Ready<*>>(controller.state.value.personScreen!!.person, "the control person, without a photo")
+        }
+        assertFalse(controller.state.value.unexpectedFailure)
+
+        // Photo storage reachable again: Try again fetches the photo, with no reload of the tab.
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        controller.retry()
+        runCurrent()
+        assertIs<Loadable.Ready<*>>(controller.state.value.photos[PhotoKey(TREE_ID, "m9")])
+    }
+
+    @Test
+    fun aReadFailingOutsideTheApiContractIsThatSectionsFailureNotACrash() = runTest {
+        api.eventErrors += IllegalStateException("internal detail at https://internal.example/sql?select")
+        val controller = openPersonPage()
+        val page = controller.state.value.personScreen!!
+        assertEquals(Loadable.Failed(ApiFailure.SERVER), page.events)
+        assertIs<Loadable.Ready<*>>(page.person, "the rest of the page is shown")
+        assertFalse(controller.state.value.unexpectedFailure)
+        controller.retry()
+        runCurrent()
+        assertIs<Loadable.Ready<*>>(controller.state.value.personScreen!!.events, "Try again reads it again")
+    }
+
+    @Test
+    fun aFailureNoOperationHandlesShowsTheStandardMessageNotAnUncaughtError() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        api.removalErrors += Error("Fail to fetch")
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue(controller.state.value.unexpectedFailure)
+        assertNotNull(controller.state.value.treeScreen, "the screen stays")
+
+        controller.recoverFromUnexpectedFailure()
+        runCurrent()
+        assertFalse(controller.state.value.unexpectedFailure)
+        assertTrue(api.calls.count { it == "graph" || it.startsWith("graph") } >= 2, "what is shown is read again")
+    }
+
+    @Test
+    fun theUnexpectedFailureMessageGoesWithTheSession() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        api.removalErrors += Error("boom")
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue(controller.state.value.unexpectedFailure)
+        controller.signOut()
+        assertFalse(controller.state.value.unexpectedFailure)
     }
 
     @Test

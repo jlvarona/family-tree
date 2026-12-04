@@ -390,4 +390,30 @@ class HttpFamilyTreeApiTest {
         assertEquals(HttpMethod.Put to "https://store.test/u?X-Amz-Signature=s", requests.first().first to requests.first().second)
         assertTrue(requests.none { (_, _, headers) -> headers.keys.any { it.equals(HttpHeaders.Authorization, ignoreCase = true) } })
     }
+    // --- FT-134: a refused fetch on the web ------------------------------------------------
+
+    /** What Ktor's JS and Wasm engines throw for "Failed to fetch": a kotlin.Error, not an Exception. */
+    private fun refusingClient() = HttpClient(MockEngine { throw Error("Fail to fetch: TypeError at https://store.test/g?X-Amz-Signature=secret") })
+
+    @Test
+    fun aRefusedFetchToTheApiIsUnavailableWithoutItsText() = runTest {
+        val api = HttpFamilyTreeApi(refusingClient(), "http://localhost:3000", Tokens())
+        val failure = assertFailsWith<ApiException> { api.person("t1", "p1") }
+        assertEquals(ApiFailure.UNAVAILABLE, failure.failure)
+        assertTrue("secret" !in failure.message!! && "TypeError" !in failure.message!!)
+        assertNull(failure.cause, "the engine's error, which may quote URLs, isn't kept")
+    }
+
+    @Test
+    fun aRefusedFetchToPhotoStorageIsUnavailable() = runTest {
+        // The cause of the reported person-page failure: only a person with a photo fetches from
+        // photo storage, and an unreachable store (or one without a CORS rule for the web origin)
+        // escaped as an uncaught error with its stack trace.
+        val transfer = HttpMediaTransfer(refusingClient())
+        val failure = assertFailsWith<ApiException> { transfer.download("https://store.test/g?X-Amz-Signature=secret") }
+        assertEquals(ApiFailure.UNAVAILABLE, failure.failure)
+        assertNull(failure.cause)
+        val upload = PresignedUploadDto("https://store.test/u?X-Amz-Signature=s", "PUT", mapOf("content-type" to "image/png"), "x")
+        assertEquals(ApiFailure.UNAVAILABLE, assertFailsWith<ApiException> { transfer.upload(upload, byteArrayOf(1)) }.failure)
+    }
 }

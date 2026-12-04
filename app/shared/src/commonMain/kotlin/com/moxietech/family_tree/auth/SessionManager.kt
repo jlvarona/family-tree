@@ -492,7 +492,7 @@ class SessionManager(
             )
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             // Network failure. The cause isn't logged: it may quote the request.
             return TokenCall.Unavailable
         }
@@ -503,7 +503,7 @@ class SessionManager(
                     json.decodeFromString(TokenResponse.serializer(), response.bodyAsText())
                 } catch (e: CancellationException) {
                     throw e
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     null
                 }
                 if (decoded != null && decoded.isUsable()) TokenCall.Success(decoded) else TokenCall.Rejected
