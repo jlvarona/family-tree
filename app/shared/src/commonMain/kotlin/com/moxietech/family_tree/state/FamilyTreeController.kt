@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.activity.RevertStatus
 import com.moxietech.family_tree.api.ApproveProposalRequest
@@ -257,6 +258,36 @@ class FamilyTreeController(
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
     }
+
+    /**
+     * FT-141: the account's own date format. It applies at once to every date shown (the
+     * account in state changes before the answer), and the server's answer then confirms it. If
+     * the save fails, the previous format comes back and the account panel says so. Only one
+     * change is sent at a time; a late answer for another session is dropped.
+     */
+    fun setDateFormat(format: DateFormat) {
+        val current = _state.value.account.valueOrNull ?: return
+        if (_state.value.dateFormatSaving || current.dateFormat == format.name) return
+        _state.update { it.copy(account = Loadable.Ready(current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
+        inSession { owner ->
+            try {
+                val saved = api.updateDateFormat(format.name)
+                applyIf(owner) { it.copy(account = Loadable.Ready(saved), dateFormatSaving = false) }
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
+                applyIf(owner) { state ->
+                    val shown = state.account.valueOrNull
+                    state.copy(
+                        account = if (shown?.id == current.id) Loadable.Ready(shown.copy(dateFormat = current.dateFormat)) else state.account,
+                        dateFormatSaving = false,
+                        dateFormatError = e.failure,
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissDateFormatError() = _state.update { it.copy(dateFormatError = null) }
 
     /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
     fun recoverFromUnexpectedFailure() {

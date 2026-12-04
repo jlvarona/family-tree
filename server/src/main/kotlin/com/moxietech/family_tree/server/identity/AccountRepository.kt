@@ -3,6 +3,8 @@ package com.moxietech.family_tree.server.identity
 import com.moxietech.family_tree.domain.Account
 import com.moxietech.family_tree.domain.AccountId
 import com.moxietech.family_tree.domain.Locale
+import com.moxietech.family_tree.format.DateFormat
+import com.moxietech.family_tree.format.DateFormats
 import com.moxietech.family_tree.server.config.AppDatabase
 import java.sql.Connection
 import java.sql.ResultSet
@@ -22,7 +24,7 @@ object AccountRepository {
     """
 
     private const val SELECT_BY_IDENTITY = """
-        select id, email, display_name, locale from account
+        select id, email, display_name, locale, date_format from account
         where oidc_issuer = ? and oidc_subject = ?
     """
 
@@ -70,10 +72,51 @@ object AccountRepository {
             }
         }
 
+    /**
+     * FT-141: sets [account]'s own date format and audits the change in `account_audit`, in one
+     * transaction, the row locked so concurrent changes audit one after the other. Setting the
+     * format it already has writes nothing. Returns the account as now stored.
+     */
+    fun updateDateFormat(account: AccountId, format: DateFormat): Account =
+        AppDatabase.dataSource.connection.use { connection ->
+            connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
+            connection.autoCommit = false
+            try {
+                val id = java.util.UUID.fromString(account.value)
+                val before = connection.prepareStatement("select id, email, display_name, locale, date_format from account where id = ? for update").use { st ->
+                    st.setObject(1, id)
+                    st.executeQuery().use { rs -> if (rs.next()) rs.toAccount() else null }
+                } ?: error("The signed-in account ${account.value} is missing")
+                if (before.dateFormat == format) {
+                    connection.commit()
+                    return@use before
+                }
+                connection.prepareStatement("update account set date_format = ? where id = ?").use { st ->
+                    st.setString(1, format.name)
+                    st.setObject(2, id)
+                    st.executeUpdate()
+                }
+                connection.prepareStatement(
+                    "insert into account_audit (account_id, field, before_value, after_value) values (?, 'dateFormat', ?, ?)",
+                ).use { st ->
+                    st.setObject(1, id)
+                    st.setString(2, before.dateFormat.name)
+                    st.setString(3, format.name)
+                    st.executeUpdate()
+                }
+                connection.commit()
+                before.copy(dateFormat = format)
+            } catch (e: Throwable) {
+                connection.rollback()
+                throw e
+            }
+        }
+
     private fun ResultSet.toAccount() = Account(
         id = AccountId(getObject("id").toString()),
         email = getString("email"),
         displayName = getString("display_name"),
         locale = Locale.valueOf(getString("locale").uppercase()),
+        dateFormat = DateFormats.of(getString("date_format")) ?: DateFormat.AUTO,
     )
 }

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.FakeBridge
 import com.moxietech.family_tree.FakeTransfer
 import com.moxietech.family_tree.TREE_ID
@@ -102,7 +103,11 @@ class FamilyTreeControllerTest {
     }
 
     private class FakeApi : FamilyTreeApi {
-        val account = AccountDto("owner", "owner@example.com", "Owner", "en")
+        var account = AccountDto("owner", "owner@example.com", "Owner", "en")
+
+        /** FT-141: each date-format change fails with the next queued failure, if any. */
+        val dateFormatFailures = ArrayDeque<ApiFailure>()
+        var dateFormatGate: CompletableDeferred<Unit>? = null
         var tree = TreeDto(TREE_ID, "Romero", "owner", 0)
         var graph: TreeGraphDto = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad"))
 
@@ -126,6 +131,13 @@ class FamilyTreeControllerTest {
             calls += "me"
             meGate?.await()
             return account
+        }
+
+        override suspend fun updateDateFormat(dateFormat: String): AccountDto {
+            calls += "dateFormat:$dateFormat"
+            dateFormatGate?.await()
+            dateFormatFailures.removeFirstOrNull()?.let { throw ApiException(it) }
+            return account.copy(dateFormat = dateFormat).also { account = it }
         }
 
         override suspend fun trees() = listOf(tree).also { calls += "trees" }
@@ -3432,6 +3444,56 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "same tree screen, same layout")
         assertFalse(controller.hasOpenLayer(), "a hidden panel is not something Back closes")
+    }
+
+    // --- FT-141: the account's date format ------------------------------------------------
+
+    @Test
+    fun aDateFormatAppliesAtOnceAndTheServersAnswerConfirmsIt() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        api.dateFormatGate = gate
+        val controller = openTree()
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat, "shown before the answer")
+        assertTrue(controller.state.value.dateFormatSaving)
+        controller.setDateFormat(DateFormat.YEAR_MONTH_DAY)
+        runCurrent()
+        assertEquals(listOf("dateFormat:MONTH_NAME"), api.calls.filter { it.startsWith("dateFormat") }, "one change at a time")
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(controller.state.value.dateFormatSaving)
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat)
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        assertEquals(1, api.calls.count { it.startsWith("dateFormat") }, "the format it already has sends nothing")
+    }
+
+    @Test
+    fun aDateFormatThatCantBeSavedIsUndoneAndSaysSo() = runTest {
+        api.dateFormatFailures += ApiFailure.UNAVAILABLE
+        val controller = openTree()
+        controller.setDateFormat(DateFormat.DAY_MONTH_YEAR)
+        runCurrent()
+        assertEquals("AUTO", controller.state.value.account.valueOrNull?.dateFormat, "the previous format is back")
+        assertEquals(ApiFailure.UNAVAILABLE, controller.state.value.dateFormatError)
+        assertFalse(controller.state.value.dateFormatSaving)
+        controller.setDateFormat(DateFormat.DAY_MONTH_YEAR)
+        runCurrent()
+        assertEquals("DAY_MONTH_YEAR", controller.state.value.account.valueOrNull?.dateFormat, "trying again works")
+        assertNull(controller.state.value.dateFormatError)
+    }
+
+    @Test
+    fun aDateFormatAnswerArrivingAfterSignOutChangesNothing() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        api.dateFormatGate = gate
+        val controller = openTree()
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        controller.signOut()
+        gate.complete(Unit)
+        runCurrent()
+        assertFalse(controller.state.value.dateFormatSaving)
+        assertIs<Loadable.Loading>(controller.state.value.account)
     }
 
     // --- FT-134: failures recovered where they happen -------------------------------------

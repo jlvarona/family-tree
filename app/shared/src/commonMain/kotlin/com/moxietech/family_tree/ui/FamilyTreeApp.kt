@@ -1,5 +1,11 @@
 package com.moxietech.family_tree.ui
 
+import family_tree.app.shared.generated.resources.account_menu_closed
+import family_tree.app.shared.generated.resources.account_menu_open
+import family_tree.app.shared.generated.resources.account_menu
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -172,28 +178,33 @@ private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: (
 
 @Composable
 private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
-    Column(Modifier.fillMaxSize()) {
-        Header(state, state.account.valueOrNull, controller)
-        HorizontalDivider(color = Palette.border)
-        state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
-        if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
-        Box(Modifier.fillMaxSize()) {
-            when (val account = state.account) {
-                Loadable.Loading -> LoadingPane()
-                is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
-                is Loadable.Ready -> when (val route = state.route) {
-                    Route.Trees -> TreeListScreen(state.trees, state.form, controller)
-                    is Route.Tree -> state.treeScreen?.takeIf { it.treeId == route.treeId }
-                        ?.let { TreeScreenView(it, account.value, state, controller) }
-                        ?: LoadingPane()
-                    is Route.Person -> state.personScreen
-                        ?.takeIf { it.treeId == route.treeId && it.personId == route.personId }
-                        ?.let { PersonPage(it, account.value, controller) }
-                        ?: LoadingPane()
-                    is Route.JoinTree -> state.joinScreen
-                        ?.takeIf { it.treeId == route.treeId }
-                        ?.let { JoinTreeScreen(it, controller) }
-                        ?: LoadingPane()
+    // FT-141: every date below is written in the account's format (Automatic: the platform locale's).
+    var accountOpen by remember { mutableStateOf(false) }
+    CompositionLocalProvider(LocalDateFormat provides effectiveDateFormat(state.account.valueOrNull?.dateFormat)) {
+        Column(Modifier.fillMaxSize()) {
+            Header(state, state.account.valueOrNull, controller, accountOpen = accountOpen, onAccount = { accountOpen = !accountOpen })
+            if (accountOpen) AccountPanel(state.account.valueOrNull, state, controller, onClose = { accountOpen = false })
+            HorizontalDivider(color = Palette.border)
+            state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
+            if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
+            Box(Modifier.fillMaxSize()) {
+                when (val account = state.account) {
+                    Loadable.Loading -> LoadingPane()
+                    is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
+                    is Loadable.Ready -> when (val route = state.route) {
+                        Route.Trees -> TreeListScreen(state.trees, state.form, controller)
+                        is Route.Tree -> state.treeScreen?.takeIf { it.treeId == route.treeId }
+                            ?.let { TreeScreenView(it, account.value, state, controller) }
+                            ?: LoadingPane()
+                        is Route.Person -> state.personScreen
+                            ?.takeIf { it.treeId == route.treeId && it.personId == route.personId }
+                            ?.let { PersonPage(it, account.value, controller) }
+                            ?: LoadingPane()
+                        is Route.JoinTree -> state.joinScreen
+                            ?.takeIf { it.treeId == route.treeId }
+                            ?.let { JoinTreeScreen(it, controller) }
+                            ?: LoadingPane()
+                    }
                 }
             }
         }
@@ -237,7 +248,7 @@ private fun OfflineBanner(savedAt: Long, onRefresh: () -> Unit) {
 }
 
 @Composable
-private fun Header(state: AppState, account: AccountDto?, controller: FamilyTreeController) {
+private fun Header(state: AppState, account: AccountDto?, controller: FamilyTreeController, accountOpen: Boolean = false, onAccount: () -> Unit = {}) {
     val compact = LocalCompact.current
     Row(
         modifier = Modifier.fillMaxWidth().background(Palette.surface).padding(horizontal = screenPadding(), vertical = 12.dp),
@@ -275,10 +286,14 @@ private fun Header(state: AppState, account: AccountDto?, controller: FamilyTree
             Text(account.email, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(4.dp))
+        // FT-141: the account menu (date format, sign out), an in-page panel below the header.
+        val expanded = stringResource(if (accountOpen) Res.string.account_menu_open else Res.string.account_menu_closed)
+        val button: @Composable () -> Unit = { Text(stringResource(Res.string.account_menu)) }
+        val described = Modifier.semantics { stateDescription = expanded }
         if (compact) {
-            TextButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+            TextButton(onClick = onAccount, modifier = described, content = { button() })
         } else {
-            OutlinedButton(onClick = controller::signOut) { Text(stringResource(Res.string.sign_out)) }
+            OutlinedButton(onClick = onAccount, modifier = described, content = { button() })
         }
     }
 }

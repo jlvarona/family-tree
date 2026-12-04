@@ -375,6 +375,10 @@ data class AppState(
      * *Try again*; no detail of the failure is kept here or shown.
      */
     val unexpectedFailure: Boolean = false,
+    /** FT-141: the account's date format is being saved (shown at once, before the answer). */
+    val dateFormatSaving: Boolean = false,
+    /** FT-141: the last date-format change failed and was undone; the account panel says so. */
+    val dateFormatError: ApiFailure? = null,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time

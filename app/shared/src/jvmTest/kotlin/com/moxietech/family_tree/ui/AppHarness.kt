@@ -50,6 +50,8 @@ internal class AppHarness(graph: TreeGraphDto) {
             "toString" -> "AppHarness.api"
             "hashCode" -> System.identityHashCode(proxy)
             "equals" -> proxy === args?.firstOrNull()
+            // FT-141: the account as the server stores it after the change.
+            "updateDateFormat" -> account.copy(dateFormat = args!![0] as String)
             else -> answers[method.name] ?: throw ApiException(ApiFailure.UNAVAILABLE)
         }
     }) as FamilyTreeApi

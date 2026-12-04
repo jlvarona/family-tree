@@ -18,6 +18,8 @@ object AccountTable : Table("account") {
     val email = text("email")
     val displayName = text("display_name")
     val locale = text("locale")
+    /** FT-141 (V15): the account's `DateFormat`; `AUTO` follows the platform's locale. */
+    val dateFormat = text("date_format")
     val createdAt = timestamp("created_at")
     override val primaryKey = PrimaryKey(id)
 }
