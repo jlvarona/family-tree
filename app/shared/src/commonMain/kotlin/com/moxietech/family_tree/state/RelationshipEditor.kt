@@ -204,6 +204,13 @@ data class RelationshipDraft(
      * edit or *Add a child* from the family details).
      */
     val origin: String? = null,
+    /**
+     * FT-121: an edited record's values as last read (the partnership fields, or the child's
+     * relation), so *Load the latest and review* keeps only what the user changed and takes
+     * everything else from the latest record instead of writing old values back.
+     */
+    val loadedPartnership: PartnershipFields? = null,
+    val loadedRelation: ChildRelation? = null,
 )
 
 data class SentSave(val plan: SavePlan, val requestId: String)
@@ -448,34 +455,30 @@ object RelationshipEditor {
             }
             is EditorStart.EditPartnership -> {
                 val union = graph.unions.firstOrNull { it.id == start.unionId } ?: return null
-                val kind = UnionKinds.read(union.type, union.endReason)
-                val ended = union.endDate != null || kind?.endReason != null
+                val loaded = partnershipOf(union)
                 RelationshipDraft(
                     id = id,
                     treeId = treeId,
                     first = union.partner1Id,
                     second = union.partner2Id,
                     kind = RelationshipKind.PARTNERS,
-                    partnership = PartnershipFields(
-                        type = kind?.type ?: UnionType.UNKNOWN,
-                        startDate = DateFieldValue.stored(union.startDate?.value),
-                        ended = ended,
-                        endDate = DateFieldValue.stored(union.endDate?.value),
-                        endReason = kind?.endReason ?: UnionEndReason.UNKNOWN,
-                    ),
+                    partnership = loaded,
                     editing = EditTarget.Partnership(union.id, union.version),
-                    wasEnded = ended,
+                    wasEnded = loaded.ended == true,
+                    loadedPartnership = loaded,
                 )
             }
             is EditorStart.EditChildLink -> {
                 val union = graph.unions.firstOrNull { it.id == start.unionId } ?: return null
                 val link = union.children.firstOrNull { it.childId == start.childId } ?: return null
+                val relation = ChildRelation.entries.firstOrNull { it.name == link.relation }
                 RelationshipDraft(
                     id = id,
                     treeId = treeId,
                     first = link.childId,
-                    relation = ChildRelation.entries.firstOrNull { it.name == link.relation },
+                    relation = relation,
                     editing = EditTarget.ChildLink(union.id, link.childId, link.version),
+                    loadedRelation = relation,
                 )
             }
         }
@@ -534,19 +537,61 @@ object RelationshipEditor {
         }
     }
 
+    /** A stored partnership as the editor's fields. */
+    private fun partnershipOf(union: UnionDto): PartnershipFields {
+        val kind = UnionKinds.read(union.type, union.endReason)
+        return PartnershipFields(
+            type = kind?.type ?: UnionType.UNKNOWN,
+            startDate = DateFieldValue.stored(union.startDate?.value),
+            ended = union.endDate != null || kind?.endReason != null,
+            endDate = DateFieldValue.stored(union.endDate?.value),
+            endReason = kind?.endReason ?: UnionEndReason.UNKNOWN,
+        )
+    }
+
     /**
-     * After "Load the latest and review": the draft keeps every choice but edits the record
-     * at the version just read, and the next Save is a new one (a new request ID).
+     * After "Load the latest and review": the draft edits the record at the version just read,
+     * and the next Save is a new one (a new request ID). Creating keeps every choice. Editing
+     * keeps only the values the user changed from what was loaded; every other value comes from
+     * the latest record, so another writer's change is never written back over (FT-121, S21).
      */
     fun rebase(draft: RelationshipDraft, graph: TreeGraphDto): RelationshipDraft {
-        val editing = when (val target = draft.editing) {
-            is EditTarget.Partnership -> graph.unions.firstOrNull { it.id == target.unionId }?.let { target.copy(version = it.version) } ?: target
+        val rebased = when (val target = draft.editing) {
+            is EditTarget.Partnership -> graph.unions.firstOrNull { it.id == target.unionId }?.let { union ->
+                val latest = partnershipOf(union)
+                val loaded = draft.loadedPartnership ?: latest
+                val typed = draft.partnership
+                fun <T> keep(field: (PartnershipFields) -> T): T = if (field(typed) != field(loaded)) field(typed) else field(latest)
+                fun date(field: (PartnershipFields) -> DateFieldValue): DateFieldValue {
+                    val mine = field(typed)
+                    return if (mine.invalid || mine.iso != field(loaded).iso) mine else field(latest)
+                }
+                draft.copy(
+                    editing = target.copy(version = union.version),
+                    partnership = PartnershipFields(
+                        type = keep { it.type },
+                        startDate = date { it.startDate },
+                        ended = keep { it.ended },
+                        endDate = date { it.endDate },
+                        endReason = keep { it.endReason },
+                    ),
+                    wasEnded = latest.ended == true,
+                    loadedPartnership = latest,
+                )
+            }
             is EditTarget.ChildLink -> graph.unions.firstOrNull { it.id == target.unionId }
                 ?.children?.firstOrNull { it.childId == target.childId }
-                ?.let { target.copy(version = it.version) } ?: target
+                ?.let { link ->
+                    val latest = ChildRelation.entries.firstOrNull { it.name == link.relation }
+                    draft.copy(
+                        editing = target.copy(version = link.version),
+                        relation = if (draft.relation != draft.loadedRelation) draft.relation else latest,
+                        loadedRelation = latest,
+                    )
+                }
             null -> null
-        }
-        return normalize(draft.copy(editing = editing, sent = null, error = null, serverWarnsBiologicalParents = false), graph)
+        } ?: draft
+        return normalize(rebased.copy(sent = null, error = null, serverWarnsBiologicalParents = false), graph)
     }
 
     /**

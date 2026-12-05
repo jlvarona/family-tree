@@ -3,6 +3,7 @@ package com.moxietech.family_tree.state
 import com.moxietech.family_tree.api.GedcomDateDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionChildDto
+import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
@@ -158,6 +159,70 @@ class RelationshipEditorTest {
         val plan = draft.check(dated).plan as SavePlan.UpdatePartnership
         assertEquals("1890~", plan.startDate, "saved unchanged")
         assertEquals("[1910..1915]", plan.endDate)
+    }
+
+    // --- FT-121 S21: Load the latest and review keeps only what the user changed ---------------------
+
+    private fun TreeGraphDto.withUnion(id: String, change: (UnionDto) -> UnionDto) =
+        copy(unions = unions.map { if (it.id == id) change(it) else it })
+
+    @Test
+    fun s21ReloadingKeepsAnotherWritersChangeTheUserDidNotTouch() {
+        val draft = open(EditorStart.EditPartnership("AL")).with(EditorAction.SetType(UnionType.PARTNERS))
+        // Meanwhile someone else recorded a start date.
+        val latest = base.withUnion("AL") { it.copy(startDate = GedcomDateDto("1955", "1955-01-01", "1955-12-31"), version = 4) }
+
+        val plan = RelationshipEditor.rebase(draft, latest).check(latest).plan as SavePlan.UpdatePartnership
+        assertEquals(4, plan.version)
+        assertEquals("1955", plan.startDate, "the other writer's date is not erased")
+        assertEquals(UnionType.PARTNERS, plan.type, "the user's own change stays")
+    }
+
+    @Test
+    fun s21ReloadingKeepsTheUsersChangedDateOverTheLatestOne() {
+        val draft = open(EditorStart.EditPartnership("AL")).with(EditorAction.SetStartDate("1960"))
+        val latest = base.withUnion("AL") {
+            it.copy(startDate = GedcomDateDto("1955", "1955-01-01", "1955-12-31"), type = "PARTNERS", version = 4)
+        }
+        val rebased = RelationshipEditor.rebase(draft, latest)
+        val plan = rebased.check(latest).plan as SavePlan.UpdatePartnership
+        assertEquals("1960", plan.startDate, "the field the user changed keeps their value")
+        assertEquals(UnionType.PARTNERS, plan.type, "an untouched field takes the latest value")
+
+        // A second conflict compares with what was just loaded, not with the first reading.
+        val again = base.withUnion("AL") {
+            it.copy(startDate = GedcomDateDto("1955", "1955-01-01", "1955-12-31"), type = "UNKNOWN", version = 5)
+        }
+        val second = RelationshipEditor.rebase(rebased, again).check(again).plan as SavePlan.UpdatePartnership
+        assertEquals("1960", second.startDate)
+        assertEquals(UnionType.UNKNOWN, second.type)
+    }
+
+    @Test
+    fun s21ReloadingTakesALatestEndingTheUserDidNotTouch() {
+        val draft = open(EditorStart.EditPartnership("AL")).with(EditorAction.SetStartDate("1980"))
+        val latest = base.withUnion("AL") {
+            it.copy(endDate = GedcomDateDto("2001", "2001-01-01", "2001-12-31"), endReason = "DIVORCE", version = 4)
+        }
+        val rebased = RelationshipEditor.rebase(draft, latest)
+        assertTrue(rebased.wasEnded)
+        val plan = rebased.check(latest).plan as SavePlan.UpdatePartnership
+        assertEquals("1980", plan.startDate)
+        assertEquals("2001", plan.endDate)
+        assertEquals(UnionEndReason.DIVORCE, plan.endReason)
+    }
+
+    @Test
+    fun s21ReloadingAChildLinkKeepsOnlyAChangedRelation() {
+        val adoptive = base.copy(unions = base.unions + union("E", "elena", null).copy(children = listOf(UnionChildDto("sofia", "ADOPTED", 7))))
+        val untouched = open(EditorStart.EditChildLink("E", "sofia"), adoptive)
+        val fostered = adoptive.withUnion("E") { it.copy(children = listOf(UnionChildDto("sofia", "FOSTER", 9))) }
+        assertEquals(ChildRelation.FOSTER, RelationshipEditor.rebase(untouched, fostered).relation)
+
+        val changed = untouched.with(EditorAction.SetRelation(ChildRelation.STEP), graph = adoptive)
+        val plan = RelationshipEditor.rebase(changed, fostered).check(fostered).plan as SavePlan.UpdateChildRelation
+        assertEquals(ChildRelation.STEP, plan.relation)
+        assertEquals(9, plan.version)
     }
 
     // --- Parenthood (§3.3) ---------------------------------------------------------------------------

@@ -4055,7 +4055,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (21)**
+**Done (58)** · **In progress (1)** · **To do (14)** · **Blocked (0)** · **Draft (21)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4118,7 +4118,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
-| 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
+| 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
 | 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
 | 29 | FT-040 | Comments | E5 | P3 | To do |
@@ -5587,7 +5587,7 @@ versions, repeated families, private subjects, queued edits, and revert.
 
 #### FT-121 — Relationship workflow walkthrough, per milestone
 
-`To do · P2 · #25 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
+`In progress · P2 · #25 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
 FT-113–FT-118, FT-120; Milestone B: FT-111, FT-112 and the per-parent changes).
 
 **User story.** As a tree owner or collaborator, I can trust that the new interaction

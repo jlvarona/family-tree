@@ -91,6 +91,16 @@ class TreeCanvasTest {
         onRoot().performTouchInput { click(Offset(x.dp.toPx(), y.dp.toPx())) }
 
     @Test
+    fun aNonBiologicalChildsLineIsDashedAndLabelled() = runComposeUiTest {
+        // FT-121 (contract §4, S4/S5): Sofía's adoptive line from Elena is labelled; her birth line is not.
+        canvas(layout, unions, people, mutableListOf())
+        onNodeWithText("Adopted").assertExists()
+        onNodeWithText("Biological").assertDoesNotExist()
+        assertTrue(isDashedChildLine("ADOPTED") && isDashedChildLine("STEP") && isDashedChildLine("FOSTER"))
+        assertTrue(!isDashedChildLine("BIRTH"), "birth lines stay solid")
+    }
+
+    @Test
     fun tappingARepeatedPartnershipsDotAsksWhichOne() = runComposeUiTest {
         val targets = mutableListOf<CanvasTarget?>()
         canvas(layout, unions, people, targets)
