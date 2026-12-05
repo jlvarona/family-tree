@@ -113,25 +113,36 @@ object DateEntry {
             }
         }
 
-        /** One date, possibly BC ([DateLabels.bc]), in the format's order. */
+        /**
+         * One date, possibly BC ([DateLabels.bc]) or with a signed ISO year (`-0044-2-5`), in the
+         * format's order. The era and sign are applied to the year before the date is checked
+         * (PR #54 review): 29 February 45 BC is ISO year -44, a leap year, while AD 45 isn't, and
+         * a leading minus is never dropped as if it were a separator.
+         */
         fun point(raw: String): PointRead {
             val text = raw.trim()
-            pattern(labels.bc)?.matchEntire(text)?.let { m ->
-                return when (val p = point(m.groupValues[1])) {
-                    // Typed with its BC number: 45 BC is ISO year -44.
-                    is PointRead.Ok -> if (p.point.year > 0) PointRead.Ok(p.point.copy(year = 1 - p.point.year)).checked() else PointRead.Bad(Problem.UNREADABLE)
-                    is PointRead.Bad -> p
-                }
-            }
-            IsoDates.parse(text)?.let { parsed -> (parsed as? IsoDate.Point)?.takeIf { !it.approximate }?.let { return PointRead.Ok(it) } }
+            pattern(labels.bc)?.matchEntire(text)?.let { m -> return point(m.groupValues[1], Era.BC) }
+            if (text.startsWith("-")) return point(text.drop(1), Era.SIGNED)
+            return point(text, Era.AD)
+        }
+
+        /** How the year written is turned into an ISO year: as it is, 1 - year for BC, negative for a signed year. */
+        private enum class Era { AD, BC, SIGNED }
+
+        private fun point(raw: String, era: Era): PointRead {
+            val text = raw.trim()
+            // A sign or an era applies once: "--44" or "-44 BC" isn't a date.
+            if (text.startsWith("-") || text.isEmpty()) return PointRead.Bad(Problem.UNREADABLE)
             val tokens = text.split(Regex("[/.\\-\\s,]+")).filter { it.isNotEmpty() }
             if (tokens.isEmpty() || tokens.size > 3) return PointRead.Bad(Problem.UNREADABLE)
             val named = tokens.indexOfFirst { month(it) != null && it.toIntOrNull() == null }
-            if (named >= 0) return named(tokens, named)
+            if (named >= 0) return named(tokens, named, era)
             if (tokens.any { it.toIntOrNull() == null }) return PointRead.Bad(Problem.UNREADABLE)
             val numbers = tokens.map { it.toInt() }
-            // A four-digit year first is year-month-day in every format (an ISO-like date).
-            val yearFirst = format == DateFormat.YEAR_MONTH_DAY || (tokens.size > 1 && tokens[0].length == 4 && tokens.drop(1).all { it.length <= 2 })
+            // A signed year is an ISO year, so written first; a four-digit year first is
+            // year-month-day in every format (an ISO-like date).
+            val yearFirst = era == Era.SIGNED || format == DateFormat.YEAR_MONTH_DAY ||
+                (tokens.size > 1 && tokens[0].length == 4 && tokens.drop(1).all { it.length <= 2 })
             val (year, month, day) = when (numbers.size) {
                 1 -> Triple(numbers[0], null, null)
                 2 -> if (yearFirst) Triple(numbers[0], numbers[1], null) else Triple(numbers[1], numbers[0], null)
@@ -141,27 +152,35 @@ object DateEntry {
                     else -> Triple(numbers[2], numbers[1], numbers[0])
                 }
             }
-            return build(year, month, day)
+            return build(isoYear(year, era) ?: return PointRead.Bad(Problem.UNREADABLE), month, day)
+        }
+
+        /** The ISO year for [written] in [era]; null for a BC year that isn't positive (there is no year 0 BC). */
+        private fun isoYear(written: Int, era: Era): Int? = when (era) {
+            Era.AD -> written
+            Era.BC -> if (written > 0) 1 - written else null
+            Era.SIGNED -> -written
         }
 
         /** A date with the month by name, in any order of day and year around it ("12 Mar 1901", "Mar 12 1901", "Mar 1901"). */
-        private fun named(tokens: List<String>, at: Int): PointRead {
+        private fun named(tokens: List<String>, at: Int, era: Era): PointRead {
             val month = month(tokens[at]) ?: return PointRead.Bad(Problem.UNREADABLE)
             val others = tokens.filterIndexed { i, _ -> i != at }
             if (others.any { it.toIntOrNull() == null }) return PointRead.Bad(Problem.UNREADABLE)
             return when (others.size) {
-                1 -> build(others[0].toInt(), month, null)
+                1 -> build(isoYear(others[0].toInt(), era) ?: return PointRead.Bad(Problem.UNREADABLE), month, null)
                 2 -> {
                     // The year is the last number written (or the one with more than two digits).
                     val yearIndex = others.indexOfFirst { it.length > 2 }.takeIf { it >= 0 } ?: 1
-                    build(others[yearIndex].toInt(), month, others[1 - yearIndex].toInt())
+                    val year = isoYear(others[yearIndex].toInt(), era) ?: return PointRead.Bad(Problem.UNREADABLE)
+                    build(year, month, others[1 - yearIndex].toInt())
                 }
                 else -> PointRead.Bad(Problem.UNREADABLE)
             }
         }
 
         private fun build(year: Int, month: Int?, day: Int?): PointRead {
-            if (year < 0 || year > 9999) return PointRead.Bad(Problem.IMPOSSIBLE)
+            if (year < -9999 || year > 9999) return PointRead.Bad(Problem.IMPOSSIBLE)
             if (month != null && month !in 1..12) return PointRead.Bad(Problem.IMPOSSIBLE)
             if (day != null && (month == null || day !in 1..IsoDates.daysInMonth(year, month))) return PointRead.Bad(Problem.IMPOSSIBLE)
             return PointRead.Ok(IsoDate.Point(year, month, day)).checked()

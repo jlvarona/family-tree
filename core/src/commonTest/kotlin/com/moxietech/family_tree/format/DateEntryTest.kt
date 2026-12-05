@@ -121,4 +121,37 @@ class DateEntryTest {
             }
         }
     }
+    // --- PR #54 review ---------------------------------------------------------------------
+
+    @Test
+    fun aSignedYearKeepsItsSignOrIsRefused() {
+        assertEquals("-0044-02-05", iso("-0044/2/5", DateFormat.YEAR_MONTH_DAY))
+        assertEquals("-0044-02-05", iso("-44-2-5", DateFormat.DAY_MONTH_YEAR), "a signed year is written first, in any format")
+        assertEquals("-0044-02", iso("-0044/2", DateFormat.MONTH_DAY_YEAR), "an incomplete edit")
+        assertEquals("-0044", iso("-44", DateFormat.DAY_MONTH_YEAR))
+        assertEquals(Result.Invalid(Problem.UNREADABLE), read("--44", DateFormat.DAY_MONTH_YEAR))
+        assertEquals(Result.Invalid(Problem.UNREADABLE), read("-44 BC", DateFormat.DAY_MONTH_YEAR), "a sign and an era together")
+        // Never the positive year instead.
+        listOf("-0044/2/5", "-44-2-5", "-0044/2").forEach { text ->
+            DateFormat.entries.filter { it != DateFormat.AUTO }.forEach { format ->
+                val read = iso(text, format)
+                assertEquals(true, read == null || read.startsWith("-"), "$text in ${format.name} read as $read")
+            }
+        }
+    }
+
+    @Test
+    fun aBcLeapDayIsCheckedInItsIsoYear() {
+        // 45 BC is ISO year -44, a leap year; AD 45 isn't.
+        assertEquals("-0044-02-29", iso("29/02/45 BC", DateFormat.DAY_MONTH_YEAR))
+        assertEquals("-0044-02-29", iso("29 feb 45 a. C.", DateFormat.MONTH_NAME, spanish))
+        assertEquals(Result.Invalid(Problem.IMPOSSIBLE), read("29/02/46 BC", DateFormat.DAY_MONTH_YEAR), "46 BC (ISO -45) isn't a leap year")
+        assertEquals(Result.Invalid(Problem.UNREADABLE), read("0 BC", DateFormat.DAY_MONTH_YEAR), "there is no year 0 BC")
+        for (labels in listOf(english, spanish)) {
+            for (format in DateFormat.entries.filter { it != DateFormat.AUTO }) {
+                val text = DateEntry.text("-0044-02-29", labels, format)
+                assertEquals("-0044-02-29", iso(text, format, labels), "\"$text\" in ${format.name}")
+            }
+        }
+    }
 }

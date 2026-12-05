@@ -525,4 +525,6 @@
     <string name="date_calendar_open">Abierto</string>
     <string name="date_calendar_closed">Cerrado</string>
     <string name="date_calendar_ranges">Los rangos y periodos se escriben, por ejemplo %1$s.</string>
+    <string name="date_calendar_year">Ir al año</string>
+    <string name="date_calendar_year_range">Años %1$d a %2$d; las fechas anteriores se escriben en el campo de fecha.</string>
 </resources>

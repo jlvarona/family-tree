@@ -12,6 +12,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -146,6 +147,41 @@ class DateInputTest {
             field(DateFieldValue.stored("[1880..1885]"))
             onNodeWithText("Calendar").assertIsNotEnabled()
             onNodeWithText("Ranges and periods are typed", substring = true).assertExists()
+        }
+    }
+    // --- PR #54 review ---------------------------------------------------------------------
+
+    @Test
+    fun aYearTypedWhileTheCalendarIsOpenMovesItThere() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("1901-03"))
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNodeWithText("March 1901").assertExists()
+            onNode(hasSetTextAction() and hasText("03/1901", substring = true)).performClick()
+            onNode(hasSetTextAction() and hasText("03/1901", substring = true)).performTextClearance()
+            onNode(hasSetTextAction() and hasText("Start date", substring = true)).performTextInput("1800")
+            waitForIdle()
+            onNodeWithText("January 1800").assertExists() // a year alone: its January, no day chosen
+            assertEquals("1800", value.iso)
+            onNodeWithText("Wednesday, January 15, 1800").performClick()
+            waitForIdle()
+            assertEquals("1800-01-15", value.iso, "the picked day is in the typed year")
+        }
+    }
+
+    @Test
+    fun aYearCanBeTypedInTheCalendar() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("1901-03"))
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNode(hasSetTextAction() and hasText("Go to year", substring = true)).performTextInput("1750")
+            waitForIdle()
+            onNodeWithText("March 1750").assertExists()
+            onNodeWithText("Tuesday, March 10, 1750").performClick()
+            waitForIdle()
+            assertEquals("1750-03-10", value.iso)
         }
     }
 }

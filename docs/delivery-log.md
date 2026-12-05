@@ -85,6 +85,24 @@ Status: **Done** (story complete; awaiting the user's review) on
   build and the desktop compile.
 - **Not run:** the browser walkthroughs (keyboard, paste, calendar and screen reader in both
   languages), which need the shared server and Keycloak; the iOS build (no Mac).
+- **PR #54 review fixes:**
+  - **Signed years:** a leading minus was taken as a separator, so `-0044/2/5` became AD
+    44. A signed year is now an ISO year, written first in any format, and keeps its sign.
+    A sign and an era together (`-44 BC`) or a doubled sign is unreadable, never the
+    positive year.
+  - **BC leap days:** a BC date was checked against its AD year before conversion, so
+    `29/02/45 BC` (ISO year -44, a leap year) was refused and the round trip broke. The
+    era and sign now apply to the year before the date is checked, and there is no year
+    0 BC.
+  - **Calendar:** an open calendar didn't follow a year typed in the field. It now moves
+    to a valid typed date, selecting a day only for an exact date, and has a **Go to year**
+    field (1000–2100; earlier dates are typed) for direct historical-year entry.
+  - **Tests:** `DateEntryTest` (8) adds signed years with flexible separators and
+    incomplete edits, and BC leap days in every format and language; `ui/DateInputTest`
+    (8) adds typing 1800 while the calendar shows March 1901 (it moves to January 1800,
+    and the picked day is in 1800), and Go to year 1750.
+  - Re-verified: core 133 on JVM, JS and Wasm; shared JVM 433; Android host 368; JS and
+    Wasm browser 350; the JS compile, the Android debug build and the desktop compile.
 - **Next:** FT-132 (optional birth and death dates, with this input), then FT-133.
 
 ## 2026-12-04 — FT-141 Choose a preferred date format on the account

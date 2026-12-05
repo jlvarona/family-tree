@@ -31,6 +31,8 @@ import family_tree.app.shared.generated.resources.date_calendar
 import family_tree.app.shared.generated.resources.date_calendar_closed
 import family_tree.app.shared.generated.resources.date_calendar_open
 import family_tree.app.shared.generated.resources.date_calendar_ranges
+import family_tree.app.shared.generated.resources.date_calendar_year
+import family_tree.app.shared.generated.resources.date_calendar_year_range
 import family_tree.app.shared.generated.resources.date_error_impossible
 import family_tree.app.shared.generated.resources.date_error_reversed
 import family_tree.app.shared.generated.resources.date_error_unreadable
@@ -116,6 +118,13 @@ internal fun DateInput(
                 initialDisplayedMonthMillis = month?.let { millis(it.year, it.month ?: 1, 1) },
                 yearRange = CALENDAR_YEARS,
             )
+            // PR #54 review: a valid date typed while the calendar is open moves it there; a day is
+            // selected only for an exact date, so a year or a month alone fills nothing in.
+            LaunchedEffect(single) {
+                val target = single?.takeIf { it.year in CALENDAR_YEARS } ?: return@LaunchedEffect
+                millis(target.year, target.month ?: 1, 1)?.let { state.displayedMonthMillis = it }
+                state.selectedDateMillis = target.day?.let { millis(target.year, target.month!!, it) }
+            }
             LaunchedEffect(state.selectedDateMillis) {
                 val picked = state.selectedDateMillis ?: return@LaunchedEffect
                 if (exact != null && picked == millis(exact.year, exact.month!!, exact.day!!)) return@LaunchedEffect
@@ -130,6 +139,22 @@ internal fun DateInput(
                 IsoDates.parse(date.iso)?.let { onChange(DateFieldValue(iso = it.iso)) }
                 calendarOpen = false
             }
+            // Direct year entry in the picker: the year grid is for nearby years, this for any other one.
+            var yearText by remember { mutableStateOf("") }
+            val goToYear = yearText.toIntOrNull()
+            OutlinedTextField(
+                value = yearText,
+                onValueChange = { typed ->
+                    yearText = typed.filter(Char::isDigit).take(4)
+                    val year = yearText.toIntOrNull()?.takeIf { it in CALENDAR_YEARS } ?: return@OutlinedTextField
+                    val shownMonth = IsoDates.dayAt(state.displayedMonthMillis / DAY_MILLIS).month ?: 1
+                    millis(year, shownMonth, 1)?.let { state.displayedMonthMillis = it }
+                },
+                label = { Text(stringResource(Res.string.date_calendar_year)) },
+                singleLine = true,
+                isError = goToYear != null && yearText.length == 4 && goToYear !in CALENDAR_YEARS,
+                supportingText = { Text(stringResource(Res.string.date_calendar_year_range, CALENDAR_YEARS.first, CALENDAR_YEARS.last)) },
+            )
             DatePicker(state = state, showModeToggle = false, title = null, headline = null)
         }
     }

@@ -525,4 +525,6 @@
     <string name="date_calendar_open">Open</string>
     <string name="date_calendar_closed">Closed</string>
     <string name="date_calendar_ranges">Ranges and periods are typed, for example %1$s.</string>
+    <string name="date_calendar_year">Go to year</string>
+    <string name="date_calendar_year_range">Years %1$d to %2$d; type earlier dates in the date field.</string>
 </resources>
