@@ -9,6 +9,20 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-05 — E11 Sign-out and invitation stories from the FT-121 walkthrough
+
+Status: planning only; no application change.
+
+- The user asked (2026-12-05) to add the two problems the FT-121 walkthrough found outside the
+  relationship editor to the backlog. Added to E11 as `Draft` stories with GitHub issues:
+  FT-148 ([#68](https://github.com/jlvarona/family-tree/issues/68), P1: web sign-out doesn't end
+  the Keycloak session, so the next sign-in is silent as the same user) and FT-149
+  ([#69](https://github.com/jlvarona/family-tree/issues/69), P2: accepting an invitation after
+  the tree answered `403` keeps showing the refusal). Each records the observation, an
+  unconfirmed lead from code inspection, acceptance criteria and verification.
+- Board: Draft 21 → 23; no order numbers (drafts await the user's review).
+- Verification: board totals counted from the rows; story anchors and issue links checked.
+
 ## 2026-12-05 — FT-121 Milestone A walkthrough (web), two fixes
 
 Status: **In progress** on `claude/FT-121-milestone-a-walkthrough`. Milestone A's walkthrough
@@ -95,7 +109,9 @@ Card dates (FT-133) showed throughout, and *Link child* is gone from every scree
 - Not fixed, observed outside the editor's rules: web *Sign out* returned to the app's sign-in
   screen without ending the Keycloak session, so the next *Sign in* was silent as the same user
   (seen twice); accepting an invitation after the tree had already answered `403` kept that
-  cached refusal until the tree was opened again from *My trees*. Candidates for their own stories.
+  cached refusal until the tree was opened again from *My trees*. Now E11 drafts
+  [FT-148](#ft-148--end-the-keycloak-session-when-signing-out-on-the-web) and
+  [FT-149](#ft-149--open-the-tree-after-accepting-an-invitation-even-after-an-earlier-refusal).
 - Minor observations: the search field isn't focused when the search view opens; the summary
   doesn't mention dates; the duplicate check suggests matches on surname and sex alone; the
   pick banner for a sibling's other parent names the existing sibling; the "Draft" tag can sit
@@ -4151,7 +4167,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (1)** · **To do (14)** · **Blocked (0)** · **Draft (21)**
+**Done (58)** · **In progress (1)** · **To do (14)** · **Blocked (0)** · **Draft (23)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4249,6 +4265,8 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Draft |
 | — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Draft |
 | — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Draft |
+| — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Draft |
+| — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
@@ -6233,6 +6251,8 @@ versions, supported-field round trips, reported limitations and merge/undo regre
 | FT-145 — Calendar icon and format example | [#63](https://github.com/jlvarona/family-tree/issues/63) |
 | FT-146 — Photo display | [#64](https://github.com/jlvarona/family-tree/issues/64) |
 | FT-147 — Dotted ended-partnership lines | [#66](https://github.com/jlvarona/family-tree/issues/66) |
+| FT-148 — End the Keycloak session on web sign-out | [#68](https://github.com/jlvarona/family-tree/issues/68) |
+| FT-149 — Open the tree after accepting an invitation | [#69](https://github.com/jlvarona/family-tree/issues/69) |
 
 **Requested:** 2026-12-04. Planning only; these are acceptance criteria for fixes,
 not claims that the application has been corrected. Existing E8 model/migration
@@ -6246,6 +6266,8 @@ stories are reused, with six new stories completing the scope.
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
+| Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | Seen twice in Chrome; cause not established (lead: the Account panel's history marker) |
+| Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
 family membership remains grouped through Union/UnionChild. Creating a blended
@@ -6383,6 +6405,48 @@ User request (2026-12-04): use dotted lines for relationships that are not curre
 - Browser walkthrough at multiple zoom levels; shared/mobile checks where supported, with any iOS limits recorded.
 
 Code inspection: TreeCanvas currently draws saved junction segments without a path effect; only draft/drag lines get a dash effect. No application change is included in this planning story.
+
+#### FT-148 — End the Keycloak session when signing out on the web
+
+`Draft · P1 · E11` · **Tracking:** [#68](https://github.com/jlvarona/family-tree/issues/68).
+
+**Depends on:** FT-005 web sign-in and sign-out; FT-141 Account panel; FT-116 open-layer history marker.
+
+As someone signing out of the web app (possibly on a shared computer), I expect the next person who presses *Sign in* to be asked for credentials, not signed in silently as me.
+
+Observed in the FT-121 walkthrough (2026-12-05, twice, Chrome): Account → *Sign out* returned to the app's own sign-in screen without visiting Keycloak's end-session page, and the next *Sign in* completed silently as the same user. Opening `…/protocol/openid-connect/logout` directly ended the session.
+
+**Acceptance criteria:**
+
+- *Sign out* clears local state first, then always reaches Keycloak's end-session endpoint with `id_token_hint` and `client_id`, from the Account panel and any other entry point, whatever history markers are open.
+- After signing out, *Sign in* shows the Keycloak credentials form, and another account can sign in in the same browser.
+- Nothing of the session stays in sessionStorage; FT-116's leave warning and open-marker behaviour are otherwise unchanged.
+- If the end-session redirect can't be made (no ID token), the user is told the provider session may still be active.
+- Android (Custom Tab) and iOS (`ASWebAuthenticationSession`) sign-out are checked for the same symptom; fixed or recorded.
+
+**Verification:** a controller or bridge test that sign-out from an open layer navigates to the end-session URL and issues no history back; a browser check that signing out and pressing *Sign in* asks for credentials, then signing in as a second account.
+
+Code inspection: `SessionManager.signOut` navigates to the end-session endpoint when it holds an ID token (`WindowBridge.navigate` → `location.assign`). *Sign out* is pressed inside the Account panel, an FT-116 Back layer with the `?open=1` marker; closing that layer may call `history.back()` and cancel the redirect. Unconfirmed; no application change in this planning story.
+
+#### FT-149 — Open the tree after accepting an invitation, even after an earlier refusal
+
+`Draft · P2 · E11` · **Tracking:** [#69](https://github.com/jlvarona/family-tree/issues/69).
+
+**Depends on:** FT-011 web join page; FT-005 tree loading; FT-022 cache-aware loads on the apps.
+
+As an invited relative, after I accept an invitation I see the tree straight away, even if I had already tried to open its link before joining.
+
+Observed in the FT-121 walkthrough (2026-12-05, Chrome): the invitee opened the tree before accepting (server `403`, "You don't have permission to do this"), then accepted. The redeem returned `200`, but the app kept the same refusal and requested nothing until the tree was opened again from *My trees*; re-entering the same address didn't help.
+
+**Acceptance criteria:**
+
+- After a successful redeem, the tree, its bundle and capabilities load fresh; no earlier failure or cached answer is reused (web, and the apps' cache-aware loads).
+- A refusal page for a tree (`403`/`404`) keeps its way back, and opening the same tree again after the membership changes loads it again.
+- No extra requests for other trees; FT-011's link handling (the token never in a route or the state) is unchanged.
+
+**Verification:** a controller test (the tree read fails with `403`, the invitation is redeemed, the tree loads); a browser check of the observed sequence.
+
+Code inspection: after redeeming, `FamilyTreeController` reloads the tree list and navigates to `Route.Tree`, which appears to reuse the earlier tree screen with its failed load. Unconfirmed; no application change in this planning story.
 
 ---
 ## Database design
