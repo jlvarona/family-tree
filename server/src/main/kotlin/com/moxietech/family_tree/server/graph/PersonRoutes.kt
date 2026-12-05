@@ -4,6 +4,7 @@ import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.MergePeopleRequest
 import com.moxietech.family_tree.api.SetProfilePhotoRequest
+import com.moxietech.family_tree.api.SavePersonRequest
 import com.moxietech.family_tree.api.UpdatePersonRequest
 import com.moxietech.family_tree.domain.AccountId
 import com.moxietech.family_tree.domain.PersonId
@@ -73,6 +74,17 @@ fun Route.personRoutes(proposals: ChangeProposalSettings = ChangeProposalSetting
                 val personId = PersonId(call.requirePathParam("personId"))
                 val request = call.receive<UpdatePersonRequest>()
                 call.respondOutcome(PersonService.updatePersonOutcome(treeId, personId, account.id, request, mode))
+            }
+            // FT-132: the person's fields and their birth and death events as one save:
+            // `200` applied, `202` with the proposals queued (one per changed part).
+            put("/{personId}/with-life-dates") {
+                val account = call.currentAccount()
+                val treeId = call.requireTreeId()
+                requireTreeWriter(treeId, account.id)
+                val personId = PersonId(call.requirePathParam("personId"))
+                val request = call.receive<SavePersonRequest>()
+                val saved = PersonService.savePersonOutcome(treeId, personId, account.id, request, mode)
+                call.respond(if (saved.queued.isEmpty()) HttpStatusCode.OK else HttpStatusCode.Accepted, saved)
             }
             // FT-008: set or remove the profile photo. Write gate before the path ID or
             // body is looked at, like every write (FT-068).

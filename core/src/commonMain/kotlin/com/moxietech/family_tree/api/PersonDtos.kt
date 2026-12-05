@@ -31,6 +31,12 @@ data class PersonDto(
     val redacted: Boolean = false,
 )
 
+/**
+ * FT-132: [birthDate] and [deathDate] (ISO 8601 / EDTF, optional) are saved as the new person's
+ * BIRTH and DEATH events in the same transaction; a death date needs `isLiving = false`. A
+ * [requestId] (a UUID made once per confirmation, resent on retry) makes the create retry-safe:
+ * a repeated delivery returns the same person instead of creating another.
+ */
 @Serializable
 data class CreatePersonRequest(
     val givenNames: String,
@@ -39,6 +45,9 @@ data class CreatePersonRequest(
     val sex: String,
     val isLiving: Boolean,
     val bio: String? = null,
+    val birthDate: String? = null,
+    val deathDate: String? = null,
+    val requestId: String? = null,
 )
 
 @Serializable
@@ -50,6 +59,42 @@ data class UpdatePersonRequest(
     val isLiving: Boolean,
     val bio: String? = null,
     val version: Long,
+)
+
+/**
+ * FT-132: a change to one of a person's BIRTH or DEATH events inside [SavePersonRequest].
+ * - [eventId] null: create an event of that type with [date] (a date is required).
+ * - [eventId] set: the stored event of that type, at [version]; its [date] is replaced (null
+ *   clears it, keeping the event, its place and notes), or with [remove] it is deleted.
+ */
+@Serializable
+data class LifeEventChange(
+    val eventId: String? = null,
+    val version: Long? = null,
+    val date: String? = null,
+    val remove: Boolean = false,
+)
+
+/**
+ * FT-132 (`PUT …/people/{personId}/with-life-dates`): a person's fields and their life events,
+ * saved as one unit in one transaction. [birth] and [death] are null to leave those events as
+ * they are. A part that changes nothing is skipped. When the caller can't make the change live
+ * (sharing on), every changed part is queued as its own proposal in the same transaction (all or
+ * none). [requestId] makes the save retry-safe, as for creates.
+ */
+@Serializable
+data class SavePersonRequest(
+    val person: UpdatePersonRequest,
+    val birth: LifeEventChange? = null,
+    val death: LifeEventChange? = null,
+    val requestId: String? = null,
+)
+
+/** FT-132: the person as it is after the save (`200`), or as before with the [queued] proposals (`202`). */
+@Serializable
+data class SavePersonResponse(
+    val person: PersonDto,
+    val queued: List<ChangeProposalDto> = emptyList(),
 )
 
 /** Result of the create-time duplicate check (concept-architecture.md MVP feature). */

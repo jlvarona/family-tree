@@ -25,7 +25,8 @@ import java.lang.reflect.Proxy
  * call that returns a value at once is a completed call); anything else is "unavailable". The
  * controller runs on an unconfined scope, so each action has finished when it returns.
  */
-internal class AppHarness(graph: TreeGraphDto) {
+/** FT-132: [extra] answers more reads by method name (a person page's `person` and `events`). */
+internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMap()) {
     private val account = AccountDto("owner", "owner@example.com", "Owner", "en")
     private val tree = TreeDto(TREE_ID, "Romero", "owner", 0)
     private val answers: Map<String, Any> = mapOf(
@@ -34,7 +35,7 @@ internal class AppHarness(graph: TreeGraphDto) {
         "tree" to tree,
         "graph" to graph,
         "capabilities" to TreeCapabilitiesDto(TREE_ID, isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false),
-    )
+    ) + extra
 
     private val session = object : AuthSession {
         override val state = MutableStateFlow<AuthState>(AuthState.Starting)

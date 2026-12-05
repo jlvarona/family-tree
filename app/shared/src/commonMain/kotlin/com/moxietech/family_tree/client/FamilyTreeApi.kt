@@ -10,6 +10,8 @@ import com.moxietech.family_tree.api.DecideProposalRequest
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.CreatePersonRequest
+import com.moxietech.family_tree.api.SavePersonRequest
+import com.moxietech.family_tree.api.SavePersonResponse
 import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.CreateMediaUploadRequest
 import com.moxietech.family_tree.api.CreateTreeRequest
@@ -126,6 +128,13 @@ interface FamilyTreeApi {
     suspend fun events(treeId: String, personId: String): List<EventDto>
 
     suspend fun createPerson(treeId: String, request: CreatePersonRequest): CreatePersonResponse
+
+    /**
+     * FT-132: a person's fields and their birth and death events as one save
+     * (`PUT …/people/{personId}/with-life-dates`): `200` applied, `202` with the proposals queued
+     * (one per changed part); either way the response carries the person as it is now.
+     */
+    suspend fun savePerson(treeId: String, personId: String, request: SavePersonRequest): SavePersonResponse
 
     /**
      * FT-014: [WriteResult.Queued] when the server queued the union as a change proposal for
@@ -310,6 +319,11 @@ class HttpFamilyTreeApi(
 
     override suspend fun createPerson(treeId: String, request: CreatePersonRequest): CreatePersonResponse =
         post("/trees/${seg(treeId)}/people", CreatePersonRequest.serializer(), request, CreatePersonResponse.serializer())
+
+    override suspend fun savePerson(treeId: String, personId: String, request: SavePersonRequest): SavePersonResponse = decode(
+        send(HttpMethod.Put, "/trees/${seg(treeId)}/people/${seg(personId)}/with-life-dates", json.encodeToString(SavePersonRequest.serializer(), request)),
+        SavePersonResponse.serializer(),
+    )
 
     override suspend fun createUnion(treeId: String, request: CreateUnionRequest): WriteResult<UnionDto> = decodeWrite(
         send(HttpMethod.Post, "/trees/${seg(treeId)}/unions", json.encodeToString(CreateUnionRequest.serializer(), request)),

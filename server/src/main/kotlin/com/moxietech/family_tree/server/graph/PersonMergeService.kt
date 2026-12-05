@@ -236,6 +236,7 @@ object PersonMergeService {
             audit("Person", survivor.id.value, AuditAction.UPDATE, AuditJson.encodeToString(survivor.toDto()), AuditJson.encodeToString(survivorDto))
 
             if (PersonRepository.delete(treeId, retiredId, retired.version) == 0) throw staleVersion("Person", retired.id.value)
+            WriteRequests.forgetPerson(treeId, retiredId)
             // Citations have no foreign key: re-check after the DELETE, as RecordDeletion does.
             if (RecordDeletion.isCited(treeId, RecordDeletion.PERSON, retiredId)) {
                 throw ConflictException("Person $retiredId is still referenced by other records; reload and try again")

@@ -10,6 +10,7 @@ import com.moxietech.family_tree.domain.EventId
 import com.moxietech.family_tree.domain.Person
 import com.moxietech.family_tree.domain.EventType
 import com.moxietech.family_tree.domain.PersonId
+import com.moxietech.family_tree.domain.Place
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
@@ -100,29 +101,43 @@ object EventService {
         val place = new.place?.let { TreeScopedLookups.requirePlace(treeUuid, it) }
         scope.requireFact(subjectsOf(treeUuid, new.person, new.union))
         return scope.tentatively({ ProposalDraft(ProposalOperation.CREATE_EVENT, null, null, ProposalPayloads.of(request)) }) {
-            val event = EventRepository.insert(
-                treeId = treeUuid,
-                personId = new.person,
-                unionId = new.union,
-                type = new.type,
-                date = new.date,
-                placeId = new.place,
-                notes = request.notes,
-                id = restore?.id ?: Uuid.random(),
-                version = restore?.version ?: 1,
-            )
-            val dto = event.toDto(place)
-            AuditLogRepository.append(
-                treeId = treeUuid,
-                actorAccountId = Uuid.parse(scope.caller.value),
-                entityType = "Event",
-                entityId = event.id.value,
-                action = AuditAction.CREATE,
-                beforeJson = null,
-                afterJson = AuditJson.encodeToString(dto),
-            )
-            dto
+            insertAudited(scope, treeUuid, new, request.notes, place, restore)
         }
+    }
+
+    /**
+     * FT-132: a BIRTH or DEATH event of a person created in this same transaction by the
+     * caller ([PersonService.createPerson]). That person is unattached and the caller's own
+     * creation, which every editor may edit ([com.moxietech.family_tree.permissions.EditAuthority]),
+     * but the [scope]'s authority was computed before it existed, so no branch check applies here.
+     * Inserted and audited exactly as [createEventIn] does.
+     */
+    internal fun createForNewPerson(scope: WriteScope, treeUuid: Uuid, personUuid: Uuid, type: EventType, date: GedcomDate): EventDto =
+        insertAudited(scope, treeUuid, NewEvent(type, personUuid, null, null, date), notes = null, place = null, restore = null)
+
+    private fun insertAudited(scope: WriteScope, treeUuid: Uuid, new: NewEvent, notes: String?, place: Place?, restore: Restore?): EventDto {
+        val event = EventRepository.insert(
+            treeId = treeUuid,
+            personId = new.person,
+            unionId = new.union,
+            type = new.type,
+            date = new.date,
+            placeId = new.place,
+            notes = notes,
+            id = restore?.id ?: Uuid.random(),
+            version = restore?.version ?: 1,
+        )
+        val dto = event.toDto(place)
+        AuditLogRepository.append(
+            treeId = treeUuid,
+            actorAccountId = Uuid.parse(scope.caller.value),
+            entityType = "Event",
+            entityId = event.id.value,
+            action = AuditAction.CREATE,
+            beforeJson = null,
+            afterJson = AuditJson.encodeToString(dto),
+        )
+        return dto
     }
 
     /**

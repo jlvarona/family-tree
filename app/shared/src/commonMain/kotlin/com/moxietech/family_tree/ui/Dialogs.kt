@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.ui
 
+import com.moxietech.family_tree.state.DateFieldValue
+import family_tree.app.shared.generated.resources.birth_date
+import family_tree.app.shared.generated.resources.death_date
+import family_tree.app.shared.generated.resources.life_dates_unknown_note
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -89,11 +93,13 @@ internal fun AddPersonForm(
     var maternal by remember { mutableStateOf("") }
     var sex by remember { mutableStateOf(Sex.UNKNOWN) }
     var living by remember { mutableStateOf(true) }
+    var birth by remember { mutableStateOf(DateFieldValue()) }
+    var death by remember { mutableStateOf(DateFieldValue()) }
     val labels = sexLabels()
 
     TreeFormPane(
         title = stringResource(Res.string.add_person),
-        onSubmit = { onSubmit(PersonInput(givenNames, paternal, maternal, sex, living)) },
+        onSubmit = { onSubmit(PersonInput(givenNames, paternal, maternal, sex, living, birthDate = birth, deathDate = death)) },
         onCancel = onDismiss,
         submitting = form.submitting,
         content = {
@@ -111,10 +117,31 @@ internal fun AddPersonForm(
                     Checkbox(checked = living, onCheckedChange = { living = it })
                     Text(stringResource(Res.string.is_living))
                 }
+                // FT-132: optional life dates; a death date only for someone not living.
+                LifeDateInputs(birth, death, living, onBirth = { birth = it; onEdit() }, onDeath = { death = it; onEdit() })
                 FormErrorText(form)
             }
         },
     )
+}
+
+/**
+ * FT-132: the optional birth date and, for someone not living, the death date (FT-131's date
+ * input), with a note that unknown dates stay empty.
+ */
+@Composable
+internal fun LifeDateInputs(
+    birth: DateFieldValue,
+    death: DateFieldValue,
+    living: Boolean,
+    onBirth: (DateFieldValue) -> Unit,
+    onDeath: (DateFieldValue) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(Res.string.life_dates_unknown_note), fontSize = 13.sp, color = Palette.muted)
+        DateInput(Res.string.birth_date, birth, onBirth)
+        if (!living) DateInput(Res.string.death_date, death, onDeath)
+    }
 }
 
 /**

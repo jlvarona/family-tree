@@ -11,8 +11,11 @@ import java.sql.ResultSet
 import kotlin.uuid.Uuid
 import kotlin.uuid.toKotlinUuid
 
-/** FT-113: the creates that take a client request ID (V13 `write_request.operation`). */
-internal enum class WriteRequestOperation { CREATE_UNION, ADD_CHILD, CREATE_UNION_WITH_CHILD }
+/**
+ * FT-113: the creates that take a client request ID (V13 `write_request.operation`). FT-132 (V16):
+ * a person create and a person save with life dates.
+ */
+internal enum class WriteRequestOperation { CREATE_UNION, ADD_CHILD, CREATE_UNION_WITH_CHILD, CREATE_PERSON, SAVE_PERSON }
 
 /**
  * FT-113: retry-safe creates. A client sends a request ID made once per confirmation and
@@ -37,8 +40,17 @@ internal object WriteRequests {
         /** The ID is new: make the write, then [record] its result. */
         data object Fresh : Claim
 
-        /** The ID was used for this same request: these are what it created. */
-        data class Replay(val unionId: Uuid?, val childId: Uuid?, val proposalId: Uuid?) : Claim
+        /**
+         * The ID was used for this same request: these are what it created. FT-132: a person
+         * save records its [personId] and, when queued, all its [proposalIds].
+         */
+        data class Replay(
+            val unionId: Uuid?,
+            val childId: Uuid?,
+            val proposalId: Uuid?,
+            val personId: Uuid? = null,
+            val proposalIds: List<Uuid> = emptyList(),
+        ) : Claim
     }
 
     /** The request ID of a body, parsed (400 when it isn't a UUID), or null when none was sent. */
@@ -78,7 +90,7 @@ internal object WriteRequests {
             if (inserted == 1) return@withJdbc Claim.Fresh
             val existing = c.prepareStatement(
                 """
-                select operation, fingerprint, union_id, child_id, proposal_id from write_request
+                select operation, fingerprint, union_id, child_id, proposal_id, person_id, proposal_ids from write_request
                 where tree_id = ? and account_id = ? and request_id = ?
                 """.trimIndent(),
             ).use { st ->
@@ -112,6 +124,35 @@ internal object WriteRequests {
             st.setUuid(5, account)
             st.setUuid(6, requestId)
             check(st.executeUpdate() == 1) { "Request ID $requestId was claimed but is missing" }
+        }
+    }
+
+    /** FT-132: what a claimed person save did: the person, and the proposals it queued (if any). */
+    fun recordPerson(treeId: Uuid, account: Uuid, requestId: Uuid, personId: Uuid, proposalIds: List<Uuid>) = withJdbc { c ->
+        c.prepareStatement(
+            """
+            update write_request set person_id = ?, proposal_ids = ?
+            where tree_id = ? and account_id = ? and request_id = ?
+            """.trimIndent(),
+        ).use { st ->
+            st.setUuid(1, personId)
+            st.setArray(2, c.createArrayOf("uuid", proposalIds.map { java.util.UUID.fromString(it.toString()) }.toTypedArray()))
+            st.setUuid(3, treeId)
+            st.setUuid(4, account)
+            st.setUuid(5, requestId)
+            check(st.executeUpdate() == 1) { "Request ID $requestId was claimed but is missing" }
+        }
+    }
+
+    /**
+     * FT-132: [personId] was deleted (or retired by a merge): requests that created or saved it no
+     * longer replay, also once a revert restores it with the same ID, as for [forgetUnion].
+     */
+    fun forgetPerson(treeId: Uuid, personId: Uuid) = withJdbc { c ->
+        c.prepareStatement("update write_request set person_id = null where tree_id = ? and person_id = ?").use { st ->
+            st.setUuid(1, treeId)
+            st.setUuid(2, personId)
+            st.executeUpdate()
         }
     }
 
@@ -151,8 +192,11 @@ internal object WriteRequests {
     private fun ResultSet.toStored() = Stored(
         operation = getString(1),
         fingerprint = getString(2),
-        replay = Claim.Replay(uuid(3), uuid(4), uuid(5)),
+        replay = Claim.Replay(uuid(3), uuid(4), uuid(5), uuid(6), uuids(7)),
     )
+
+    private fun ResultSet.uuids(index: Int): List<Uuid> =
+        (getArray(index)?.array as? Array<*>)?.map { (it as java.util.UUID).toKotlinUuid() }.orEmpty()
 
     private fun ResultSet.uuid(index: Int): Uuid? = getObject(index, java.util.UUID::class.java)?.toKotlinUuid()
 }

@@ -129,7 +129,9 @@ class FamilyTreeController(
             scope.launch {
                 _state.map { HistoryKey(it.auth is AuthState.SignedIn, it.route, topLayer(it)) }.distinctUntilChanged().collect { syncHistory() }
             }
-            scope.launch { _state.map { it.editor?.changed == true }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) } }
+            scope.launch {
+                _state.map { it.editor?.changed == true || it.personEditor?.changed == true }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) }
+            }
         }
         scope.launch { session.state.collect { onAuth(it) } }
         scope.launch { session.start() }
@@ -162,6 +164,8 @@ class FamilyTreeController(
         // FT-129: when the draft stays open (a nested view unwound, the discard question), a
         // hidden side panel is shown again so the step Back took is visible.
         Layer.EDITOR -> editorBack().also { if (_state.value.editor != null) showSidebar() }
+        // FT-132: Edit person closes (asking first when changed) before anything on the page.
+        Layer.PERSON_EDITOR -> cancelPersonEditor()
         // FT-120 (§6): a removal's confirmation closes before the family details it belongs to;
         // while it is being sent, Back waits for the answer.
         Layer.REMOVAL -> true.also { if (_state.value.removal?.sending != true) cancelRemoval() }
@@ -186,6 +190,7 @@ class FamilyTreeController(
     private fun topLayer(state: AppState): Layer? {
         if (state.accountPanelOpen) return Layer.ACCOUNT
         if (state.editor != null) return Layer.EDITOR
+        if (state.personEditor != null) return Layer.PERSON_EDITOR
         if (state.removal != null) return Layer.REMOVAL
         val route = state.route
         if (route is Route.Person) {
@@ -204,7 +209,7 @@ class FamilyTreeController(
         }
     }
 
-    private enum class Layer { ACCOUNT, EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+    private enum class Layer { ACCOUNT, EDITOR, PERSON_EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
 
     private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
 
@@ -646,18 +651,11 @@ class FamilyTreeController(
 
     fun createPerson(input: PersonInput, onCreated: () -> Unit) {
         val screen = _state.value.treeScreen ?: return
-        if (Validation.validatePersonName(input.givenNames).isNotEmpty()) return formError(FormError.NAME_REQUIRED)
+        // FT-132: the life dates are checked here as on the server; each field also says why.
+        newPersonFormError(PersonEditor.problemsOfNew(input))?.let { return formError(it) }
         submit { owner, version ->
-            val response = api.createPerson(
-                screen.treeId,
-                CreatePersonRequest(
-                    givenNames = input.givenNames.trim(),
-                    surnamePaternal = input.surnamePaternal.trim().ifEmpty { null },
-                    surnameMaternal = input.surnameMaternal.trim().ifEmpty { null },
-                    sex = input.sex.name,
-                    isLiving = input.isLiving,
-                ),
-            )
+            val response = api.createPerson(screen.treeId, personCreateRequest(input))
+            lastPersonCreate = null
             val viewer = viewerFor(currentScreen(screen.instance))
             updateScreen(owner, screen.instance) { current ->
                 current.copy(
@@ -691,6 +689,8 @@ class FamilyTreeController(
             return
         }
         if (current.removal?.sending == true) return
+        // FT-132: Edit person open on the page is finished or cancelled first.
+        if (current.personEditor != null) return
         val treeId = routeTreeId() ?: return
         // A merge, the proposals or the activity pane on screen is closed first (one flow at a time).
         val panes = current.treeScreen?.takeIf { current.route is Route.Tree }
@@ -944,23 +944,21 @@ class FamilyTreeController(
             return
         }
         val fields = view.fields
-        if (Validation.validatePersonName(fields.givenNames).isNotEmpty()) {
-            updateEditor(draft.id) { it.copy(error = EditorError.NAME_REQUIRED) }
+        val problems = PersonEditor.problemsOfNew(fields.toInput())
+        val problem = when {
+            PersonFormProblem.NAME_REQUIRED in problems -> EditorError.NAME_REQUIRED
+            PersonFormProblem.BIRTH_DATE_INVALID in problems || PersonFormProblem.DEATH_DATE_INVALID in problems -> EditorError.NEW_PERSON_DATE_INVALID
+            PersonFormProblem.OUT_OF_ORDER in problems -> EditorError.NEW_PERSON_DATES_OUT_OF_ORDER
+            else -> null
+        }
+        if (problem != null) {
+            updateEditor(draft.id) { it.copy(error = problem) }
             return
         }
         updateEditor(draft.id) { it.copy(view = view.copy(saving = true), error = null) }
         inSession { owner ->
             val response = try {
-                api.createPerson(
-                    draft.treeId,
-                    CreatePersonRequest(
-                        givenNames = fields.givenNames.trim(),
-                        surnamePaternal = fields.surnamePaternal.trim().ifEmpty { null },
-                        surnameMaternal = fields.surnameMaternal.trim().ifEmpty { null },
-                        sex = fields.sex.name,
-                        isLiving = fields.isLiving,
-                    ),
-                )
+                api.createPerson(draft.treeId, personCreateRequest(fields.toInput()))
             } catch (t: Throwable) {
                 val e = t.asApiFailure()
                 if (isCurrent(owner)) {
@@ -971,6 +969,7 @@ class FamilyTreeController(
                 }
                 return@inSession
             }
+            lastPersonCreate = null
             if (!isCurrent(owner)) return@inSession
             val created = response.person
             updateEditor(draft.id) { current ->
@@ -984,6 +983,164 @@ class FamilyTreeController(
             refreshEditorScreens(draft.treeId)
         }
     }
+
+    // --- FT-132: new people's life dates and Edit person ----------------------------------
+
+    /**
+     * The last person create sent and its request ID: the same form sent again (a retry after a
+     * lost answer) reuses the ID, so the server returns the person it created instead of a second
+     * one. Any other create gets a new ID; a success forgets it.
+     */
+    private var lastPersonCreate: Pair<CreatePersonRequest, String>? = null
+
+    private fun personCreateRequest(input: PersonInput): CreatePersonRequest {
+        val request = PersonEditor.createRequest(input, requestId = null)
+        val requestId = lastPersonCreate?.takeIf { it.first == request }?.second ?: newRequestId()
+        lastPersonCreate = request to requestId
+        return request.copy(requestId = requestId)
+    }
+
+    private fun newPersonFormError(problems: Set<PersonFormProblem>): FormError? = when {
+        PersonFormProblem.NAME_REQUIRED in problems -> FormError.NAME_REQUIRED
+        PersonFormProblem.BIRTH_DATE_INVALID in problems || PersonFormProblem.DEATH_DATE_INVALID in problems -> FormError.DATE_INVALID
+        PersonFormProblem.OUT_OF_ORDER in problems -> FormError.LIFE_DATES_OUT_OF_ORDER
+        else -> null
+    }
+
+    /**
+     * FT-132: opens Edit person over the person page on screen, for a person the caller may see
+     * and an account that may edit there (the server decides each save; out of their branches it
+     * is queued). One flow at a time: not while the relationship editor, a family's details or a
+     * removal is open. Needs the page's events, so recorded life dates are shown, never guessed.
+     */
+    fun openPersonEditor() {
+        val current = _state.value
+        if (current.editor != null || current.personEditor != null || current.removal != null) return
+        val route = current.route as? Route.Person ?: return
+        val page = current.personScreen?.takeIf { isOnRoute(route, it) } ?: return
+        if (page.selectedFamily != null) return
+        val account = current.account.valueOrNull ?: return
+        val tree = page.tree.valueOrNull ?: return
+        if (!canEditPerson(page, Viewer(tree, account))) return
+        val person = page.person.valueOrNull ?: return
+        val events = page.events.valueOrNull ?: return
+        _state.update { it.copy(personEditor = PersonEditor.open(nextInstance++, page.treeId, person, events), accountPanelOpen = false) }
+    }
+
+    /** A change typed in Edit person; ignored while it saves. Any open question or error goes. */
+    fun editPerson(change: (PersonEditorState) -> PersonEditorState) {
+        val state = _state.value.personEditor ?: return
+        if (state.saving) return
+        updatePersonEditor(state.id) { current ->
+            val keep = current.error == PersonEditError.CHANGED || current.error == PersonEditError.CHANGED_OFFLINE
+            change(current).copy(error = current.error.takeIf { keep }, confirmDiscard = false)
+        }
+    }
+
+    /**
+     * Saves Edit person as one unit (FT-132 save unit: the person and their birth and death events
+     * in one request and one transaction). Problems are shown instead while any remain; an
+     * unchanged form just closes. The request ID is made once per save and reused while the same
+     * save is sent again, so a retry after a lost answer never saves twice or duplicates an event.
+     * Applied: the page shows the person, timeline and family again. Queued: the page says so and
+     * shows nothing new. A failure keeps everything typed; nothing is resent on its own.
+     */
+    fun savePersonEditor() {
+        val state = _state.value.personEditor ?: return
+        if (state.saving) return
+        val check = PersonEditor.check(state)
+        val request = check.request
+        if (request == null) {
+            updatePersonEditor(state.id) { it.copy(showProblems = true, confirmDiscard = false) }
+            return
+        }
+        if (!check.changes) {
+            closePersonEditor(state.id)
+            return
+        }
+        val requestId = state.sent?.takeIf { it.request == request }?.requestId ?: newRequestId()
+        updatePersonEditor(state.id) { it.copy(saving = true, error = null, confirmDiscard = false, sent = SentPersonSave(request, requestId)) }
+        inSession { owner ->
+            val response = try {
+                api.savePerson(state.treeId, state.personId, request.copy(requestId = requestId))
+            } catch (t: Throwable) {
+                val e = t.asApiFailure()
+                if (isCurrent(owner)) updatePersonEditor(state.id) { it.copy(saving = false, error = personEditErrorFor(e)) }
+                return@inSession
+            }
+            if (!isCurrent(owner)) return@inSession
+            closePersonEditor(state.id)
+            val applied = response.queued.isEmpty()
+            val notice = if (applied) Notice.PersonSaved else Notice.PersonQueued(response.queued.size)
+            val route = _state.value.route
+            _state.value.personScreen?.takeIf { it.treeId == state.treeId && Route.sameId(it.personId, state.personId) && isOnRoute(route, it) }?.let { page ->
+                updatePersonScreen(page.instance) { it.copy(notice = notice, person = if (applied) Loadable.Ready(response.person) else it.person) }
+                if (applied) {
+                    loadPersonTimeline(page.instance)
+                    loadPersonFamily(page.instance)
+                }
+            }
+            if (applied) _state.value.treeScreen?.takeIf { it.treeId == state.treeId }?.let { refreshTree(it.instance) }
+        }
+    }
+
+    /**
+     * After a `409` without a code: *Load the latest* reads the person and their events again and
+     * keeps what was typed against them ([PersonEditor.rebase]). An answer from the mobile offline
+     * copy is never taken for the latest; the conflict stays open.
+     */
+    fun reloadPersonEditor() {
+        val state = _state.value.personEditor ?: return
+        if (state.saving || (state.error != PersonEditError.CHANGED && state.error != PersonEditError.CHANGED_OFFLINE)) return
+        updatePersonEditor(state.id) { it.copy(saving = true, error = null) }
+        inSession { owner ->
+            val person = load { api.person(state.treeId, state.personId).also { requireRoute(it.id, state.personId) } }
+            val events = if (person is Loadable.Ready && person.savedAt == null) load { api.events(state.treeId, state.personId) } else null
+            if (!isCurrent(owner)) return@inSession
+            val fresh = (person as? Loadable.Ready)?.takeIf { it.savedAt == null }?.value
+            val freshEvents = (events as? Loadable.Ready)?.takeIf { it.savedAt == null }?.value
+            if (fresh == null || freshEvents == null) {
+                val failure = (person as? Loadable.Failed)?.failure ?: (events as? Loadable.Failed)?.failure
+                val error = if (failure == null || failure == ApiFailure.UNAVAILABLE) PersonEditError.CHANGED_OFFLINE else personEditErrorFor(ApiException(failure))
+                updatePersonEditor(state.id) { it.copy(saving = false, error = error) }
+                return@inSession
+            }
+            val route = _state.value.route
+            _state.value.personScreen?.takeIf { it.treeId == state.treeId && Route.sameId(it.personId, state.personId) && isOnRoute(route, it) }?.let { page ->
+                updatePersonScreen(page.instance) { it.copy(person = Loadable.Ready(fresh), events = Loadable.Ready(freshEvents)) }
+            }
+            if (fresh.redacted) {
+                closePersonEditor(state.id)
+                return@inSession
+            }
+            updatePersonEditor(state.id) { PersonEditor.rebase(it.copy(saving = false), fresh, freshEvents) }
+        }
+    }
+
+    /** Cancel, ✕, Back or Escape: closes Edit person, asking first when something was changed. Nothing is saved. */
+    fun cancelPersonEditor(): Boolean {
+        val state = _state.value.personEditor ?: return false
+        when {
+            state.saving -> Unit
+            state.confirmDiscard -> updatePersonEditor(state.id) { it.copy(confirmDiscard = false) }
+            state.changed -> updatePersonEditor(state.id) { it.copy(confirmDiscard = true, error = null) }
+            else -> closePersonEditor(state.id)
+        }
+        return true
+    }
+
+    /** "Discard": the changes are dropped; nothing was saved. */
+    fun discardPersonEditor() {
+        val state = _state.value.personEditor ?: return
+        if (state.confirmDiscard && !state.saving) closePersonEditor(state.id)
+    }
+
+    private fun updatePersonEditor(id: Long, change: (PersonEditorState) -> PersonEditorState) = _state.update { state ->
+        val editor = state.personEditor
+        if (editor == null || editor.id != id) state else state.copy(personEditor = change(editor))
+    }
+
+    private fun closePersonEditor(id: Long) = _state.update { if (it.personEditor?.id == id) it.copy(personEditor = null) else it }
 
     /**
      * FT-115: a family tapped while picking the other parent on the tree: a family of the
@@ -1749,7 +1906,8 @@ class FamilyTreeController(
             // FT-115: the drop menu belongs to the tree screen on display.
             val treeScreen = state.treeScreen?.let { if (it.dropMenu != null && route !is Route.Tree) it.copy(dropMenu = null) else it }
             // FT-120: a removal's confirmation belongs to the screen it was asked on.
-            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen, removal = null)
+            // FT-132: Edit person belongs to the person page it was opened on.
+            state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen, removal = null, personEditor = null)
         }
         if (_state.value.auth !is AuthState.SignedIn) return
         when (route) {
@@ -2218,6 +2376,7 @@ class FamilyTreeController(
         state.copy(
             editor = state.editor?.takeUnless { it.treeId == treeId },
             removal = state.removal?.takeUnless { it.treeId == treeId && !it.sending },
+            personEditor = state.personEditor?.takeUnless { it.treeId == treeId && !it.saving },
         )
     }
 
@@ -2274,7 +2433,7 @@ class FamilyTreeController(
                 block(owner, version)
             } catch (t: Throwable) {
                 val e = t.asApiFailure()
-                if (formIsCurrent(owner, version)) formError(formErrorFor(e.failure))
+                if (formIsCurrent(owner, version)) formError(formErrorFor(e))
             } finally {
                 if (formIsCurrent(owner, version)) _state.update { it.copy(form = it.form.copy(submitting = false)) }
             }
@@ -2462,6 +2621,8 @@ class FamilyTreeController(
             ApiErrorCodes.RELATIONSHIP_CYCLE -> EditorError.CYCLE
             ApiErrorCodes.SAME_PERSON -> EditorError.SAME_PERSON
             ApiErrorCodes.DUPLICATE_CHILD_LINK -> EditorError.DUPLICATE_LINK
+            ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER -> EditorError.NEW_PERSON_DATES_OUT_OF_ORDER
+            ApiErrorCodes.INVALID_DATE, ApiErrorCodes.DEATH_RECORDED -> EditorError.NEW_PERSON_DATE_INVALID
             else -> when (e.failure) {
                 ApiFailure.CONFLICT -> EditorError.CHANGED
                 ApiFailure.FORBIDDEN -> EditorError.FORBIDDEN
@@ -2475,6 +2636,40 @@ class FamilyTreeController(
         /** FT-113: a new request ID, made once per save. */
         @OptIn(ExperimentalUuidApi::class)
         internal fun newRequestId(): String = Uuid.random().toString()
+
+        /** FT-132: the server's code first, for the life-date refusals the form explains. */
+        internal fun formErrorFor(e: ApiException): FormError = when (e.code) {
+            ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER -> FormError.LIFE_DATES_OUT_OF_ORDER
+            ApiErrorCodes.INVALID_DATE, ApiErrorCodes.DEATH_RECORDED -> FormError.DATE_INVALID
+            else -> formErrorFor(e.failure)
+        }
+
+        /** FT-132: why a person save failed, by the server's code first. */
+        internal fun personEditErrorFor(e: ApiException): PersonEditError = when (e.code) {
+            ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER -> PersonEditError.OUT_OF_ORDER
+            ApiErrorCodes.DEATH_RECORDED -> PersonEditError.DEATH_RECORDED
+            ApiErrorCodes.INVALID_DATE -> PersonEditError.INVALID_DATE
+            ApiErrorCodes.NEEDS_APPROVAL_COMBINED -> PersonEditError.NEEDS_APPROVAL_COMBINED
+            ApiErrorCodes.REQUEST_ID_REUSED, ApiErrorCodes.REQUEST_ALREADY_APPLIED -> PersonEditError.CHANGED
+            else -> when (e.failure) {
+                ApiFailure.CONFLICT -> PersonEditError.CHANGED
+                ApiFailure.FORBIDDEN -> PersonEditError.FORBIDDEN
+                ApiFailure.NOT_FOUND -> PersonEditError.NOT_FOUND
+                ApiFailure.INVALID -> PersonEditError.INVALID
+                ApiFailure.UNAVAILABLE -> PersonEditError.OFFLINE
+                ApiFailure.SESSION_EXPIRED, ApiFailure.SERVER -> PersonEditError.SERVER
+            }
+        }
+
+        /**
+         * FT-132: whether the person page offers Edit person: a person the caller may see, the
+         * page's events loaded (recorded life dates are shown, never guessed) and edit access
+         * (out of their branches a save is queued). The server decides every save.
+         */
+        fun canEditPerson(page: PersonScreen, viewer: Viewer): Boolean {
+            val person = page.person.valueOrNull ?: return false
+            return canEditFromPage(page, viewer) && viewer.canSeeDetails(person) && page.events is Loadable.Ready
+        }
 
         internal fun formErrorFor(failure: ApiFailure): FormError = when (failure) {
             ApiFailure.CONFLICT, ApiFailure.INVALID -> FormError.INVALID

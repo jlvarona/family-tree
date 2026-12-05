@@ -47,7 +47,9 @@ import family_tree.app.shared.generated.resources.error_invalid
 import family_tree.app.shared.generated.resources.error_not_found
 import family_tree.app.shared.generated.resources.error_server
 import family_tree.app.shared.generated.resources.error_unavailable
+import family_tree.app.shared.generated.resources.form_date_invalid
 import family_tree.app.shared.generated.resources.form_name_required
+import family_tree.app.shared.generated.resources.life_dates_out_of_order
 import family_tree.app.shared.generated.resources.union_married
 import family_tree.app.shared.generated.resources.union_ended
 import family_tree.app.shared.generated.resources.union_ended_death
@@ -103,6 +105,8 @@ internal fun failureMessage(failure: ApiFailure): StringResource = when (failure
 
 internal fun formErrorMessage(error: FormError): StringResource = when (error) {
     FormError.NAME_REQUIRED -> Res.string.form_name_required
+    FormError.DATE_INVALID -> Res.string.form_date_invalid
+    FormError.LIFE_DATES_OUT_OF_ORDER -> Res.string.life_dates_out_of_order
     FormError.FORBIDDEN -> Res.string.error_forbidden
     FormError.NOT_FOUND -> Res.string.error_not_found
     FormError.INVALID -> Res.string.error_invalid

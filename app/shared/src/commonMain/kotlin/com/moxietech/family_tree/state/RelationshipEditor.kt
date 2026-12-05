@@ -72,7 +72,12 @@ data class NewPersonFields(
     val surnameMaternal: String = "",
     val sex: Sex = Sex.UNKNOWN,
     val isLiving: Boolean = true,
-)
+    /** FT-132: optional; a death date only for someone not living. */
+    val birthDate: DateFieldValue = DateFieldValue(),
+    val deathDate: DateFieldValue = DateFieldValue(),
+) {
+    fun toInput(): PersonInput = PersonInput(givenNames, surnamePaternal, surnameMaternal, sex, isLiving, birthDate = birthDate, deathDate = deathDate)
+}
 
 /** An existing record the editor changes (FT-120 opens these). */
 sealed interface EditTarget {
@@ -131,6 +136,12 @@ enum class EditorError {
 
     /** The new person needs a given name. */
     NAME_REQUIRED,
+
+    /** FT-132: the new person's birth or death date can't be read (the field says why). */
+    NEW_PERSON_DATE_INVALID,
+
+    /** FT-132: the new person's birth is certainly after their death. */
+    NEW_PERSON_DATES_OUT_OF_ORDER,
 
     /** A person already in the draft was picked on the tree. */
     PICKED_SAME_PERSON,

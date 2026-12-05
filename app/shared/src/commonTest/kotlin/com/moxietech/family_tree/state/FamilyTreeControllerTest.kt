@@ -31,6 +31,8 @@ import com.moxietech.family_tree.api.PresignedUploadDto
 import com.moxietech.family_tree.auth.PickedFile
 import com.moxietech.family_tree.media.MediaRules
 import com.moxietech.family_tree.api.CreatePersonRequest
+import com.moxietech.family_tree.api.SavePersonRequest
+import com.moxietech.family_tree.api.SavePersonResponse
 import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.CreateUnionRequest
 import com.moxietech.family_tree.api.CreateUnionWithChildRequest
@@ -206,6 +208,7 @@ class FamilyTreeControllerTest {
 
         override suspend fun createPerson(treeId: String, request: CreatePersonRequest): CreatePersonResponse {
             calls += "createPerson:${request.givenNames}"
+            createRequests += request
             personCreationGate?.let {
                 it.await()
                 throw ApiException(ApiFailure.UNAVAILABLE)
@@ -215,6 +218,26 @@ class FamilyTreeControllerTest {
 
         /** Returned with every created person. */
         var duplicates: List<DuplicateCandidateDto> = emptyList()
+
+        /** FT-132: every person create and save as sent; each save fails with the next queued exception, or is queued. */
+        val createRequests = mutableListOf<CreatePersonRequest>()
+        val saveRequests = mutableListOf<SavePersonRequest>()
+        val saveErrors = ArrayDeque<Throwable>()
+        var queueSaves = 0
+
+        override suspend fun savePerson(treeId: String, personId: String, request: SavePersonRequest): SavePersonResponse {
+            calls += "savePerson:$personId"
+            saveRequests += request
+            saveErrors.removeFirstOrNull()?.let { throw it }
+            val stored = graph.people.single { it.id == personId }
+            if (queueSaves > 0) {
+                val proposal = (queued("UPDATE_PERSON") as WriteResult.Queued).proposal
+                return SavePersonResponse(stored, List(queueSaves) { proposal.copy(id = "p-$it") })
+            }
+            val saved = stored.copy(givenNames = request.person.givenNames, fullName = request.person.givenNames, isLiving = request.person.isLiving, version = stored.version + 1)
+            graph = graph.copy(people = graph.people.map { if (it.id == personId) saved else it })
+            return SavePersonResponse(saved)
+        }
 
         val mergeRequests = mutableListOf<MergePeopleRequest>()
 
@@ -889,6 +912,130 @@ class FamilyTreeControllerTest {
         assertNotNull(controller.state.value.treeScreen!!.merge)
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
         assertNull(controller.state.value.editor)
+    }
+
+    // --- FT-132: life dates and Edit person -------------------------------------------------
+
+    @Test
+    fun aNewPersonsLifeDatesAreSentWithARequestIdReusedOnlyForTheSameRetry() = runTest {
+        val controller = openTree()
+        val input = PersonInput("Rosa", "", "", Sex.FEMALE, isLiving = true, birthDate = DateFieldValue.written("1890"), deathDate = DateFieldValue.written("1960"))
+        controller.createPerson(input.copy(birthDate = DateFieldValue.written("nope"))) {}
+        assertEquals(FormError.DATE_INVALID, controller.state.value.form.error)
+        assertTrue(api.createRequests.isEmpty())
+
+        api.personCreationGate = CompletableDeferred<Unit>().also { it.complete(Unit) }
+        controller.createPerson(input) {}
+        runCurrent()
+        val first = api.createRequests.single()
+        assertEquals("1890", first.birthDate)
+        // Living: the death date typed earlier is not sent.
+        assertNull(first.deathDate)
+        api.personCreationGate = null
+        controller.createPerson(input) {}
+        runCurrent()
+        assertEquals(first.requestId, api.createRequests[1].requestId)
+        controller.createPerson(input.copy(givenNames = "Ana")) {}
+        runCurrent()
+        assertNotEquals(first.requestId, api.createRequests[2].requestId)
+    }
+
+    private fun TestScope.openEditPerson(): FamilyTreeController {
+        val controller = openTree()
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        controller.openPersonEditor()
+        assertNotNull(controller.state.value.personEditor)
+        return controller
+    }
+
+    @Test
+    fun editPersonSavesTheRecordedBirthAsOneUnitAndRefreshesThePage() = runTest {
+        val controller = openEditPerson()
+        assertEquals("1990", controller.state.value.personEditor!!.birth.date.iso)
+        controller.editPerson { it.copy(fields = it.fields.copy(givenNames = "Kiddo"), birth = it.birth.copy(date = DateFieldValue.written("1991"))) }
+        controller.savePersonEditor()
+        runCurrent()
+        val request = api.saveRequests.single()
+        assertEquals("Kiddo", request.person.givenNames)
+        assertEquals("e-kid", request.birth?.eventId)
+        assertEquals("1991", request.birth?.date)
+        assertNotNull(request.requestId)
+        assertNull(controller.state.value.personEditor)
+        val page = controller.state.value.personScreen!!
+        assertEquals(Notice.PersonSaved, page.notice)
+        assertEquals("Kiddo", page.person.valueOrNull?.givenNames)
+        assertTrue(api.calls.count { it == "events:kid" } >= 2)
+    }
+
+    @Test
+    fun aQueuedSaveSaysSoAndChangesNothingOnThePage() = runTest {
+        val controller = openEditPerson()
+        api.queueSaves = 2
+        controller.editPerson { it.copy(fields = it.fields.copy(givenNames = "Kiddo"), birth = it.birth.copy(date = DateFieldValue.written("1991"))) }
+        controller.savePersonEditor()
+        runCurrent()
+        val page = controller.state.value.personScreen!!
+        assertEquals(Notice.PersonQueued(2), page.notice)
+        assertEquals("kid", page.person.valueOrNull?.givenNames)
+    }
+
+    @Test
+    fun aFailedSaveKeepsWhatWasTypedAndARetryReusesTheRequestId() = runTest {
+        val controller = openEditPerson()
+        api.saveErrors += ApiException(ApiFailure.UNAVAILABLE)
+        controller.editPerson { it.copy(fields = it.fields.copy(givenNames = "Kiddo")) }
+        controller.savePersonEditor()
+        runCurrent()
+        val editor = controller.state.value.personEditor!!
+        assertEquals(PersonEditError.OFFLINE, editor.error)
+        assertEquals("Kiddo", editor.fields.givenNames)
+        controller.savePersonEditor()
+        runCurrent()
+        assertEquals(api.saveRequests[0].requestId, api.saveRequests[1].requestId)
+        assertNull(controller.state.value.personEditor)
+    }
+
+    @Test
+    fun aConflictLoadsTheLatestKeepingWhatWasTyped() = runTest {
+        val controller = openEditPerson()
+        api.saveErrors += ApiException(ApiFailure.CONFLICT)
+        controller.editPerson { it.copy(fields = it.fields.copy(givenNames = "Kiddo")) }
+        controller.savePersonEditor()
+        runCurrent()
+        assertEquals(PersonEditError.CHANGED, controller.state.value.personEditor?.error)
+        api.graph = api.graph.copy(people = api.graph.people.map { if (it.id == "kid") it.copy(version = 9) else it })
+        controller.reloadPersonEditor()
+        runCurrent()
+        val editor = controller.state.value.personEditor!!
+        assertNull(editor.error)
+        assertEquals("Kiddo", editor.fields.givenNames)
+        assertEquals(9, editor.original.version)
+        api.saveErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER)
+        controller.savePersonEditor()
+        runCurrent()
+        assertEquals(PersonEditError.OUT_OF_ORDER, controller.state.value.personEditor?.error)
+    }
+
+    @Test
+    fun backAsksBeforeDiscardingAndLeavingThePageDropsTheForm() = runTest {
+        val controller = openEditPerson()
+        // Unchanged: Back closes it at once.
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.state.value.personEditor)
+
+        controller.openPersonEditor()
+        controller.editPerson { it.copy(fields = it.fields.copy(bio = "Notes")) }
+        assertTrue(controller.closeTopPane())
+        assertTrue(controller.state.value.personEditor!!.confirmDiscard)
+        controller.discardPersonEditor()
+        assertNull(controller.state.value.personEditor)
+        assertTrue(api.saveRequests.isEmpty())
+
+        controller.openPersonEditor()
+        controller.navigate(Route.Tree(TREE_ID))
+        runCurrent()
+        assertNull(controller.state.value.personEditor)
     }
 
     @Test
