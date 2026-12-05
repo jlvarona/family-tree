@@ -110,6 +110,30 @@ class PersonEditorTest {
     }
 
     @Test
+    fun aRebaseRefreshesWhatTheUserDidntTouch() {
+        // Opened with no birth; only the name was changed here.
+        val typed = PersonEditor.open(1, "t", rosa, emptyList()).let { it.copy(fields = it.fields.copy(givenNames = "Rosalía")) }
+        // Meanwhile another editor recorded a birth and changed the sex and life story.
+        val remote = rosa.copy(version = 5, sex = "FEMALE", bio = "Their note")
+        val newBirth = eventOf("b9", "rosa", "BIRTH", "1888").copy(version = 1)
+        val rebased = PersonEditor.rebase(typed, remote, listOf(newBirth, death))
+
+        assertEquals("Rosalía", rebased.fields.givenNames)
+        assertEquals(Sex.FEMALE, rebased.fields.sex)
+        assertEquals("Their note", rebased.fields.bio)
+        assertEquals("b9", rebased.birth.chosen)
+        assertEquals("1888", rebased.birth.date.iso)
+        val request = PersonEditor.check(rebased).request!!
+        // Only the name is sent as a change: the new birth isn't cleared, the new sex isn't undone.
+        assertNull(request.birth)
+        assertNull(request.death)
+        assertEquals("FEMALE", request.person.sex)
+        assertEquals("Their note", request.person.bio)
+        assertEquals("Rosalía", request.person.givenNames)
+        assertEquals(5, request.person.version)
+    }
+
+    @Test
     fun aNewPersonsDatesAreCheckedAndADeathDateIsSentOnlyForSomeoneNotLiving() {
         val input = PersonInput("Ana", "", "", Sex.FEMALE, isLiving = true, birthDate = DateFieldValue.written("1950"), deathDate = DateFieldValue.written("1940"))
         assertEquals(emptySet(), PersonEditor.problemsOfNew(input))

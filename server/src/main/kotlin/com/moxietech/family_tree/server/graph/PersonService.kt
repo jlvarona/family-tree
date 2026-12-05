@@ -1,6 +1,7 @@
 package com.moxietech.family_tree.server.graph
 
 import com.moxietech.family_tree.api.CreatePersonRequest
+import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.LifeEventChange
@@ -75,7 +76,20 @@ object PersonService {
         treeId: TreeId,
         callerAccountId: AccountId,
         request: CreatePersonRequest,
-    ): Pair<Person, List<DuplicateCandidateDto>> {
+    ): Pair<Person, List<DuplicateCandidateDto>> = createPersonResult(treeId, callerAccountId, request).let { it.person to it.duplicates }
+
+    /** What [createPerson] answers: [dto] is the response's person, shaped for the caller. */
+    internal class CreatedPerson(val person: Person, val dto: PersonDto, val duplicates: List<DuplicateCandidateDto>)
+
+    /** The `POST …/people` response. */
+    suspend fun createPersonResponse(treeId: TreeId, callerAccountId: AccountId, request: CreatePersonRequest): CreatePersonResponse =
+        createPersonResult(treeId, callerAccountId, request).let { CreatePersonResponse(it.dto, it.duplicates) }
+
+    internal suspend fun createPersonResult(
+        treeId: TreeId,
+        callerAccountId: AccountId,
+        request: CreatePersonRequest,
+    ): CreatedPerson {
         TreeService.getTreeForEditor(treeId, callerAccountId)
         Validation.validatePersonName(request.givenNames).requireValid()
         val sex = runCatching { Sex.valueOf(request.sex) }.getOrElse {
@@ -105,7 +119,9 @@ object PersonService {
                 if (claim is WriteRequests.Claim.Replay) {
                     val created = claim.personId?.let { PersonRepository.findById(Uuid.parse(treeId.value), it) }
                         ?: throw WriteRequests.alreadyApplied()
-                    return@transaction created to emptyList()
+                    // Shaped by what the caller may see now, like a read: knowing the original
+                    // payload doesn't authorize reading what others changed since (PR #55 review).
+                    return@transaction CreatedPerson(created, scope.viewer().project(created), emptyList())
                 }
                 val existing = PersonRepository.listByTree(Uuid.parse(treeId.value))
                 // FT-013: scored only against the people this caller may see.
@@ -143,7 +159,8 @@ object PersonService {
                 death?.let { EventService.createForNewPerson(scope, Uuid.parse(treeId.value), personUuid, EventType.DEATH, it) }
                 requestId?.let { WriteRequests.recordPerson(Uuid.parse(treeId.value), caller, it, personUuid, emptyList()) }
 
-                person to duplicates
+                // The caller's own new record, exactly as they sent it.
+                CreatedPerson(person, person.toDto(), duplicates)
             }
         }
     }
@@ -346,9 +363,14 @@ object PersonService {
 
     /** The person save inside a write transaction [scope] began ([savePersonOutcome]). */
     internal fun savePersonIn(scope: WriteScope, treeUuid: Uuid, personUuid: Uuid, request: SavePersonRequest): SavePersonResponse {
-        val before = TreeScopedLookups.requirePerson(treeUuid, personUuid)
+        TreeScopedLookups.requirePerson(treeUuid, personUuid)
         // FT-012: the branch decision comes before the body's values.
         scope.requirePerson(personUuid)
+        // Serializes person saves: each validates the life dates against the stored ones and
+        // writes in one step, so two saves changing different events can't both pass against
+        // the old opposite date (PR #55 review). Taken before any event row; FOR NO KEY UPDATE
+        // doesn't block event and union writers' FOR KEY SHARE on the person.
+        val before = PersonRepository.lockForNoKeyUpdate(treeUuid, personUuid) ?: throw NotFoundException("No person with id $personUuid")
         val update = request.person
         Validation.validatePersonName(update.givenNames).requireValid()
         val sex = runCatching { Sex.valueOf(update.sex) }.getOrElse {
@@ -358,7 +380,11 @@ object PersonService {
         // A person hidden from the caller shows no events; their IDs are never confirmed.
         val hidden = !scope.viewer().canSee(before)
         if (hidden && (request.birth?.eventId != null || request.death?.eventId != null)) throw NotFoundException("No such event")
-        val stored = EventRepository.listByPerson(treeUuid, personUuid)
+        // A hidden person's stored dates never take part in the checks either: comparing a
+        // guessed date against them would reveal them through the result (PR #55 review). The
+        // checks use only what the request says; a reviewer who can see the person decides on
+        // the queued parts, and a living hidden person can't be given a death live.
+        val stored = if (hidden) emptyList() else EventRepository.listByPerson(treeUuid, personUuid)
         val births = stored.filter { it.type == EventType.BIRTH }
         val deaths = stored.filter { it.type == EventType.DEATH }
         val birth = request.birth?.let { lifePlan("birth", it, EventType.BIRTH, births) }

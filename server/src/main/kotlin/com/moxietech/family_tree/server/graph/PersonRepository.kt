@@ -48,6 +48,16 @@ object PersonRepository {
             .firstOrNull()?.toPerson()
     }
 
+    /**
+     * FT-132: [findById] locking the row `FOR NO KEY UPDATE` until the transaction ends, so person
+     * saves run one at a time; references (`FOR KEY SHARE`) can still be added meanwhile.
+     */
+    fun lockForNoKeyUpdate(treeId: Uuid, id: Uuid): Person? = transaction {
+        PersonTable.selectAll().where { (PersonTable.id eq id) and (PersonTable.treeId eq treeId) }
+            .forUpdate(ForUpdateOption.PostgreSQL.ForNoKeyUpdate())
+            .firstOrNull()?.toPerson()
+    }
+
     fun listByTree(treeId: Uuid): List<Person> = transaction {
         PersonTable.selectAll().where { PersonTable.treeId eq treeId }.map { it.toPerson() }
     }

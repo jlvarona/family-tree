@@ -59,6 +59,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import kotlinx.coroutines.async
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.AfterClass
@@ -483,6 +484,93 @@ class PersonLifeDatesTest {
         assertEquals(mapOf("BIRTH" to listOf("1920")), client.lifeDates(f, f.id("mum")))
         client.save(f, Actor.CONTRIBUTOR, f.id("mum"), request.copy(birth = LifeEventChange(date = "1921")))
             .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.REQUEST_ID_REUSED, "another body")
+    }
+
+    @Test
+    fun `a repeated create shows the person as the caller may see them now`() = api {
+        val f = newFamily()
+        val request = CreatePersonRequest(givenNames = "Nina", sex = "FEMALE", isLiving = true, bio = "Typed by the contributor", requestId = newRequestId())
+        val created = client.create(f, Actor.CONTRIBUTOR, request).decoded<CreatePersonResponse>(HttpStatusCode.Created)
+        assertEquals("Typed by the contributor", created.person.bio)
+
+        // The owner records something private about the living person afterwards.
+        client.send(
+            HttpMethod.Put, "${f.path}/people/${created.person.id}", Actor.OWNER,
+            encode(client.edit(f, created.person.id) { it.copy(bio = "Owner's private note") }),
+        ).decoded<PersonDto>()
+        val read = client.send(HttpMethod.Get, "${f.path}/people/${created.person.id}", Actor.CONTRIBUTOR).decoded<PersonDto>()
+        assertTrue(read.redacted)
+
+        // Repeating the original create reveals no more than a read.
+        val again = client.create(f, Actor.CONTRIBUTOR, request).decoded<CreatePersonResponse>(HttpStatusCode.Created)
+        assertEquals(read, again.person)
+        assertTrue("Owner's private note" !in encode(again))
+    }
+
+    @Test
+    fun `a hidden person's stored dates never decide a save's result`() = api {
+        val f = newFamily()
+        // `me` is living and hidden from the contributor (the home branch reveals no one).
+        addEvent(f, "me", "BIRTH", "2000")
+        val shown = client.send(HttpMethod.Get, "${f.path}/people/${f.id("me")}", Actor.CONTRIBUTOR).decoded<PersonDto>()
+        assertTrue(shown.redacted)
+        val person = UpdatePersonRequest(
+            givenNames = shown.givenNames,
+            surnamePaternal = shown.surnamePaternal,
+            surnameMaternal = shown.surnameMaternal,
+            sex = shown.sex,
+            isLiving = false,
+            bio = shown.bio,
+            version = shown.version,
+        )
+        // A guessed death before and after the hidden birth: the same answer.
+        val answers = listOf("1900", "2020").map { guess ->
+            val response = client.save(f, Actor.CONTRIBUTOR, f.id("me"), SavePersonRequest(person, death = LifeEventChange(date = guess)))
+            response.status to response.decoded<SavePersonResponse>(response.status).queued.map { it.operation }
+        }
+        assertEquals(answers[0], answers[1])
+        assertEquals(HttpStatusCode.Accepted to listOf("UPDATE_PERSON", "CREATE_EVENT"), answers[0])
+        // A conflict within the request itself is still refused: it reveals nothing stored.
+        client.save(f, Actor.CONTRIBUTOR, f.id("me"), SavePersonRequest(person, birth = LifeEventChange(date = "1990"), death = LifeEventChange(date = "1950")))
+            .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER, "own dates")
+    }
+
+    @Test
+    fun `concurrent saves of a birth and a death can't both pass against the old dates`() = api {
+        val f = newFamily()
+        val birth = addEvent(f, "out", "BIRTH", "1900")
+        val death = addEvent(f, "out", "DEATH", "2000")
+        val person = client.edit(f, f.id("out"))
+        val laterBirth = SavePersonRequest(person, birth = LifeEventChange(birth.id, birth.version, date = "1970"))
+        val earlierDeath = SavePersonRequest(person, death = LifeEventChange(death.id, death.version, date = "1950"))
+
+        fun waiting(): Long = count("select count(*) from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'")
+        suspend fun awaitWaiting(n: Long) {
+            val until = System.currentTimeMillis() + 15_000
+            while (waiting() < n) {
+                check(System.currentTimeMillis() < until) { "expected $n waiting statements" }
+                kotlinx.coroutines.delay(25)
+            }
+        }
+
+        dataSource.connection.use { holder ->
+            holder.autoCommit = false
+            // Holds the birth row so the first save waits after validating.
+            holder.prepareStatement("select id from event where id = ? for update").use {
+                it.setObject(1, UUID.fromString(birth.id))
+                it.executeQuery().close()
+            }
+            kotlinx.coroutines.coroutineScope {
+                val first = async { client.save(f, Actor.OWNER, f.id("out"), laterBirth) }
+                awaitWaiting(1)
+                val second = async { client.save(f, Actor.OWNER, f.id("out"), earlierDeath) }
+                awaitWaiting(2)
+                holder.rollback()
+                first.await().decoded<SavePersonResponse>()
+                second.await().expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER, "validated against the new birth")
+            }
+        }
+        assertEquals(mapOf("BIRTH" to listOf("1970"), "DEATH" to listOf("2000")), client.lifeDates(f, f.id("out")))
     }
 
     private fun Uuid.toJava(): UUID = UUID.fromString(toString())

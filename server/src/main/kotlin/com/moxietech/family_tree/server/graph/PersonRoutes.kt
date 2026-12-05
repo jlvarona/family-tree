@@ -42,8 +42,7 @@ fun Route.personRoutes(proposals: ChangeProposalSettings = ChangeProposalSetting
                 val treeId = call.requireTreeId()
                 requireTreeWriter(treeId, account.id)
                 val request = call.receive<CreatePersonRequest>()
-                val (person, duplicates) = PersonService.createPerson(treeId, account.id, request)
-                call.respond(HttpStatusCode.Created, CreatePersonResponse(person.toDto(), duplicates))
+                call.respond(HttpStatusCode.Created, PersonService.createPersonResponse(treeId, account.id, request))
             }
             get {
                 val account = call.currentAccount()

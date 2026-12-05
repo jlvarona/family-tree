@@ -142,18 +142,37 @@ object PersonEditor {
     )
 
     /**
-     * After a conflict, the person and events as they are now: what the user typed is kept, the
-     * versions and recorded events are the new ones. A chosen event that is gone is unchosen; a
-     * new single recorded event is chosen with the date the user typed.
+     * After a conflict, the person and events as they are now. Only what the user actually
+     * changed (relative to what the form had loaded) is kept; every untouched field and life
+     * date takes the latest stored value, so newly loaded data never turns into a change on the
+     * next Save. Versions and recorded events are the new ones. A chosen event that is gone is
+     * unchosen; a new single recorded event is chosen, with the date the user typed if they did.
      */
     fun rebase(state: PersonEditorState, person: PersonDto, events: List<EventDto>): PersonEditorState {
         fun rebased(field: LifeField, type: EventType): LifeField {
             val recorded = LifeDates.recorded(events, person.id, type)
+            val loaded = field.chosenEvent?.date?.value
+            val dateEdited = field.date.invalid || field.date.iso != loaded || (field.chosenEvent == null && !field.date.text.isNullOrBlank())
             val chosen = field.chosen?.takeIf { id -> recorded.any { it.id == id } } ?: recorded.singleOrNull()?.id
+            if (!dateEdited && !field.remove) {
+                return chosen?.let { LifeField(recorded).choose(it) } ?: LifeField(recorded)
+            }
             return field.copy(recorded = recorded, chosen = chosen, remove = field.remove && chosen != null)
         }
+        val loaded = fieldsOf(state.original)
+        val latest = fieldsOf(person)
+        val typed = state.fields
+        fun <T> keep(field: (PersonInput) -> T): T = if (field(typed) != field(loaded)) field(typed) else field(latest)
         return state.copy(
             original = person,
+            fields = typed.copy(
+                givenNames = keep { it.givenNames },
+                surnamePaternal = keep { it.surnamePaternal },
+                surnameMaternal = keep { it.surnameMaternal },
+                sex = keep { it.sex },
+                isLiving = keep { it.isLiving },
+                bio = keep { it.bio },
+            ),
             birth = rebased(state.birth, EventType.BIRTH),
             death = rebased(state.death, EventType.DEATH),
             sent = null,

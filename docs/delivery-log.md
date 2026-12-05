@@ -61,6 +61,15 @@ Status: **Done** (story complete; awaiting the user's review) on
   the desktop compile.
 - **Not run:** browser walkthroughs of Add person and Edit person in both languages against
   the shared server and Keycloak; the iOS build (no Mac).
+- **Review fixes (PR #55, 2026-12-04):** a repeated create is projected through the caller's
+  current `ViewerPolicy` (it returned later private edits); a hidden person's stored dates no
+  longer take part in the save's checks (a guessed date could probe a private birth); person
+  saves lock the person row `FOR NO KEY UPDATE` before reading the events (two concurrent saves
+  could store a birth after the death); *Load the latest* refreshes every field and date the
+  user didn't change (it could clear a newly recorded birth and undo another editor's change).
+  Regression tests: server `PersonLifeDatesTest` (now 12: replayed create after an owner's
+  private edit, hidden-date boundary probe, concurrent birth/death saves held on a row lock),
+  `PersonEditorTest` (now 8: a remote birth and sex change while the name was edited).
 - **Limits:** a person with several recorded deaths can't be marked living from this form;
   only the dates of life events are edited here (places and notes are kept); the tree cards'
   dates are FT-133.
