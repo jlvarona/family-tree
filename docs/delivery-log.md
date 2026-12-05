@@ -9,6 +9,109 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-131 Locale-aware date picker and keyboard entry
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-131-date-input`. The user asked for FT-131 next (2026-12-04).
+
+- **`:core` `format/DateEntry`** reads typed text in the person's `DateFormat` (FT-141) and
+  the app's language into the stored ISO / EDTF value (FT-140), and writes a value back as
+  editable text.
+  - **Single dates** in the format's order: 12/03/1901, 03/12/1901, 1901-03-12, 12 Mar
+    1901. Separators can be `/ . -` or spaces, and a day or month may have one digit. A
+    four-digit year first is read in every format.
+  - **Uncertainty** uses the words dates are shown with (`DateLabels`): "about" / "hacia",
+    "before" / "antes de", "after" / "después de", "between … and …" / "entre … y …", a
+    period "1880–1885" or "1880 - 1885", "from …" / "desde …", "until …" / "hasta …",
+    "from … to …" / "de … a …" (new label `date_period_words`), and BC with its label.
+    FT-140's written forms still read.
+  - **Never a guess:** an impossible day is `IMPOSSIBLE` (13/03/1901 in month/day/year is
+    never 13 March), a range whose start is after its end is `REVERSED`, anything else is
+    `UNREADABLE`, and nothing missing is filled in.
+  - **One spelling:** `text` uses `DateDisplay`'s words with zero-padded numbers, so the
+    text shown in a field reads back to the same value, for every form in every format and
+    both languages.
+  - **Template regexes** are built by escaping only syntax characters: JavaScript's
+    unicode-mode regexes refuse `\Q…\E` and other escaped characters.
+  - `IsoDates.epochDay` / `dayAt` convert a calendar's selection.
+- **`ui/DateInput`**, reusable:
+  - **Field:** keyboard entry with the person's format examples as its hint ("For example
+    12/03/1901, about 1890, between 1880 and 1885 or 1880–1885.", in the format and
+    language).
+  - **Typing:** never rewritten under the caret. A valid date is tidied into its written
+    form when the field loses focus, so caret, deletion and paste are never disturbed. A
+    format change redraws an untouched date, its value unchanged.
+  - **Errors:** localized under the field, and announced.
+  - **Calendar:** **Calendar** (its open state in its semantics) shows Material 3's
+    `DatePicker` inline, not in a dialog. Its year grid gives rapid year navigation over
+    1000–2100; earlier dates are typed. Each day is a button named in full.
+    - A partial date opens on its month with no day chosen, so nothing is filled in.
+    - Picking a day keeps the qualifier: "about Mar 1901" becomes "about 12/03/1901".
+    - Ranges and periods are typed, and the calendar says so.
+- **Editor:**
+  - The relationship start and end dates use `DateInput`. `PartnershipFields` holds a
+    `DateFieldValue` (typed text, ISO value, problem), so the state stays pure: reading
+    needs the person's format and words, which the UI has.
+  - `EditorAction.SetStartDate(text)` still reads FT-140's written forms for callers
+    without a format.
+  - An edited partnership opens with its stored values shown in the person's format.
+- **Strings (EN/ES):** `date_period_words`, `date_input_hint`, `date_error_unreadable`,
+  `date_error_impossible`, `date_error_reversed`, `date_calendar`, `date_calendar_open`,
+  `date_calendar_closed`, `date_calendar_ranges`.
+- **Tests added:**
+  - `:core` `DateEntryTest` (6), on JVM, JS and Wasm:
+    - the formats' orders, and the same digits read differently per format;
+    - a four-digit year first read everywhere;
+    - month names in English and Spanish;
+    - every qualifier in both languages, mixed-precision ranges and BC;
+    - impossible, reversed and unreadable input (leap days included);
+    - every form in every format and language read back from its written text.
+  - `RelationshipEditorTest`: the date input's report is what Save sends; an impossible
+    date blocks Save; an end date doesn't count once "not ended"; an edited partnership
+    keeps its stored values.
+  - Rendered `ui/DateInputTest` (6):
+    - "1/3/1901" read and tidied to 01/03/1901 only on leaving the field;
+    - month/day/year 13/03/1901 refused in words, plus unreadable and reversed messages;
+    - a format change redrawing 12/03/1901 → 03/12/1901 → 12 Mar 1901 with the value kept;
+    - Spanish "hacia 1890", "de 1880 a 1885", "entre 1880 y 1885";
+    - the calendar on "about Mar 1901" picking Tuesday, March 12, 1901 and keeping
+      "about";
+    - a range turning the calendar off.
+- **Verified:** `./gradlew :core:jvmTest :core:jsTest :core:wasmJsTest :server:test
+  :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:jsBrowserTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 131 on JVM, JS and Wasm, server 285, shared
+  JVM 431, Android host 368, JS and Wasm browser 350; the JS compile, the Android debug
+  build and the desktop compile.
+- **Not run:** the browser walkthroughs (keyboard, paste, calendar and screen reader in both
+  languages), which need the shared server and Keycloak; the iOS build (no Mac).
+- **PR #54 review fixes:**
+  - **Signed years:** a leading minus was taken as a separator, so `-0044/2/5` became AD
+    44. A signed year is now an ISO year, written first in any format, and keeps its sign.
+    A sign and an era together (`-44 BC`) or a doubled sign is unreadable, never the
+    positive year.
+  - **BC leap days:** a BC date was checked against its AD year before conversion, so
+    `29/02/45 BC` (ISO year -44, a leap year) was refused and the round trip broke. The
+    era and sign now apply to the year before the date is checked, and there is no year
+    0 BC.
+  - **Calendar:** an open calendar didn't follow a year typed in the field. It now moves
+    to a valid typed date, selecting a day only for an exact date, and has a **Go to year**
+    field (1000–2100; earlier dates are typed) for direct historical-year entry.
+  - **Tests:** `DateEntryTest` (8) adds signed years with flexible separators and
+    incomplete edits, and BC leap days in every format and language; `ui/DateInputTest`
+    (8) adds typing 1800 while the calendar shows March 1901 (it moves to January 1800,
+    and the picked day is in 1800), and Go to year 1750.
+  - Re-verified: core 133 on JVM, JS and Wasm; shared JVM 433; Android host 368; JS and
+    Wasm browser 350; the JS compile, the Android debug build and the desktop compile.
+- **PR #54 second review fix (calendar selection):** when the field was cleared (or became
+  unreadable or out of the calendar's years), the open calendar kept its old selection, so
+  picking that same day changed nothing and the field stayed empty. Such a field now clears
+  the calendar's selection, leaving the month shown, and a programmatic sync never counts as
+  a user's pick. `ui/DateInputTest` (10) adds clear-then-reselect and unreadable-then-reselect;
+  both fail without the fix. Re-verified: shared JVM 435, Android host 368, JS and Wasm
+  browser 350, the JS compile.
+- **Next:** FT-132 (optional birth and death dates, with this input), then FT-133.
+
 ## 2026-12-04 — FT-141 Choose a preferred date format on the account
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3783,7 +3886,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (55)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (18)**
+**Done (56)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (17)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3842,6 +3945,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Done |
 | — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
 | — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Done |
+| — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3867,7 +3971,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Draft |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
 | — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
@@ -3881,7 +3984,8 @@ are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed ac
 were done first at the user's request (2026-12-04); the remaining drafts have no
 execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
 sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
-(date-format preference, done 2026-12-04) → FT-131 (picker and entry) → FT-132 → FT-133.
+(date-format preference, done 2026-12-04) → FT-131 (picker and entry, done 2026-12-04) →
+FT-132 → FT-133.
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -3901,7 +4005,7 @@ until their stories identify a concrete need.
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140 and FT-141 done (2026-12-04); the other stories are unscheduled drafts |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -5362,7 +5466,7 @@ accessibility tools were actually verified.
 ### E9 — Web client usability and failure recovery (In progress)
 
 User decisions confirmed **2026-12-04** in chat and recorded in the concept document's
-decisions table. FT-129, FT-134, FT-130, FT-140 and FT-141 are built (2026-12-04); the other stories are still planning only,
+decisions table. FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 are built (2026-12-04); the other stories are still planning only,
 with no client behavior or schema changed for them. Scope is the web client; shared components must preserve the agreed mobile
 sheet and navigation behavior. All new interface text and accessible labels support
 English and Spanish. Each story ships on its own branch and PR with relevant tests,
@@ -5528,7 +5632,7 @@ and of a date re-rendered after a change.
 
 #### FT-131 — Locale-aware date picker and keyboard entry
 
-`Draft · P2 · E9` · **Depends on:** FT-140 (ISO storage, `:core` parser) and FT-141 (the
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-131-locale-aware-date-picker-and-keyboard-entry)) · **Depends on:** FT-140 (ISO storage, `:core` parser) and FT-141 (the
 effective date format); coordinate with FT-130.
 
 **User story.** As an editor, I can select an exact date with a calendar or type a

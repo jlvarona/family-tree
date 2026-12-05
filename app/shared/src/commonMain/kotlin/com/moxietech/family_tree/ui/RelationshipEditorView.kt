@@ -520,18 +520,14 @@ private fun PartnershipFieldsView(draft: RelationshipDraft, check: RelationshipC
             ChoiceRow(stringResource(unionTypeLabel(type.name)), fields.type == type) { act(EditorAction.SetType(type)) }
         }
     }
-    // FT-140: a date that can't be read is marked on its field (and Save is blocked with the problem).
-    LabeledTextField(Res.string.editor_start_date, fields.startDate, isError = unreadableDate(fields.startDate), supportingText = { Text(stringResource(Res.string.editor_date_hint)) }) {
-        act(EditorAction.SetStartDate(it))
-    }
+    // FT-131: typed in the person's format or picked on a calendar; one that can't be read is marked and blocks Save.
+    DateInput(Res.string.editor_start_date, fields.startDate, onChange = { act(EditorAction.SetStartDate(it)) })
     Section(null, Missing.ENDED in marked, question = stringResource(Res.string.editor_ended_question)) {
         ChoiceRow(stringResource(Res.string.editor_not_ended), fields.ended == false) { act(EditorAction.SetEnded(false)) }
         ChoiceRow(stringResource(Res.string.editor_ended), fields.ended == true) { act(EditorAction.SetEnded(true)) }
     }
     if (fields.ended == true) {
-        LabeledTextField(Res.string.editor_end_date, fields.endDate, isError = unreadableDate(fields.endDate), supportingText = { Text(stringResource(Res.string.editor_end_date_hint)) }) {
-            act(EditorAction.SetEndDate(it))
-        }
+        DateInput(Res.string.editor_end_date, fields.endDate, onChange = { act(EditorAction.SetEndDate(it)) }, note = stringResource(Res.string.editor_end_date_hint))
         Section(Res.string.editor_how_ended, false) {
             UnionEndReason.entries.forEach { reason ->
                 ChoiceRow(stringResource(endReasonLabel(reason)), fields.endReason == reason) { act(EditorAction.SetEndReason(reason)) }
@@ -885,6 +881,3 @@ private fun endReasonLabel(reason: UnionEndReason): StringResource = when (reaso
     UnionEndReason.SEPARATION -> Res.string.end_reason_separation
     UnionEndReason.DEATH -> Res.string.end_reason_death
 }
-
-/** FT-140: typed text that isn't empty and can't be read as a date. */
-private fun unreadableDate(text: String): Boolean = text.isNotBlank() && DateText.toIso(text) == null

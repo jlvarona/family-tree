@@ -515,4 +515,16 @@
     <string name="date_format_example">for example %1$s</string>
     <string name="date_format_note">This changes how dates are shown to you on every device. The dates themselves don’t change.</string>
     <string name="date_format_error">Your date format couldn’t be saved, so the previous one is back. Try again.</string>
+    <!-- FT-131: the date input -->
+    <string name="date_period_words">from %1$s to %2$s</string>
+    <string name="date_input_hint">For example %1$s, %2$s, %3$s or %4$s.</string>
+    <string name="date_error_unreadable">This date can’t be read. Write it like %1$s, or %2$s.</string>
+    <string name="date_error_impossible">That day doesn’t exist. Check the day and the month.</string>
+    <string name="date_error_reversed">The first date is after the second.</string>
+    <string name="date_calendar">Calendar</string>
+    <string name="date_calendar_open">Open</string>
+    <string name="date_calendar_closed">Closed</string>
+    <string name="date_calendar_ranges">Ranges and periods are typed, for example %1$s.</string>
+    <string name="date_calendar_year">Go to year</string>
+    <string name="date_calendar_year_range">Years %1$d to %2$d; type earlier dates in the date field.</string>
 </resources>

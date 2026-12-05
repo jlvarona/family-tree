@@ -87,7 +87,7 @@ class RelationshipEditorTest {
     @Test
     fun s22EditingAMigratedDivorceWithoutADate() {
         val draft = open(EditorStart.EditPartnership("LR"))
-        assertEquals(PartnershipFields(UnionType.MARRIED, "", ended = true, endDate = "", endReason = UnionEndReason.DIVORCE), draft.partnership)
+        assertEquals(PartnershipFields(UnionType.MARRIED, ended = true, endReason = UnionEndReason.DIVORCE), draft.partnership)
         val version = base.unions.single { it.id == "LR" }.version
         assertEquals(
             SavePlan.UpdatePartnership("LR", version, "luis", "rosa", UnionType.MARRIED, null, null, UnionEndReason.DIVORCE),
@@ -145,15 +145,16 @@ class RelationshipEditorTest {
     }
 
     @Test
-    fun anEditedPartnershipShowsItsStoredDatesInTheWrittenFormAndKeepsThem() {
+    fun anEditedPartnershipOpensWithItsStoredDatesAndKeepsThem() {
         val dated = base.copy(
             unions = base.unions.map {
                 if (it.id == "AL") it.copy(startDate = GedcomDateDto("1890~", "1888-01-01", "1892-12-31"), endDate = GedcomDateDto("[1910..1915]", "1910-01-01", "1915-12-31")) else it
             },
         )
         val draft = open(EditorStart.EditPartnership("AL"), dated)
-        assertEquals("abt 1890", draft.partnership.startDate, "never the stored ISO text")
-        assertEquals("bet 1910 and 1915", draft.partnership.endDate)
+        // FT-131: the stored value, untouched; the date input shows it in the person's format.
+        assertEquals(DateFieldValue(iso = "1890~"), draft.partnership.startDate)
+        assertEquals(DateFieldValue(iso = "[1910..1915]"), draft.partnership.endDate)
         val plan = draft.check(dated).plan as SavePlan.UpdatePartnership
         assertEquals("1890~", plan.startDate, "saved unchanged")
         assertEquals("[1910..1915]", plan.endDate)
@@ -420,5 +421,24 @@ class RelationshipEditorTest {
         assertNull(open(EditorStart.AddChildTo("AL")).origin, "from the family details: no card")
         assertNull(open(EditorStart.EditPartnership("AL")).origin)
         assertNull(open(EditorStart.EditChildLink("AL", "sofia")).origin)
+    }
+    @Test
+    fun theDateInputsReportIsWhatSaveSends() {
+        // FT-131: the UI reads typed text in the person's format; the state keeps its ISO value or its problem.
+        val partners = open(EditorStart.Shortcut("carlos", RelationshipKind.PARTNERS))
+            .with(choose(PersonSlot.SECOND, "elena"), EditorAction.SetType(UnionType.MARRIED), EditorAction.SetEnded(true))
+        val typed = partners.with(
+            EditorAction.SetStartDate(DateFieldValue(text = "12/03/1998", iso = "1998-03-12")),
+            EditorAction.SetEndDate(DateFieldValue(text = "hacia 2012", iso = "2012~")),
+        )
+        val plan = typed.check().plan as SavePlan.Partnership
+        assertEquals("1998-03-12", plan.startDate)
+        assertEquals("2012~", plan.endDate)
+        val impossible = partners.with(EditorAction.SetStartDate(DateFieldValue(text = "31/02/1998", problem = com.moxietech.family_tree.format.DateEntry.Problem.IMPOSSIBLE)))
+        assertEquals(EditorProblem.INVALID_DATE, impossible.check().problem)
+        assertNull(impossible.check().plan)
+        // An end date typed and then "not ended": it doesn't count, and it can't block Save.
+        val notEnded = partners.with(EditorAction.SetEndDate(DateFieldValue(text = "x", problem = com.moxietech.family_tree.format.DateEntry.Problem.UNREADABLE)), EditorAction.SetEnded(false))
+        assertNull((notEnded.check().plan as SavePlan.Partnership).endDate)
     }
 }
