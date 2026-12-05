@@ -9,6 +9,18 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-05 — E11 scheduled
+
+Status: planning only; no application change.
+
+- The user approved the recommended sequence (2026-12-05): the E11 drafts and the reused E8
+  prerequisites move to `To do` as FT-148 #14 (sign-out, P1), FT-144 #15 (typed dates, P1),
+  FT-146 #16 (photos, P1), FT-143 #17, FT-145 #18, FT-147 #19, FT-149 #20, then FT-111 #21 →
+  FT-112 #22 → FT-142 #23 (per-parent relationships, which also unblock FT-121's Milestone B).
+  Existing orders from #24 on are unchanged; priorities are unchanged.
+- Board: To do 14 → 24, Draft 23 → 13; each story's tag line and its GitHub issue status updated.
+- Verification: board totals counted from the rows.
+
 ## 2026-12-05 — E11 Sign-out and invitation stories from the FT-121 walkthrough
 
 Status: planning only; no application change.
@@ -4167,7 +4179,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (1)** · **To do (14)** · **Blocked (0)** · **Draft (23)**
+**Done (58)** · **In progress (1)** · **To do (24)** · **Blocked (0)** · **Draft (13)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4229,6 +4241,16 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
+| 14 | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | To do |
+| 15 | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | To do |
+| 16 | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | To do |
+| 17 | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | To do |
+| 18 | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | To do |
+| 19 | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | To do |
+| 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
+| 21 | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | To do |
+| 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
+| 23 | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | To do |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -4244,8 +4266,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 37 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
 | 38 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
 | 39 | FT-018 | Depth control for side views | E2 | P3 | To do |
-| — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Draft |
-| — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Draft |
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Draft |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
@@ -4259,14 +4279,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
 | — | FT-138 | Find and merge people across historical names | E10 | P2 | Draft |
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
-| — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Draft |
-| — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Draft |
-| — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Draft |
-| — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Draft |
-| — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Draft |
-| — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Draft |
-| — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Draft |
-| — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
@@ -4296,7 +4308,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
-| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Draft — six new stories plus two reused prerequisites; test-data discard policy confirmed |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | To do — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -5335,7 +5347,7 @@ child's biological parents when a blended family is added. All existing data is
 now confirmed disposable test data: incompatible records may be discarded instead
 of preserved or reviewed. E11 reuses this story, then FT-112 and FT-142.
 
-`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
+`To do · P2 · #21 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
 
 **User story.** As a family historian, I can record that the same child has different
 relationships to the two adults in a family, without falsifying either relationship.
@@ -5373,7 +5385,7 @@ all test data and can be discarded if incompatible or erroneous. This supersedes
 the earlier preservation/unconfirmed policy. No legacy-value backfill or review
 workflow is required; FT-111 defines the parent-specific model and API contract.
 
-`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
+`To do · P2 · #22 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
 
 **User story.** As a tree owner, I can persist independent parent-specific
 relationships reliably; obsolete test data need not be carried into the new model.
@@ -6292,11 +6304,13 @@ above. Detailed schema, current API and partner-change contracts belong to FT-11
 incorrect dates and the other blocks photos; FT-143 and FT-145 are independent.
 FT-147 is also independent. The blended-family work follows FT-111 → FT-112 → FT-142. Suggested priorities do
 not reorder the existing delivery queue. Each implementation story needs its own
-branch, relevant checks and review PR; these stories remain Draft.
+branch, relevant checks and review PR. **Scheduled (user, 2026-12-05):** all E11 stories are
+`To do` in this order: FT-148 #14, FT-144 #15, FT-146 #16, FT-143 #17, FT-145 #18, FT-147 #19,
+FT-149 #20, FT-111 #21, FT-112 #22, FT-142 #23.
 
 #### FT-142 — Edit and show biological and step relationships per parent
 
-`Draft · P1 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
+`To do · P1 · #23 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
 
 As a user building a blended family, I can describe and see each child's relationship to each adult independently.
 
@@ -6312,7 +6326,7 @@ As a user building a blended family, I can describe and see each child's relatio
 
 #### FT-143 — Open the side panel when a tree target is selected
 
-`Draft · P2 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
+`To do · P2 · #17 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
 
 Reported: after hiding the side panel, selecting something leaves it closed.
 
@@ -6329,7 +6343,7 @@ Code inspection confirms selectPerson/selectFamily update selection without clea
 
 #### FT-144 — Keep typed dates and the calendar on the same day and month
 
-`Draft · P1 · E11` · **Depends on:** FT-131 and FT-141.
+`To do · P1 · #15 · E11` · **Depends on:** FT-131 and FT-141.
 
 Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971. Root cause has not yet been established; code inspection alone is not an end-to-end reproduction.
 
@@ -6344,7 +6358,7 @@ Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead
 
 #### FT-145 — Put a calendar icon and a format example inside the date field
 
-`Draft · P2 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
+`To do · P2 · #18 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
 
 Replace the separate calendar text link beneath each date input with a calendar icon inside the field, and show a muted example of the expected date format.
 
@@ -6360,7 +6374,7 @@ Replace the separate calendar text link beneath each date input with a calendar 
 
 #### FT-146 — Restore photo display and verify the media path end to end
 
-`Draft · P1 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
+`To do · P1 · #16 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
 
 User report: “I cannot show photos.” Failure scope and root cause are unconfirmed; do not assume this is only upload, only rendering, or CORS.
 
@@ -6378,7 +6392,7 @@ User report: “I cannot show photos.” Failure scope and root cause are unconf
 ---
 #### FT-147 — Draw ended partnerships with dotted lines
 
-`Draft · P2 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
+`To do · P2 · #19 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
 
 **Depends on:** Existing FT-113 partnership ending model and FT-115 selectable family lines; independent of FT-111/FT-112.
 
@@ -6408,7 +6422,7 @@ Code inspection: TreeCanvas currently draws saved junction segments without a pa
 
 #### FT-148 — End the Keycloak session when signing out on the web
 
-`Draft · P1 · E11` · **Tracking:** [#68](https://github.com/jlvarona/family-tree/issues/68).
+`To do · P1 · #14 · E11` · **Tracking:** [#68](https://github.com/jlvarona/family-tree/issues/68).
 
 **Depends on:** FT-005 web sign-in and sign-out; FT-141 Account panel; FT-116 open-layer history marker.
 
@@ -6430,7 +6444,7 @@ Code inspection: `SessionManager.signOut` navigates to the end-session endpoint 
 
 #### FT-149 — Open the tree after accepting an invitation, even after an earlier refusal
 
-`Draft · P2 · E11` · **Tracking:** [#69](https://github.com/jlvarona/family-tree/issues/69).
+`To do · P2 · #20 · E11` · **Tracking:** [#69](https://github.com/jlvarona/family-tree/issues/69).
 
 **Depends on:** FT-011 web join page; FT-005 tree loading; FT-022 cache-aware loads on the apps.
 
