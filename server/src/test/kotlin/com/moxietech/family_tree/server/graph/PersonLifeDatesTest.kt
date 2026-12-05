@@ -530,6 +530,19 @@ class PersonLifeDatesTest {
         }
         assertEquals(answers[0], answers[1])
         assertEquals(HttpStatusCode.Accepted to listOf("UPDATE_PERSON", "CREATE_EVENT"), answers[0])
+        // Nor do their stored fields: a matching and a wrong guess of a private name get the same answer.
+        val nina = PersonService.createPerson(f.treeId, Actor.OWNER.id, CreatePersonRequest(givenNames = "Nina", sex = "UNKNOWN", isLiving = true)).first
+        val hiddenNina = client.send(HttpMethod.Get, "${f.path}/people/${nina.id.value}", Actor.CONTRIBUTOR).decoded<PersonDto>()
+        assertTrue(hiddenNina.redacted)
+        val guesses = listOf("Nina", "Marta").map { guess ->
+            val guessed = UpdatePersonRequest(givenNames = guess, sex = "UNKNOWN", isLiving = true, version = hiddenNina.version)
+            val response = client.save(f, Actor.CONTRIBUTOR, nina.id.value, SavePersonRequest(guessed))
+            response.status to response.decoded<SavePersonResponse>(response.status).queued.map { it.operation }
+        }
+        assertEquals(guesses[0], guesses[1])
+        assertEquals(HttpStatusCode.Accepted to listOf("UPDATE_PERSON"), guesses[0])
+        assertEquals("Nina", client.person(f, nina.id.value).givenNames)
+
         // A conflict within the request itself is still refused: it reveals nothing stored.
         client.save(f, Actor.CONTRIBUTOR, f.id("me"), SavePersonRequest(person, birth = LifeEventChange(date = "1990"), death = LifeEventChange(date = "1950")))
             .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER, "own dates")

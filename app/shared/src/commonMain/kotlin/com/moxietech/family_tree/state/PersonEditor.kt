@@ -26,6 +26,12 @@ data class LifeField(
     val date: DateFieldValue = DateFieldValue(),
     /** For the death of someone being marked living: remove [chosen] in the same save. */
     val remove: Boolean = false,
+    /**
+     * After *Load the latest*: the event the typed [date] was for is gone (or one was recorded
+     * meanwhile where a new event was being typed). The date is kept but applies to nothing until
+     * the user chooses a recorded event; it never moves to another event by itself.
+     */
+    val orphaned: Boolean = false,
 ) {
     val several: Boolean get() = recorded.size > 1
     val chosenEvent: EventDto? get() = recorded.firstOrNull { it.id == chosen }
@@ -33,9 +39,10 @@ data class LifeField(
     /** Whether the date input is offered: one event to edit, or none recorded yet. */
     val editable: Boolean get() = chosenEvent != null || recorded.isEmpty()
 
-    /** Picks the recorded event [eventId] to edit, showing its stored date. */
+    /** Picks the recorded event [eventId] to edit, showing its stored date; an [orphaned] typed date applies to it instead. */
     fun choose(eventId: String): LifeField {
         val event = recorded.firstOrNull { it.id == eventId } ?: return this
+        if (orphaned) return copy(chosen = event.id, orphaned = false, remove = false)
         return copy(chosen = event.id, date = DateFieldValue.stored(event.date?.value), remove = false)
     }
 
@@ -59,6 +66,12 @@ enum class PersonFormProblem {
 
     /** Marked living while several deaths are recorded; this form removes one at most. */
     SEVERAL_DEATHS_RECORDED,
+
+    /** The birth being changed was removed meanwhile ([LifeField.orphaned]): choose which recorded birth the date is for. */
+    BIRTH_EVENT_REMOVED,
+
+    /** As [BIRTH_EVENT_REMOVED], for the death. */
+    DEATH_EVENT_REMOVED,
 }
 
 /** FT-132: why the server refused a person save, or couldn't be reached. */
@@ -109,7 +122,7 @@ data class PersonEditorState(
 ) {
     /** Something typed differs from what is stored (a typed date that can't be read counts too). */
     val changed: Boolean
-        get() = PersonEditor.check(this).changes ||
+        get() = PersonEditor.check(this).changes || birth.orphaned || death.orphaned ||
             (birth.editable && birth.date.invalid) ||
             (!fields.isLiving && death.editable && death.date.invalid)
 }
@@ -152,12 +165,20 @@ object PersonEditor {
         fun rebased(field: LifeField, type: EventType): LifeField {
             val recorded = LifeDates.recorded(events, person.id, type)
             val loaded = field.chosenEvent?.date?.value
-            val dateEdited = field.date.invalid || field.date.iso != loaded || (field.chosenEvent == null && !field.date.text.isNullOrBlank())
-            val chosen = field.chosen?.takeIf { id -> recorded.any { it.id == id } } ?: recorded.singleOrNull()?.id
-            if (!dateEdited && !field.remove) {
-                return chosen?.let { LifeField(recorded).choose(it) } ?: LifeField(recorded)
+            val dateEdited = field.orphaned || field.date.invalid || field.date.iso != loaded ||
+                (field.chosenEvent == null && !field.date.text.isNullOrBlank())
+            val kept = field.chosen?.takeIf { id -> recorded.any { it.id == id } }
+            if (dateEdited) {
+                // The typed date stays tied to the event it was typed for (PR #55 review).
+                return when {
+                    kept != null -> field.copy(recorded = recorded, chosen = kept, orphaned = false)
+                    recorded.isEmpty() -> field.copy(recorded = recorded, chosen = null, orphaned = false, remove = false)
+                    else -> field.copy(recorded = recorded, chosen = null, orphaned = true, remove = false)
+                }
             }
-            return field.copy(recorded = recorded, chosen = chosen, remove = field.remove && chosen != null)
+            val fresh = kept?.let { LifeField(recorded).choose(it) } ?: LifeField.of(recorded)
+            // A removal ticked for an event that is gone is dropped: the user ticks the one now recorded.
+            return if (field.remove && kept != null) fresh.copy(remove = true) else fresh
         }
         val loaded = fieldsOf(state.original)
         val latest = fieldsOf(person)
@@ -194,6 +215,8 @@ object PersonEditor {
         if (Validation.validatePersonName(fields.givenNames).isNotEmpty()) problems += PersonFormProblem.NAME_REQUIRED
         if (state.birth.editable && state.birth.date.invalid) problems += PersonFormProblem.BIRTH_DATE_INVALID
         if (!fields.isLiving && state.death.editable && state.death.date.invalid) problems += PersonFormProblem.DEATH_DATE_INVALID
+        if (state.birth.orphaned) problems += PersonFormProblem.BIRTH_EVENT_REMOVED
+        if (!fields.isLiving && state.death.orphaned) problems += PersonFormProblem.DEATH_EVENT_REMOVED
 
         val birth = change(state.birth, living = false)
         val death = change(state.death, living = fields.isLiving)

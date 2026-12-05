@@ -406,7 +406,11 @@ object PersonService {
         }
         if (LifeProblem.OUT_OF_ORDER in problems) throw lifeDatesOutOfOrder()
 
-        val personChanged = update.givenNames != before.givenNames ||
+        // A hidden person's fields are never compared with the request: skipping an "unchanged"
+        // update would tell the caller their guess matched the private values (PR #55 review).
+        // Their person part always goes through the update (live or queued), like the plain PUT.
+        val personChanged = hidden ||
+            update.givenNames != before.givenNames ||
             update.surnamePaternal != before.surnamePaternal ||
             update.surnameMaternal != before.surnameMaternal ||
             sex != before.sex ||

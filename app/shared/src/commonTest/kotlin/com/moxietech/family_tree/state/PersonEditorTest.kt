@@ -110,6 +110,31 @@ class PersonEditorTest {
     }
 
     @Test
+    fun aDateEditNeverMovesToAnotherEventWhenItsEventIsRemoved() {
+        val other = eventOf("b2", "rosa", "BIRTH", "1900").copy(version = 5)
+        val typed = open(birth, other).let { it.copy(birth = it.birth.choose("b1").copy(date = DateFieldValue.written("1891"))) }
+        // Another editor removed b1; only b2 is left.
+        val rebased = PersonEditor.rebase(typed, rosa.copy(version = 5), listOf(other))
+        assertTrue(rebased.birth.orphaned)
+        assertNull(rebased.birth.chosen)
+        assertEquals("1891", rebased.birth.date.iso)
+        assertTrue(rebased.changed)
+        val blocked = PersonEditor.check(rebased)
+        assertEquals(setOf(PersonFormProblem.BIRTH_EVENT_REMOVED), blocked.problems)
+        assertNull(blocked.request)
+
+        // Only an explicit choice applies the kept date to the surviving birth.
+        val chosen = rebased.copy(birth = rebased.birth.choose("b2"))
+        assertEquals(LifeEventChange("b2", 5, date = "1891"), PersonEditor.check(chosen).request!!.birth)
+
+        // A new date typed where none was recorded doesn't land on a birth recorded meanwhile.
+        val fresh = open().let { it.copy(birth = it.birth.copy(date = DateFieldValue.written("1891"))) }
+        val recordedMeanwhile = PersonEditor.rebase(fresh, rosa.copy(version = 5), listOf(other))
+        assertTrue(recordedMeanwhile.birth.orphaned)
+        assertNull(PersonEditor.check(recordedMeanwhile).request)
+    }
+
+    @Test
     fun aRebaseRefreshesWhatTheUserDidntTouch() {
         // Opened with no birth; only the name was changed here.
         val typed = PersonEditor.open(1, "t", rosa, emptyList()).let { it.copy(fields = it.fields.copy(givenNames = "Rosalía")) }

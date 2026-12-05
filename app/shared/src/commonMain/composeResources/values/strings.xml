@@ -551,4 +551,5 @@
     <string name="notice_person_queued">Your changes were sent for approval (%1$d). Nothing changes until they’re approved.</string>
     <string name="life_births_differ">Recorded birth dates differ</string>
     <string name="life_deaths_differ">Recorded death dates differ</string>
+    <string name="life_edit_event_removed">The date you were changing (%1$s) was removed by someone else. Choose which recorded date your change applies to.</string>
 </resources>

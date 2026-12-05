@@ -67,9 +67,15 @@ Status: **Done** (story complete; awaiting the user's review) on
   saves lock the person row `FOR NO KEY UPDATE` before reading the events (two concurrent saves
   could store a birth after the death); *Load the latest* refreshes every field and date the
   user didn't change (it could clear a newly recorded birth and undo another editor's change).
+  Second round (re-review of `df067a2`): a hidden person's person part is never skipped as
+  unchanged (a matching name guess answered 200 and a wrong one 202); a date kept by *Load the
+  latest* whose event was removed, or where a birth or death was recorded meanwhile, no longer
+  moves to the remaining event: the field asks the user to choose and Save waits
+  (`LifeField.orphaned`, `BIRTH_EVENT_REMOVED`/`DEATH_EVENT_REMOVED`).
   Regression tests: server `PersonLifeDatesTest` (now 12: replayed create after an owner's
-  private edit, hidden-date boundary probe, concurrent birth/death saves held on a row lock),
-  `PersonEditorTest` (now 8: a remote birth and sex change while the name was edited).
+  private edit, hidden-date and hidden-name probes, concurrent birth/death saves held on a row
+  lock), `PersonEditorTest` (now 9: a remote birth and sex change while the name was edited; an
+  edited birth removed remotely while another survives).
 - **Limits:** a person with several recorded deaths can't be marked living from this form;
   only the dates of life events are edited here (places and notes are kept); the tree cards'
   dates are FT-133.

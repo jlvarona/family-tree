@@ -551,4 +551,5 @@
     <string name="notice_person_queued">Tus cambios se enviaron para su aprobación (%1$d). No cambia nada hasta que se aprueben.</string>
     <string name="life_births_differ">Las fechas de nacimiento registradas no coinciden</string>
     <string name="life_deaths_differ">Las fechas de defunción registradas no coinciden</string>
+    <string name="life_edit_event_removed">Otra persona eliminó la fecha que estabas cambiando (%1$s). Elige a qué fecha registrada se aplica tu cambio.</string>
 </resources>

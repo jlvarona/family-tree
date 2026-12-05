@@ -58,6 +58,7 @@ import family_tree.app.shared.generated.resources.life_date_unknown
 import family_tree.app.shared.generated.resources.life_dates
 import family_tree.app.shared.generated.resources.life_dates_out_of_order
 import family_tree.app.shared.generated.resources.life_dates_unknown_note
+import family_tree.app.shared.generated.resources.life_edit_event_removed
 import family_tree.app.shared.generated.resources.life_several_recorded
 import family_tree.app.shared.generated.resources.life_story
 import family_tree.app.shared.generated.resources.living_becomes_deceased_note
@@ -160,6 +161,7 @@ private fun PersonEditorBody(state: PersonEditorState, controller: FamilyTreeCon
         Res.string.birth_date,
         state.birth,
         invalid = PersonFormProblem.BIRTH_DATE_INVALID in problems,
+        orphanShown = PersonFormProblem.BIRTH_EVENT_REMOVED in problems,
         onChange = { field -> edit { it.copy(birth = field) } },
     )
     if (!fields.isLiving) {
@@ -167,6 +169,7 @@ private fun PersonEditorBody(state: PersonEditorState, controller: FamilyTreeCon
             Res.string.death_date,
             state.death,
             invalid = PersonFormProblem.DEATH_DATE_INVALID in problems,
+            orphanShown = PersonFormProblem.DEATH_EVENT_REMOVED in problems,
             onChange = { field -> edit { it.copy(death = field) } },
         )
     } else if (!state.original.isLiving) {
@@ -197,10 +200,19 @@ private fun PersonEditorBody(state: PersonEditorState, controller: FamilyTreeCon
 
 /** One life date: with several recorded events, a choice of which to edit first; the date input once there is one to edit. */
 @Composable
-private fun LifeFieldInput(label: StringResource, field: LifeField, invalid: Boolean, onChange: (LifeField) -> Unit) {
-    if (field.several) {
+private fun LifeFieldInput(label: StringResource, field: LifeField, invalid: Boolean, orphanShown: Boolean, onChange: (LifeField) -> Unit) {
+    if (field.several || field.orphaned) {
         Text(stringResource(label), fontSize = 13.sp, color = Palette.muted)
-        Text(stringResource(Res.string.life_several_recorded, field.recorded.size), fontSize = 13.sp)
+        if (field.orphaned) {
+            val typed = field.date.text?.takeIf { it.isNotBlank() } ?: shownDate(field.date.iso).orEmpty()
+            Text(
+                stringResource(Res.string.life_edit_event_removed, typed),
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.revealWhenMissing(orphanShown),
+            )
+        } else {
+            Text(stringResource(Res.string.life_several_recorded, field.recorded.size), fontSize = 13.sp)
+        }
         Column(Modifier.selectableGroup()) {
             field.recorded.forEach { event ->
                 RadioRow(recordedDate(event), field.chosen == event.id) { onChange(field.choose(event.id)) }
