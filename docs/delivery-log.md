@@ -9,6 +9,21 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — E11 Dotted lines for ended partnerships
+
+Status: planning only; no rendering or relationship data changed.
+
+- Added FT-147 ([#66](https://github.com/jlvarona/family-tree/issues/66)) to E11:
+  ended partnerships use dotted connectors and current partnerships stay solid,
+  including divorce followed by remarriage. Use the existing recorded ending
+  status; do not infer an ending from the most recent partnership.
+- Keep child lines and parentage intact, distinguish dotted saved connections
+  from dashed drafts, preserve selection and respect hidden relationship metadata.
+- Code inspection: saved layout segments currently render solid, with no ending
+  style; draft and drag previews alone receive a dash effect.
+- Verification: story/epic links, board totals and documentation diff checked.
+  No application tests run for this planning change.
+
 ## 2026-12-04 — E11 Test data may be discarded
 
 Status: planning clarification on `codex/E11-correction-stories`; no data erased
@@ -4040,7 +4055,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
+**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (21)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4137,6 +4152,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Draft |
 | — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Draft |
 | — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Draft |
+| — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
@@ -4166,7 +4182,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
-| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media features | Draft — five new stories plus two reused prerequisites; test-data discard policy confirmed |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Draft — six new stories plus two reused prerequisites; test-data discard policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -6120,10 +6136,11 @@ versions, supported-field round trips, reported limitations and merge/undo regre
 | FT-144 — Typed date/calendar accuracy | [#62](https://github.com/jlvarona/family-tree/issues/62) |
 | FT-145 — Calendar icon and format example | [#63](https://github.com/jlvarona/family-tree/issues/63) |
 | FT-146 — Photo display | [#64](https://github.com/jlvarona/family-tree/issues/64) |
+| FT-147 — Dotted ended-partnership lines | [#66](https://github.com/jlvarona/family-tree/issues/66) |
 
 **Requested:** 2026-12-04. Planning only; these are acceptance criteria for fixes,
 not claims that the application has been corrected. Existing E8 model/migration
-stories are reused, with five new stories completing the scope.
+stories are reused, with six new stories completing the scope.
 
 | Report | Delivery stories | Verification so far |
 | --- | --- | --- |
@@ -6132,6 +6149,7 @@ stories are reused, with five new stories completing the scope.
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | Report retained exactly; root cause and browser reproduction pending |
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
+| Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
 family membership remains grouped through Union/UnionChild. Creating a blended
@@ -6142,6 +6160,9 @@ This supersedes the earlier preserve-and-review policy; legacy backfills and a
 legacy-review UI are not required. No guessing from partner order, sex or the
 latest edit, and no data is erased by this planning change. Selection opens the side panel. The calendar control belongs
 inside the date field and its muted example follows the effective date format.
+Ended partnerships use dotted partner connectors, current ones solid, based on
+recorded endings rather than inferring from remarriage. Child lines retain their
+own meaning; unsaved drafts remain visibly distinct.
 
 **Reused stories:** [FT-111](#ft-111--model-each-parents-relationship-to-a-child)
 and [FT-112](#ft-112--migrate-and-persist-parent-specific-relationship-types) remain
@@ -6151,7 +6172,7 @@ above. Detailed schema, current API and partner-change contracts belong to FT-11
 
 **Suggested sequence:** investigate FT-144 and FT-146 first because one risks
 incorrect dates and the other blocks photos; FT-143 and FT-145 are independent.
-The blended-family work follows FT-111 → FT-112 → FT-142. Suggested priorities do
+FT-147 is also independent. The blended-family work follows FT-111 → FT-112 → FT-142. Suggested priorities do
 not reorder the existing delivery queue. Each implementation story needs its own
 branch, relevant checks and review PR; these stories remain Draft.
 
@@ -6235,6 +6256,37 @@ User report: “I cannot show photos.” Failure scope and root cause are unconf
 - Update setup documentation if configuration changes are required.
 
 **Verification:** regression at the proven failing layer, storage integration and real-browser upload → display → reload using a synthetic image; existing-photo display, retry and hidden-person denial. Record platform/environment and any unavailable reproduction explicitly.
+
+---
+#### FT-147 — Draw ended partnerships with dotted lines
+
+`Draft · P2 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
+
+**Depends on:** Existing FT-113 partnership ending model and FT-115 selectable family lines; independent of FT-111/FT-112.
+
+As a user viewing a tree with past and current partnerships, I can distinguish ended relationships from current ones at a glance.
+
+User request (2026-12-04): use dotted lines for relationships that are not current, for example divorce followed by remarriage, to distinguish them from the current/final partnership.
+
+**Acceptance criteria:**
+
+- Draw an ended partnership's connector as a dotted line; draw a current partnership's connector as a solid line. Use the existing recorded ending status (end date or end reason), not union order, sex, age, a later marriage or an inferred divorce.
+- Example: Ana + Pedro, recorded as ended by divorce, is dotted; Ana + Luis, with no recorded ending, is solid. Keep both partnerships, their children and all parentage intact.
+- Keep distinct repeated partnerships between the same two people separate; each uses its own recorded status.
+- Style the partnership connector only; do not mark parent/child descent as ended or change child relationship types.
+- Make dotted ended connectors distinguishable from the existing longer dashed unsaved draft/drag previews. Selection, hover/focus, hit testing and family-details actions must remain usable.
+- Carry recorded ending status through layout/render projections in every supported tree view without changing graph topology, card positions or grant/home-branch rules.
+- Use only relationship metadata visible to the caller; do not reveal hidden ending dates/reasons through styling or infer an ending from private data.
+- Provide accessible EN/ES identification of ended/current status so the distinction does not rely only on line appearance; ensure dots remain legible at supported zoom levels.
+- Saving or reverting an ending updates the style after refresh; opening a tree offline uses its cached visible relationship data.
+
+**Verification:**
+
+- Projection/rendering tests for divorced + remarried, end reason without a date, end date without a reason, no recorded ending, repeated partnerships, hidden ending metadata and selection.
+- Check ended dotted versus draft dashed connectors, unchanged child lines, pointer/keyboard family selection, save/reload and revert.
+- Browser walkthrough at multiple zoom levels; shared/mobile checks where supported, with any iOS limits recorded.
+
+Code inspection: TreeCanvas currently draws saved junction segments without a path effect; only draft/drag lines get a dash effect. No application change is included in this planning story.
 
 ---
 ## Database design

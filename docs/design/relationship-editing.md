@@ -374,6 +374,13 @@ test-data reset/discard procedure, and editing one parent's type without changin
 the other's. The user confirmed on 2026-12-04 that existing data is disposable;
 legacy-value preservation and a legacy-review workflow are not required.
 
+**Planned correction (FT-147, user decision 2026-12-04):** draw an ended
+partnership's connector dotted and a current partnership's connector solid, using
+the existing recorded ending status. Divorce followed by remarriage must show
+the ended partnership distinctly without changing its children or parentage.
+Do not infer an ending from the newest marriage. Keep dotted saved connectors
+distinct from the dashed draft preview, including when selected.
+
 ## 8. Accessibility checklist (every surface)
 
 - Every action reachable without dragging; handles are buttons (click or Enter = Connect to…).
