@@ -9,6 +9,22 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — E11 Test data may be discarded
+
+Status: planning clarification on `codex/E11-correction-stories`; no data erased
+and no application/schema change.
+
+- The user confirmed all existing data is test data and may be erased if erroneous
+  or incompatible. This supersedes the earlier preserve-and-review policy.
+- Simplified FT-111, FT-112 and FT-142: no legacy preservation, backfill or
+  legacy-review UI is required. A test-data reset/discard approach is sufficient.
+  Parent-specific correctness, tenant isolation and the new-Flyway-migration rule
+  remain requirements for the implementation.
+- Updated the epic, affected stories, decision table, relationship contract and
+  review PR. Story counts, priorities and implementation status are unchanged.
+- Verification: checked documentation and remote issue consistency plus
+  `git diff --check`. No application tests required for this documentation change.
+
 ## 2026-12-04 — E11 Reported corrections and verification plan
 
 Status: planning only on `codex/E11-correction-stories`; no application or schema
@@ -19,8 +35,8 @@ change. The user finished collecting corrections and requested an epic and stori
   E11 reuses the existing E8 FT-111/FT-112 model/migration stories.
 - Published [E11 #57](https://github.com/jlvarona/family-tree/issues/57) with
   seven linked stories (#58–#64); FT-111/FT-112 retain their existing repository IDs.
-- Recorded the user's legacy decision: preserve old family-level types for
-  reference; parent-specific types stay unconfirmed until reviewed.
+- Initially recorded a preserve-and-review policy for old family-level types;
+  the later test-data clarification below supersedes that policy.
 - Code inspection confirms the shared child type, selection leaving the collapsed
   state untouched, and the separate calendar button without a placeholder.
   The wrong-month and photo reports still need reproduction; their stories specify
@@ -4150,7 +4166,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
-| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media features | Draft — five new stories plus two reused prerequisites; legacy policy confirmed |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media features | Draft — five new stories plus two reused prerequisites; test-data discard policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -5117,11 +5133,11 @@ Resolve these in FT-110/FT-111 and record approved decisions in
 2. **Parent-specific values:** proposed initial types are biological, adopted,
    step, foster, and an explicit not-yet-specified state if required. Decide how
    the editor presents a recorded parent whose relationship type is unknown.
-3. **Legacy meaning:** an existing family-level `BIRTH`/`ADOPTED`/`STEP`/`FOSTER`
-   value does not prove the type independently for both parents. Recommended
-   approach: preserve the old assertion/provenance and mark parent-specific
-   details unconfirmed until reviewed; do not silently manufacture two assertions.
-   Agree migration, legacy-client behavior, and read fallback before writing it.
+3. **Existing data (latest user decision, 2026-12-04):** all current data is
+   disposable test data. Incompatible or erroneous records may be discarded or
+   the test database reset; no legacy-preservation, backfill or review workflow
+   is required. Do not invent two parent assertions from an ambiguous old value.
+   Schema changes still use new Flyway migrations.
 4. **Traversal and permissions:** retain current family-edge branch/home-branch
    behavior by default. Distinguishing biological vs. social ancestry for views
    is a separate product decision; E8 must not silently change granted access.
@@ -5185,9 +5201,9 @@ prototype in `docs/prototypes/relationship-editing/` (see the FT-110 session ent
 #### FT-111 — Model each parent's relationship to a child
 
 **E11 clarification (user, 2026-12-04):** independent types must preserve each
-child's biological parents when a blended family is added. Preserve old
-family-level values for reference; each parent's type remains unconfirmed until
-explicitly reviewed. E11 reuses this story, then FT-112 and FT-142.
+child's biological parents when a blended family is added. All existing data is
+now confirmed disposable test data: incompatible records may be discarded instead
+of preserved or reviewed. E11 reuses this story, then FT-112 and FT-142.
 
 `Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
 
@@ -5205,8 +5221,9 @@ relationships to the two adults in a family, without falsifying either relations
   adding a second parent must not copy the first parent's type without confirmation.
 - Specify how replacing/removing a union partner affects that partner's child
   details: no assertion may silently transfer to a different person or disappear.
-- Document migration and old-client read/write compatibility, branch/home-branch
-  traversal, side shortcuts, duplicate scoring, and merge conflict semantics.
+- Document the test-data reset/discard approach and current API contract,
+  branch/home-branch traversal, side shortcuts, duplicate scoring and merge conflict semantics.
+  Legacy-client compatibility and legacy-value backfills are not required.
   Preserve existing access rules unless the user approves a separate change.
 - Define how activity, revert, proposals, and future GEDCOM mapping identify these
   facts. Implementing GEDCOM import/export remains FT-031/FT-032.
@@ -5216,40 +5233,42 @@ relationships to the two adults in a family, without falsifying either relations
   more-than-two-biological-parents warning counted per parent.
 
 **Verification:** core tests for mixed parent types, one parent, multiple families,
-role reversal, self-parenting/cycles, partner replacement, legacy values, and merge
-conflicts. Update the approved decision and architecture documentation.
+role reversal, self-parenting/cycles, partner replacement and merge conflicts.
+No legacy-value preservation tests are required. Update the approved decision and architecture documentation.
 
 #### FT-112 — Migrate and persist parent-specific relationship types
 
-**Legacy policy confirmed (user, 2026-12-04; E11):** preserve the old family-level
-value for reference and mark parent-specific types unconfirmed until reviewed.
-Do not copy the legacy value into two confirmed parent assertions. FT-111 still
-defines the detailed migration/compatibility contract before this story is built.
+**Test-data policy (latest user decision, 2026-12-04; E11):** existing data is
+all test data and can be discarded if incompatible or erroneous. This supersedes
+the earlier preservation/unconfirmed policy. No legacy-value backfill or review
+workflow is required; FT-111 defines the parent-specific model and API contract.
 
-`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111 and approved legacy-data treatment.
+`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
 
-**User story.** As an existing tree owner, I keep all recorded family information
-when the new relationship model is introduced, without invented genealogy.
+**User story.** As a tree owner, I can persist independent parent-specific
+relationships reliably; obsolete test data need not be carried into the new model.
 
 **Acceptance criteria:**
 
 - Add new Flyway migrations only; represent the agreed parent-specific facts with
   same-tree constraints and stable identities/versions as needed by FT-111.
-- Preserve legacy family links, types, citations, and audit/proposal history.
-  Follow the agreed provenance/unconfirmed policy; ambiguous legacy values are
-  not silently turned into two independently confirmed parent relationships.
+- Discard incompatible test records or reset the test database if needed; do not
+  build legacy-value preservation, provenance backfills or a review workflow.
+  Never invent parent-specific assertions from ambiguous old family values.
 - Implement repositories and read projections for new and existing records; show
   mixed types accurately on tree/person views without leaking hidden people.
 - Update topology writers, union-partner edits/deletes, person merges, and cache
   invalidation so no parent detail points at an adult outside its family record.
-- Define deployment ordering and old-client compatibility. Unsafe legacy writes
-  must be refused clearly rather than flattening different parent types.
+- Document the schema deployment and any test-data reset/discard step. Keep the
+  current API safe against writes that would flatten different parent types;
+  supporting old client versions is not a requirement for this test-data rollout.
 - Keep the database reference as the actual applied design, adding migration and
   verification details when this work ships, not while it is still a draft.
 
-**Verification:** Testcontainers migration tests on representative legacy records,
-fresh-install tests, tenant foreign-key failures, redacted reads, and merge/delete
-regressions. Verify the agreed legacy assertions survive byte-for-byte where required.
+**Verification:** Testcontainers fresh-schema and schema-application tests,
+tenant foreign-key failures, redacted reads, and merge/delete regressions.
+Verify any reset/discard procedure against synthetic test data; byte-for-byte
+legacy preservation is not required.
 
 #### FT-113 — Save a new family and child link in one step
 
@@ -5570,7 +5589,7 @@ and leaves the documentation accurate.
   families for one child, *Add sibling* for a full sibling and for a half-sibling
   with a different second parent (linked to Ana + Pedro, not Ana + Luis), an
   off-canvas person, edit and unlink.
-  Milestone B adds mixed parent types and the legacy-data cases.
+  Milestone B adds mixed parent types and the agreed test-data reset/discard cases.
 - Spot-check one out-of-branch save with sharing on (queued, not drawn as saved),
   the offline refusal, and the old *Link child* path's removal once its replacement
   passes.
@@ -6116,17 +6135,19 @@ stories are reused, with five new stories completing the scope.
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
 family membership remains grouped through Union/UnionChild. Creating a blended
-family or changing a stepparent must not replace biological parents. Preserve old
-family-level values for reference, with each parent's type unconfirmed until
-reviewed (user's explicit answer, 2026-12-04). No guessing from partner order, sex,
-or the latest edit. Selection opens the side panel. The calendar control belongs
+family or changing a stepparent must not replace biological parents. The latest
+user decision (2026-12-04) confirms all existing data is disposable test data:
+incompatible or erroneous records may be discarded, or the test database reset.
+This supersedes the earlier preserve-and-review policy; legacy backfills and a
+legacy-review UI are not required. No guessing from partner order, sex or the
+latest edit, and no data is erased by this planning change. Selection opens the side panel. The calendar control belongs
 inside the date field and its muted example follows the effective date format.
 
 **Reused stories:** [FT-111](#ft-111--model-each-parents-relationship-to-a-child)
 and [FT-112](#ft-112--migrate-and-persist-parent-specific-relationship-types) remain
 E8 Milestone B stories and prerequisites here; do not implement a second model or
-migration. Their legacy-treatment question is now answered as above. Detailed
-schema, compatibility and partner-change contracts still belong to FT-111.
+schema work. Their legacy-treatment question is settled by the test-data policy
+above. Detailed schema, current API and partner-change contracts belong to FT-111.
 
 **Suggested sequence:** investigate FT-144 and FT-146 first because one risks
 incorrect dates and the other blocks photos; FT-143 and FT-145 are independent.
@@ -6143,12 +6164,12 @@ As a user building a blended family, I can describe and see each child's relatio
 **Acceptance criteria:**
 - Ask for a separate relationship type for each named parent in create/edit flows; no automatic type for the other parent.
 - Show mixed types correctly in family details, the person page, selected-person panel and relevant tree labels/side shortcuts.
-- Show legacy family values for reference and make unconfirmed parent types clear; allow explicit review.
+- Do not require a legacy-value display or confirmation workflow; incompatible test data may be discarded. New parent types must still be chosen explicitly.
 - Editing Ana's type does not change Luis's, other children, or any biological-family connection.
 - Example: Sofia remains the biological child of Ana and Pedro, while also belonging to Ana + Luis as biological to Ana and step to Luis. Adding another child with opposite types changes nothing for Sofia.
 - Keep EN/ES strings, hidden-person protection, keyboard/touch access, previews and applied-versus-proposed behavior.
 
-**Verification:** core/controller and rendered UI regressions for the example, opposite types for siblings, one parent, legacy review, save/reload, retry, stale edits and queued changes. Walk through the web flow and Android; record iOS limitations.
+**Verification:** core/controller and rendered UI regressions for the example, opposite types for siblings, one parent, save/reload, retry, stale edits and queued changes. Walk through the web flow and Android; record iOS limitations.
 
 #### FT-143 — Open the side panel when a tree target is selected
 

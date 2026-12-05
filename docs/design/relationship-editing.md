@@ -369,8 +369,10 @@ in both parent slots is refused (direct and half-sibling); choosers leave out pe
 already chosen; offline person creation changes nothing; changing an adoptive link to
 biological warns for a third biological parent.
 
-Milestone B adds: mixed parent types (biological to Ana, step to Luis), the legacy
-family-level values, and editing one parent's type without changing the other's.
+Milestone B adds: mixed parent types (biological to Ana, step to Luis), any needed
+test-data reset/discard procedure, and editing one parent's type without changing
+the other's. The user confirmed on 2026-12-04 that existing data is disposable;
+legacy-value preservation and a legacy-review workflow are not required.
 
 ## 8. Accessibility checklist (every surface)
 
