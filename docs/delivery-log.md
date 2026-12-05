@@ -9,6 +9,93 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-05 — FT-121 Milestone A walkthrough (web), two fixes
+
+Status: **In progress** on `claude/FT-121-milestone-a-walkthrough`. The web walkthrough
+is done; the Android walkthrough is waiting for the user's run on a device, iOS (FT-118,
+needs a Mac) is **deferred, not passed**, and Milestone B's walkthrough comes later. The user
+asked to run Android themselves, defer iOS, fix both defects in this story, and enable sharing
+for S16/S20 (2026-12-04/05).
+
+**How it was walked.** Chrome on the local stack (Wasm dev server, `:server:run`, Keycloak
+26.7.1), 2560×1351 viewport, on two seeded trees ("Walkthrough EN": Ana, Luis, Carlos, Elena,
+Pedro, Sofía, Tomás, Rosa; "Recorrido ES", the same people), as the owner, and for S16/S20 as a
+second local test account invited as CONTRIBUTOR on Carlos's descendants with partners, later
+changed to VIEWER (`INVITATIONS_ENABLED=true`). Spanish was walked by setting the page's
+`navigator.language` to `es-ES` (the UI follows `Locale.current` without a reload). Offline was
+simulated by making the page's `fetch` reject `/api/` calls. Results by scenario of
+[§7](design/relationship-editing.md#7-walkthrough-scenarios-ft-121-release-checks):
+
+| Scenario | Web (EN) | Notes |
+| --- | --- | --- |
+| S1 partnership only | Pass | Partnership 1975, not ended; dashed "Draft" preview, then saved. |
+| S2 child of two parents | Pass (EN, ES) | *Pick on tree* banner; *New person…* with "about 1985" / "hacia 1985". |
+| S3 one parent | Pass | "Family of Pedro Gómez"; no invented second parent. |
+| S4 adoptive family | **Fail → fixed** | Saved as Adopted with no biological-parent warning, but the line was solid and unlabelled; now dashed and labelled (below). |
+| S5 foster family | Not walked separately | Same path as S4; the same fix applies (rendered test covers STEP/FOSTER). |
+| S6 repeated partnership | Pass | Existing-partnership note, Marriage 2015 saved, "Which family?", "Which one did you mean?" on the shared dot. |
+| S7 off-canvas person | Pass | "Not in this view: …"; drawn once the view includes them. |
+| S8 duplicate while typing | Pass | "Already in the tree? Use Pedro Gómez" once the given name is complete; draft kept. |
+| S9 full sibling | Pass | Joins the siblings' family. |
+| S10 half-sibling | Pass (EN, ES) | Choosing the full siblings' other parent is blocked; Ana + Pedro family created, not Ana + Luis. |
+| S11 drag between people | Pass | Both directions ask the same named question; cancelling a drop-filled draft asks nothing. |
+| S12 drop on a family | Pass | "Add a child to the family of …", partner preselected. |
+| S13 drop on empty canvas | Pass | *New person as …* menu → short form with life dates → editor with both people. |
+| S14 duplicate link | Pass | Refused with *View relationship*. |
+| S15 cycle | Pass | Refused with the ancestor message. |
+| S16 contributor outside the branch | Pass | Partnership: "Submitted for approval…", not drawn. Child with a new family: refused ("…Ask the tree owner to record the family first. Nothing was saved."). |
+| S17 offline save | Pass | Draft kept, one request; *Try again* saved once (API: one union). |
+| S18 Back / Escape / discard | Pass | Discard question, Escape, browser Back, search Back. The `beforeunload` prompt was not exercised (a native dialog blocks automation; FT-116 tests cover it). |
+| S19 unlink and remove | Pass (EN, ES) | Removal confirmations, offline keeps them, a partnership with children is refused; nobody deleted. |
+| S20 viewer | Pass | No Add person, Connect to…, edit buttons or handles; "You can view this family but not change it." |
+| S21 conflict | **Fail → fixed** | *Load the latest and review* then Save erased another writer's start date (lost update); fixed below. |
+| S22 ended / divorce without a date | Pass | Ended with nothing filled saves reason Unknown; clearing a divorce's date keeps the divorce. |
+
+Card dates (FT-133) showed throughout, and *Link child* is gone from every screen.
+
+- **Fix, S21 (lost update):** `RelationshipEditor.rebase` kept every field of an edited
+  partnership and sent it at the new version, so a value another writer saved meanwhile was
+  overwritten with the user's stale copy. The draft now remembers the values it loaded
+  (`loadedPartnership`, `loadedRelation`); *Load the latest and review* keeps only fields the
+  user changed (dates compared by stored value) and takes the rest, and `wasEnded`, from the
+  latest record, and a second conflict compares with what was just loaded (as
+  `PersonEditor.rebase` since PR #55). A child's relation follows the same rule.
+- **Fix, S4/S5 (contract §4):** adopted, step and foster child lines are drawn dashed (4 dp on,
+  4 dp off, the connector colour, unlike the accent-coloured 8/6 draft dashes) with the relation
+  written beside the line above the child's card ("Adopted" / "Adopción"); birth lines stay solid.
+  The label is hidden from screen readers, which already hear the relation in the line's own name.
+  FT-147's dotted ended partnerships will need a third, distinguishable pattern.
+- **Docs:** README (proposals paragraph, the FT-005 manual check, the iOS checklist) and
+  ARCHITECTURE no longer describe *Link child*; a stale strings.xml comment is renamed.
+- **Tests added:** `RelationshipEditorTest` (4: another writer's untouched change kept, the
+  user's changed date kept over the latest, a latest ending taken, a child's relation);
+  rendered `TreeCanvasTest` (the adoptive line labelled, no label on a birth line).
+- **Verified:** `./gradlew :app:shared:jvmTest --tests '*RelationshipEditorTest' --tests
+  '*TreeCanvasTest' --tests '*FamilyTreeControllerTest'` passed (30, 5, 173), then
+  `./gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:wasmJsTest` passed
+  (shared JVM 464, Android host 391, Wasm browser 373). The Wasm dev build showed the new line
+  style in the browser. Not run: server tests (no server change), the iOS build (no Mac).
+
+**Remaining limitations (for the user's review):**
+
+- **Android:** not yet walked; the user runs the checklist in the PR on a device (EN and ES).
+- **iOS (FT-118):** deferred, needs a Mac; not passed.
+- Where a child's birth and adoptive lines run down the same column, the overlapping part still
+  looks solid; the label carries the relation there.
+- Not fixed, observed outside the editor's rules: web *Sign out* returned to the app's sign-in
+  screen without ending the Keycloak session, so the next *Sign in* was silent as the same user
+  (seen twice); accepting an invitation after the tree had already answered `403` kept that
+  cached refusal until the tree was opened again from *My trees*. Candidates for their own stories.
+- Minor observations: the search field isn't focused when the search view opens; the summary
+  doesn't mention dates; the duplicate check suggests matches on surname and sex alone; the
+  pick banner for a sibling's other parent names the existing sibling; the "Draft" tag can sit
+  over a card's name; the selected-person panel's *Parents* list is unlabelled with adoptive
+  parents first; two families of the same couple share one dot (told apart by "Which one?");
+  *View relationship* from a duplicate refusal drops the draft; the first characters typed
+  right after a form opens were lost once.
+- **Next:** the user's Android run, then FT-121 closes Milestone A (Milestone B's walkthrough
+  stays in this story).
+
 ## 2026-12-04 — E11 Dotted lines for ended partnerships
 
 Status: planning only; no rendering or relationship data changed.
