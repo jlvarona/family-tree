@@ -587,6 +587,13 @@ class AuthenticatedAccessTest {
         assertEquals("2010", parents.endDate?.value)
         assertEquals(listOf(sofia to "BIRTH"), parents.children.map { it.childId to it.relation })
         assertEquals(listOf(carmen), graphUnions.getValue(grandparentsUnion).children.map { it.childId })
+        // FT-133: everyone's BIRTH and DEATH dates for the cards, without places or notes.
+        assertEquals(
+            setOf<Triple<String, String, String?>>(Triple(carmen, "BIRTH", "1955-03-12"), Triple(luis, "DEATH", "2010")),
+            graph.lifeEvents.map { Triple<String, String, String?>(it.personId, it.type, it.date?.value) }.toSet(),
+        )
+        val body = client.read("$a/graph", Actor.OWNER_A).bodyAsText()
+        assertAbsent(body, listOf("Hospital"), "owner graph life events")
     }
 
     @Test
@@ -610,7 +617,11 @@ class AuthenticatedAccessTest {
         val grandparents = unions.getValue(grandparentsUnion)
         assertEquals("1950", grandparents.startDate?.value)
         assertEquals(listOf(carmen), grandparents.children.map { it.childId })
-        assertAbsent(response.bodyAsText(), listOf("Carmen", "Sofia", "Lives in Madrid", "1980", "2010"), "member graph")
+        // FT-133: only the visible (deceased) people's life dates: Luis's death, never Carmen's birth.
+        assertEquals(listOf(luis to "2010"), graph.lifeEvents.map { it.personId to it.date?.value })
+        assertTrue(graph.lifeEvents.none { it.personId == carmen || it.personId == sofia })
+        // The parents' union end (2010) stays hidden above; Luis's own recorded death is visible to every member.
+        assertAbsent(response.bodyAsText(), listOf("Carmen", "Sofia", "Lives in Madrid", "1980", "1955", "Hospital"), "member graph")
     }
 
     @Test

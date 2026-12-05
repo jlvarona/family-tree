@@ -67,6 +67,19 @@ interface BrowserBridge {
     /** Never throws: removing is best effort, so clean-up paths can't fail. */
     fun sessionRemove(key: String)
 
+    /**
+     * FT-133: a display preference remembered on this device or browser across sessions and
+     * sign-ins (never account data). The apps' session stores already outlive the process, so
+     * they keep it there; the web overrides this with `localStorage`. Null when unset or
+     * unreadable: a preference never fails a page.
+     */
+    fun preferenceGet(key: String): String? = runCatching { sessionGet(key) }.getOrNull()
+
+    /** FT-133: remembers [preferenceGet]'s value; best effort, never throws. */
+    fun preferenceSet(key: String, value: String) {
+        runCatching { sessionSet(key, value) }
+    }
+
     /** Cryptographically secure random bytes (`crypto.getRandomValues`). */
     fun randomBytes(count: Int): ByteArray
 

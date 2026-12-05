@@ -552,4 +552,11 @@
     <string name="life_births_differ">Recorded birth dates differ</string>
     <string name="life_deaths_differ">Recorded death dates differ</string>
     <string name="life_edit_event_removed">The date you were changing (%1$s) was removed by someone else. Choose which recorded date your change applies to.</string>
+    <string name="show_dates">Show dates</string>
+    <string name="card_born">b. %1$s</string>
+    <string name="card_died">d. %1$s</string>
+    <string name="card_births_differ">b. dates differ</string>
+    <string name="card_deaths_differ">d. dates differ</string>
+    <string name="card_born_spoken">Born %1$s</string>
+    <string name="card_died_spoken">Died %1$s</string>
 </resources>

@@ -34,6 +34,12 @@ internal expect fun sessionStorageGet(key: String): String?
 internal expect fun sessionStorageSet(key: String, value: String): Boolean
 internal expect fun sessionStorageRemove(key: String)
 
+/** FT-133: `localStorage`, for display preferences kept on this browser; null when unset or blocked. */
+internal expect fun localStorageGet(key: String): String?
+
+/** FT-133: best effort; blocked storage or a full quota is ignored. */
+internal expect fun localStorageSet(key: String, value: String)
+
 /** `crypto.getRandomValues` over [count] bytes as lowercase hex, or "" if unavailable. */
 internal expect fun cryptoRandomHex(count: Int): String
 
@@ -85,6 +91,12 @@ internal class WindowBridge : BrowserBridge {
     }
 
     override fun sessionRemove(key: String) = sessionStorageRemove(key)
+
+    override fun preferenceGet(key: String): String? = localStorageGet(key)
+
+    override fun preferenceSet(key: String, value: String) {
+        localStorageSet(key, value)
+    }
 
     override fun randomBytes(count: Int): ByteArray = hexToBytes(cryptoRandomHex(count), count, "crypto.getRandomValues")
 

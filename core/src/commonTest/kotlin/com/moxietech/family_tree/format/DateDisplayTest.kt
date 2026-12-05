@@ -70,4 +70,24 @@ class DateDisplayTest {
             assertEquals(shown, values.map { DateDisplay.format(it, english, format) }, format.name)
         }
     }
+
+    @Test
+    fun yearsKeepEveryQualifierAndNeverClaimMore() {
+        mapOf(
+            "1901-03-12" to "1901",
+            "1901-03" to "1901",
+            "1890-05~" to "about 1890",
+            "[..1901]" to "before 1901",
+            // "before 1901" would exclude January to March 1901: kept as written.
+            "[..1901-03-12]" to "before 12 Mar 1901",
+            "[1890-06..]" to "after Jun 1890",
+            "[1880-03..1885-05]" to "between 1880 and 1885",
+            "[1880-03..1880-05]" to "1880",
+            "1880-02/1885-11" to "1880–1885",
+            "1880-02/.." to "from 1880",
+            "-0044-03-15" to "45 BC",
+        ).forEach { (stored, shown) -> assertEquals(shown, DateDisplay.formatYears(stored, english), stored) }
+        assertEquals("hacia 1890", DateDisplay.formatYears("1890-05-02~", spanish))
+        assertEquals("1901", DateDisplay.formatYears("1901-03-12", english, DateFormat.DAY_MONTH_YEAR))
+    }
 }

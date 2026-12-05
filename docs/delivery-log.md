@@ -9,6 +9,51 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-133 Toggle responsive life dates on tree cards
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-133-card-dates`. The user asked for FT-133 next (2026-12-04), after FT-132 merged.
+
+- **Data projection (no request per card):** the whole-tree bundle `GET …/graph` gains
+  `lifeEvents` (`:core` `LifeEventDto`: id, person, type, date; no places or notes), every
+  BIRTH and DEATH event of the people the caller can see, read in the bundle's own
+  `REPEATABLE READ` snapshot with one tree-scoped query (`EventRepository.listLifeEventsByTree`,
+  on the existing `event_tree_id_idx`); a hidden person's are never read into the response.
+  The mobile offline cache keeps the bundle as the server sent it, so it holds no more. No
+  migration.
+- **Interpretation:** `state/CardDates` builds each visible card's dates with the person page's
+  own `PersonProfile.timeline` and `lifeFacts` (so the FT-132 rule: several different recorded
+  dates show "b. dates differ", never one of them), and nothing for a placeholder whatever was
+  received.
+- **Display:** the card's second line shows "b. …  ·  d. …" (es "n." / "f.") in the account's
+  date format; when that doesn't fit the card's width (measured), the years
+  (`:core` `DateDisplay.formatYears`: "about", ranges and periods kept with years; "before"/"after"
+  a day or month kept as written, since "before 1901" would exclude early 1901), then an
+  ellipsis. Screen readers hear "Born … . Died …" in full words. With no recorded date, or with
+  dates turned off, the line is Living/Deceased/Private as before. Cards keep their size, so
+  the layout, selection, handles and the viewport don't move when dates change or are toggled.
+- **Toggle:** *Show dates* (a checkbox-like chip after the view chips, phone and wide layouts),
+  on by default, applies to every view and is remembered on that browser (`localStorage`
+  through new `BrowserBridge.preferenceGet`/`preferenceSet`; the apps keep it in their
+  persistent stores) across sign-outs; it loads nothing and saves nothing on the server
+  (`AppState.showCardDates`, `FamilyTreeController.setCardDates`).
+- **Tests added:** `:core` `DateDisplayTest` (years keep every qualifier); server
+  `AuthenticatedAccessTest` (the owner's bundle carries both life events without notes; a
+  member's carries the deceased person's death and none of the hidden people's dates);
+  `CardDatesTest` (3: recorded dates, conflicts, hidden person); a controller test (default on,
+  remembered, kept through sign-out, no request); rendered `CardDatesRenderTest` (3: full dates
+  and spoken words, years on narrow cards with "about" kept, long names, no date on a
+  placeholder, *Show dates* hides in place and is remembered).
+- **Verified:** `./gradlew :core:jvmTest :core:jsTest :core:wasmJsTest :server:test
+  :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:jsBrowserTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 138 on JVM, JS and Wasm, server 297, shared JVM
+  459, Android host 387, JS and Wasm browser 369; the JS compile, Android debug build and
+  desktop compile.
+- **Not run:** browser checks of the toggle's persistence across reloads and of zoom levels
+  against the real stack; the iOS build (no Mac).
+- **Next:** E9 is complete; the remaining backlog is on the status board.
+
 ## 2026-12-04 — FT-132 Capture optional birth and death dates
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3958,7 +4003,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (57)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (16)**
+**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (15)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4019,6 +4064,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Done |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
+| — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -4044,7 +4090,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
 | — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
 | — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
@@ -4057,7 +4102,7 @@ were done first at the user's request (2026-12-04); the remaining drafts have no
 execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
 sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
 (date-format preference, done 2026-12-04) → FT-131 (picker and entry, done 2026-12-04) →
-FT-132 (life dates, done 2026-12-04) → FT-133.
+FT-132 (life dates, done 2026-12-04) → FT-133 (dates on tree cards, done 2026-12-04).
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -5768,7 +5813,7 @@ failure/retry and privacy regression coverage for any API changes.
 
 #### FT-133 — Toggle responsive life dates on tree cards
 
-`Draft · P2 · E9` · **Depends on:** FT-132; reuse existing events for previously recorded facts.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-133-toggle-responsive-life-dates-on-tree-cards)) · **Depends on:** FT-132; reuse existing events for previously recorded facts.
 
 **User story.** As a tree viewer, I can see recorded birth/death dates on cards and
 hide them when I want a simpler tree.

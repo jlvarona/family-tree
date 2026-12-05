@@ -15,6 +15,8 @@ import org.jetbrains.exposed.v1.core.ResultRow
 import org.jetbrains.exposed.v1.core.SortOrder
 import org.jetbrains.exposed.v1.core.and
 import org.jetbrains.exposed.v1.core.eq
+import org.jetbrains.exposed.v1.core.inList
+import org.jetbrains.exposed.v1.core.isNotNull
 import org.jetbrains.exposed.v1.core.vendors.ForUpdateOption
 import org.jetbrains.exposed.v1.jdbc.deleteWhere
 import org.jetbrains.exposed.v1.jdbc.insert
@@ -32,6 +34,13 @@ object EventRepository {
 
     fun listByPerson(treeId: Uuid, personId: Uuid): List<Event> = transaction {
         EventTable.selectAll().where { (EventTable.personId eq personId) and (EventTable.treeId eq treeId) }
+            .map { it.toEvent() }
+    }
+
+    /** FT-133: every person's BIRTH and DEATH events in the tree, in one query. */
+    fun listLifeEventsByTree(treeId: Uuid): List<Event> = transaction {
+        EventTable.selectAll()
+            .where { (EventTable.treeId eq treeId) and EventTable.personId.isNotNull() and (EventTable.type inList listOf("BIRTH", "DEATH")) }
             .map { it.toEvent() }
     }
 

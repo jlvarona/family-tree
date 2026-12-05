@@ -92,7 +92,7 @@ class FamilyTreeController(
      */
     private val offline: OfflineCache? = null,
 ) {
-    private val _state = MutableStateFlow(AppState())
+    private val _state = MutableStateFlow(AppState(showCardDates = bridge.preferenceGet(CARD_DATES_KEY) != CARD_DATES_OFF))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     /**
@@ -147,7 +147,7 @@ class FamilyTreeController(
         // FT-116: signing out leaves the page at once; a draft it drops never asks first.
         bridge.setLeaveWarning(false)
         resetSession()
-        _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route)
+        _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route, showCardDates = _state.value.showCardDates)
         session.signOut()
     }
 
@@ -363,6 +363,17 @@ class FamilyTreeController(
      * Hides the tree screen's side panel (wider layouts). Selection, zoom, scrolling and an
      * open draft stay as they are; nothing is saved or discarded.
      */
+    /**
+     * FT-133: shows or hides the dates on tree cards in every view, remembered on this device or
+     * browser. Presentation only: nothing is loaded or saved on the server, and the layout (so
+     * the viewport) stays as it is, since cards keep their size.
+     */
+    fun setCardDates(shown: Boolean) {
+        if (_state.value.showCardDates == shown) return
+        _state.update { it.copy(showCardDates = shown) }
+        bridge.preferenceSet(CARD_DATES_KEY, if (shown) CARD_DATES_ON else CARD_DATES_OFF)
+    }
+
     fun hideSidebar() = setSidebarCollapsed(true)
 
     /** Shows the side panel again; with a draft open this is *Resume editing*. */
@@ -1855,7 +1866,7 @@ class FamilyTreeController(
             // FT-022: before anything loads, so every answer is kept for this account only.
             offline?.onSignedIn(auth.subject)
             val route = currentRoute()
-            _state.value = AppState(auth = auth, route = route)
+            _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates)
             loadAccount()
             showRoute(route)
         } else {
@@ -1864,7 +1875,7 @@ class FamilyTreeController(
             // FT-022: signed out or ended: nothing of the session stays on the device.
             // Starting and Redirecting are on the way to a session, not the end of one.
             if (auth is AuthState.SignedOut) offline?.onSignedOut()
-            _state.value = AppState(auth = auth, route = currentRoute())
+            _state.value = AppState(auth = auth, route = currentRoute(), showCardDates = _state.value.showCardDates)
         }
     }
 
@@ -2525,6 +2536,11 @@ class FamilyTreeController(
     }
 
     companion object {
+        /** FT-133: the [BrowserBridge.preferenceGet] key and values of [AppState.showCardDates]. */
+        internal const val CARD_DATES_KEY = "family-tree.card-dates"
+        internal const val CARD_DATES_ON = "shown"
+        internal const val CARD_DATES_OFF = "hidden"
+
         /** Images kept for display at once (FT-008); the least recently used is dropped first. */
         internal const val MAX_CACHED_PHOTOS = 40
 

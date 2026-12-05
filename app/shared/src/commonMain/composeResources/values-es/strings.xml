@@ -552,4 +552,11 @@
     <string name="life_births_differ">Las fechas de nacimiento registradas no coinciden</string>
     <string name="life_deaths_differ">Las fechas de defunción registradas no coinciden</string>
     <string name="life_edit_event_removed">Otra persona eliminó la fecha que estabas cambiando (%1$s). Elige a qué fecha registrada se aplica tu cambio.</string>
+    <string name="show_dates">Mostrar fechas</string>
+    <string name="card_born">n. %1$s</string>
+    <string name="card_died">f. %1$s</string>
+    <string name="card_births_differ">n. fechas distintas</string>
+    <string name="card_deaths_differ">f. fechas distintas</string>
+    <string name="card_born_spoken">Nacimiento: %1$s</string>
+    <string name="card_died_spoken">Defunción: %1$s</string>
 </resources>

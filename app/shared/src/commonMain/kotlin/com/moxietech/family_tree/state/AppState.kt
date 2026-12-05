@@ -358,6 +358,12 @@ data class DuplicateMatch(val personId: String, val name: String?)
  */
 data class AppState(
     val auth: AuthState = AuthState.Starting,
+    /**
+     * FT-133: whether tree cards show recorded birth and death dates (on unless the user hid
+     * them). A presentation preference kept on this device or browser
+     * ([BrowserBridge.preferenceGet]); it outlives sessions and changes no data or permission.
+     */
+    val showCardDates: Boolean = true,
     val route: Route = Route.Trees,
     val account: Loadable<AccountDto> = Loadable.Loading,
     val trees: Loadable<List<TreeDto>> = Loadable.Loading,
