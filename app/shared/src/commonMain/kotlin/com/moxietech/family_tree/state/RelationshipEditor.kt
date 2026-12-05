@@ -554,6 +554,7 @@ object RelationshipEditor {
      * and the next Save is a new one (a new request ID). Creating keeps every choice. Editing
      * keeps only the values the user changed from what was loaded; every other value comes from
      * the latest record, so another writer's change is never written back over (FT-121, S21).
+     * The ending (ended, end date, end reason) is kept or taken as one unit.
      */
     fun rebase(draft: RelationshipDraft, graph: TreeGraphDto): RelationshipDraft {
         val rebased = when (val target = draft.editing) {
@@ -562,18 +563,20 @@ object RelationshipEditor {
                 val loaded = draft.loadedPartnership ?: latest
                 val typed = draft.partnership
                 fun <T> keep(field: (PartnershipFields) -> T): T = if (field(typed) != field(loaded)) field(typed) else field(latest)
-                fun date(field: (PartnershipFields) -> DateFieldValue): DateFieldValue {
-                    val mine = field(typed)
-                    return if (mine.invalid || mine.iso != field(loaded).iso) mine else field(latest)
-                }
+                fun dateChanged(field: (PartnershipFields) -> DateFieldValue): Boolean =
+                    field(typed).let { it.invalid || it.iso != field(loaded).iso }
+                // PR #67 review: the ending (ended, end date, end reason) is one answer. Taken field by
+                // field, a latest "not ended" could hide an end date the user changed, and the save would drop it.
+                val endingChanged = typed.ended != loaded.ended || typed.endReason != loaded.endReason || dateChanged { it.endDate }
+                val ending = if (endingChanged) typed else latest
                 draft.copy(
                     editing = target.copy(version = union.version),
                     partnership = PartnershipFields(
                         type = keep { it.type },
-                        startDate = date { it.startDate },
-                        ended = keep { it.ended },
-                        endDate = date { it.endDate },
-                        endReason = keep { it.endReason },
+                        startDate = if (dateChanged { it.startDate }) typed.startDate else latest.startDate,
+                        ended = ending.ended,
+                        endDate = ending.endDate,
+                        endReason = ending.endReason,
                     ),
                     wasEnded = latest.ended == true,
                     loadedPartnership = latest,

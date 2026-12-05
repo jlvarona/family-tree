@@ -212,6 +212,40 @@ class RelationshipEditorTest {
         assertEquals(UnionEndReason.DIVORCE, plan.endReason)
     }
 
+    private val endedAl = base.withUnion("AL") {
+        it.copy(endDate = GedcomDateDto("2000", "2000-01-01", "2000-12-31"), endReason = "DIVORCE", version = 2)
+    }
+
+    @Test
+    fun s21AChangedEndDateSurvivesALatestNotEnded() {
+        // PR #67 review: the user moves the end date while someone else marks the partnership not ended.
+        val draft = open(EditorStart.EditPartnership("AL"), endedAl).with(EditorAction.SetEndDate("2002"), graph = endedAl)
+        val latest = endedAl.withUnion("AL") { it.copy(endDate = null, endReason = null, version = 4) }
+        val rebased = RelationshipEditor.rebase(draft, latest)
+        assertEquals(true, rebased.partnership.ended, "the ending is kept as one answer")
+        val plan = rebased.check(latest).plan as SavePlan.UpdatePartnership
+        assertEquals("2002", plan.endDate)
+        assertEquals(UnionEndReason.DIVORCE, plan.endReason)
+        assertEquals(4, plan.version)
+    }
+
+    @Test
+    fun s21ClearingTheEndingSurvivesALatestEndDate() {
+        val draft = open(EditorStart.EditPartnership("AL"), endedAl).with(EditorAction.SetEnded(false), graph = endedAl)
+        val latest = endedAl.withUnion("AL") { it.copy(endDate = GedcomDateDto("2005", "2005-01-01", "2005-12-31"), version = 4) }
+        val plan = RelationshipEditor.rebase(draft, latest).check(latest).plan as SavePlan.UpdatePartnership
+        assertNull(plan.endDate)
+        assertNull(plan.endReason)
+    }
+
+    @Test
+    fun s21AnUntouchedEndingIsTakenWholeFromTheLatest() {
+        val draft = open(EditorStart.EditPartnership("AL"), endedAl).with(EditorAction.SetType(UnionType.PARTNERS), graph = endedAl)
+        val latest = endedAl.withUnion("AL") { it.copy(endDate = null, endReason = "SEPARATION", version = 4) }
+        val rebased = RelationshipEditor.rebase(draft, latest)
+        assertEquals(PartnershipFields(UnionType.PARTNERS, ended = true, endReason = UnionEndReason.SEPARATION), rebased.partnership)
+    }
+
     @Test
     fun s21ReloadingAChildLinkKeepsOnlyAChangedRelation() {
         val adoptive = base.copy(unions = base.unions + union("E", "elena", null).copy(children = listOf(UnionChildDto("sofia", "ADOPTED", 7))))

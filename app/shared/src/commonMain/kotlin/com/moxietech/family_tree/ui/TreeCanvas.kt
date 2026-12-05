@@ -355,9 +355,7 @@ internal fun TreeCanvas(
                         }
                     }
                 }
-                layout.families.forEach { family ->
-                    family.children.filter { isDashedChildLine(it.relation) }.forEach { ChildLineLabel(it) }
-                }
+                remember(layout) { childLineLabels(layout) }.forEach { ChildLineLabel(it) }
                 layout.families.forEach { family ->
                     family.children.forEach { link ->
                         ChildLinkTarget(link, labels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
@@ -613,15 +611,32 @@ private fun FocusRing() {
 internal fun isDashedChildLine(relation: String): Boolean = relation != ChildRelation.BIRTH.name
 
 /**
- * The relation written beside a non-biological child's line, just above the child's card, so
- * the dashes don't carry it alone. Screen readers already hear it in the line's own name.
+ * One label per child with non-biological lines: every line into a child ends at the same point
+ * on its card, so the child's distinct relations are listed together ("Adopted · Foster", in the
+ * order of the families) instead of one label per line painting over another (PR #67 review).
+ * [x], [y]: the lines' end (the top centre of the child's card), in layout units.
+ */
+internal data class ChildLineLabelSpec(val childId: String, val x: Float, val y: Float, val relations: List<ChildRelation>)
+
+internal fun childLineLabels(layout: TreeLayout): List<ChildLineLabelSpec> =
+    layout.families.flatMap { it.children }
+        .filter { isDashedChildLine(it.relation) }
+        .groupBy { it.childId }
+        .mapNotNull { (childId, links) ->
+            val relations = links.mapNotNull { link -> ChildRelation.entries.firstOrNull { it.name == link.relation } }.distinct()
+            val end = links.first().line
+            relations.takeIf { it.isNotEmpty() }?.let { ChildLineLabelSpec(childId, end.x2, maxOf(end.y1, end.y2), it) }
+        }
+
+/**
+ * The relations written beside a child's non-biological lines, just above the child's card, so
+ * the dashes don't carry them alone. Screen readers already hear each in its line's own name.
  */
 @Composable
-private fun ChildLineLabel(link: PlacedChildLink) {
-    val relation = ChildRelation.entries.firstOrNull { it.name == link.relation } ?: return
-    val s = link.line
+private fun ChildLineLabel(label: ChildLineLabelSpec) {
+    val names = label.relations.map { stringResource(relationName(it)) }
     Text(
-        stringResource(relationName(relation)),
+        names.joinToString(" · "),
         fontSize = 11.sp,
         color = Palette.muted,
         maxLines = 1,
@@ -630,7 +645,7 @@ private fun ChildLineLabel(link: PlacedChildLink) {
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints)
                 layout(placeable.width, placeable.height) {
-                    placeable.place((s.x1 + 4f).dp.roundToPx(), (maxOf(s.y1, s.y2) - 2f).dp.roundToPx() - placeable.height)
+                    placeable.place((label.x + 4f).dp.roundToPx(), (label.y - 2f).dp.roundToPx() - placeable.height)
                 }
             }
             .background(Palette.surface, RoundedCornerShape(4.dp))
