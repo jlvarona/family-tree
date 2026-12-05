@@ -184,4 +184,34 @@ class DateInputTest {
             assertEquals("1750-03-10", value.iso)
         }
     }
+    @Test
+    fun clearingTheFieldClearsTheCalendarSoTheSameDayCanBePickedAgain() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("1901-03-12"))
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNode(hasSetTextAction() and hasText("12/03/1901", substring = true)).performTextClearance()
+            waitForIdle()
+            assertNull(value.iso)
+            onNodeWithText("Tuesday, March 12, 1901").performClick()
+            waitForIdle()
+            assertEquals("1901-03-12", value.iso, "picked again after clearing")
+            onNode(hasSetTextAction()).assertTextContains("12/03/1901", substring = true)
+        }
+    }
+
+    @Test
+    fun anUnreadableFieldAlsoClearsTheCalendarSelection() = inLocale("en") {
+        runComposeUiTest {
+            field(DateFieldValue.stored("1901-03-12"))
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNode(hasSetTextAction() and hasText("12/03/1901", substring = true)).performTextClearance()
+            onNode(hasSetTextAction() and hasText("Start date", substring = true)).performTextInput("sometime")
+            waitForIdle()
+            onNodeWithText("Tuesday, March 12, 1901").performClick()
+            waitForIdle()
+            assertEquals("1901-03-12", value.iso)
+        }
+    }
 }

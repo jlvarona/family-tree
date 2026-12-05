@@ -103,6 +103,13 @@ Status: **Done** (story complete; awaiting the user's review) on
     and the picked day is in 1800), and Go to year 1750.
   - Re-verified: core 133 on JVM, JS and Wasm; shared JVM 433; Android host 368; JS and
     Wasm browser 350; the JS compile, the Android debug build and the desktop compile.
+- **PR #54 second review fix (calendar selection):** when the field was cleared (or became
+  unreadable or out of the calendar's years), the open calendar kept its old selection, so
+  picking that same day changed nothing and the field stayed empty. Such a field now clears
+  the calendar's selection, leaving the month shown, and a programmatic sync never counts as
+  a user's pick. `ui/DateInputTest` (10) adds clear-then-reselect and unreadable-then-reselect;
+  both fail without the fix. Re-verified: shared JVM 435, Android host 368, JS and Wasm
+  browser 350, the JS compile.
 - **Next:** FT-132 (optional birth and death dates, with this input), then FT-133.
 
 ## 2026-12-04 — FT-141 Choose a preferred date format on the account

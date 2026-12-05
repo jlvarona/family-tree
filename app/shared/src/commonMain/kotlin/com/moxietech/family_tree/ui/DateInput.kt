@@ -120,8 +120,14 @@ internal fun DateInput(
             )
             // PR #54 review: a valid date typed while the calendar is open moves it there; a day is
             // selected only for an exact date, so a year or a month alone fills nothing in.
+            // An empty, unreadable or out-of-range field clears the selection (PR #54 review), so picking
+            // the day that was selected before is a new choice; the month shown stays where it was.
             LaunchedEffect(single) {
-                val target = single?.takeIf { it.year in CALENDAR_YEARS } ?: return@LaunchedEffect
+                val target = single?.takeIf { it.year in CALENDAR_YEARS }
+                if (target == null) {
+                    state.selectedDateMillis = null
+                    return@LaunchedEffect
+                }
                 millis(target.year, target.month ?: 1, 1)?.let { state.displayedMonthMillis = it }
                 state.selectedDateMillis = target.day?.let { millis(target.year, target.month!!, it) }
             }
