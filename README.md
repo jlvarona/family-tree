@@ -498,8 +498,9 @@ with the proposal) instead of refused.
 - `POST …/proposals/{proposalId}/reject` with `{version}` (reviewers) and
   `POST …/proposals/{proposalId}/withdraw` with `{version}` (the proposer).
 
-In the web client, contributors get Add person and Link child on the tree screen. A
-queued union or child link closes the form with a notice. "Change proposals" in the
+In the web client, contributors get Add person and the relationship editor (*Connect to…*,
+*Add partner / parent / child / sibling*) on the tree screen. A queued relationship closes
+the editor with "Submitted for approval" and isn't drawn. "Change proposals" in the
 toolbar (or the notice) opens the review panel.
 
 ## Running a local copy end to end
@@ -612,8 +613,11 @@ English otherwise. To check the Spanish strings, put Spanish first in the browse
 language settings and reload.
 
 **Manual check (FT-005 acceptance).** With a fresh tree:
-1. Sign in, create a tree and add three people. Open *Link child*, choose the parents,
-   choose an existing union or create one with the appropriate type, then select the child.
+1. Sign in, create a tree and add three people. Select one parent and choose *Add child*:
+   pick the other parent (*Search the tree…* or *Pick on tree*), the child and the
+   relationship to the family (*Biological*), then *Save*. The relationship editor's full
+   scenario list (S1–S22) is in [docs/design/relationship-editing.md](docs/design/relationship-editing.md#7-walkthrough-scenarios-ft-121-release-checks);
+   the Milestone A walkthrough results are in [FT-121](docs/delivery-log.md#ft-121--relationship-workflow-walkthrough-per-milestone).
 2. Reload. The tab signs back in and the full tree shows the parents joined, with the
    child below.
 3. Select the child, choose *Center tree here*, then *Ancestors*; select a parent and
@@ -765,7 +769,7 @@ Manual check (the Android steps, adapted):
    *Cancel* in the sheet returns to the sign-in screen.
 2. Open a tree: scroll with one finger, pinch to zoom (Option-drag in the simulator). Tap a
    person: the bottom sheet; swipe it down to close it. The toolbar row scrolls sideways
-   to *Add person* and *Link child*.
+   to *Add person* and *Connect to…*.
 3. Swipe from the left edge: closes an open pane or the bottom sheet first, then goes back
    a screen (person page, tree, tree list). *My trees* and *Back to tree* do the same.
 4. Quit the app (swipe it away) and start it again: it opens signed in. With the Mac's

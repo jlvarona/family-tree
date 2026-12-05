@@ -49,6 +49,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -284,7 +285,14 @@ internal fun TreeCanvas(
                         strokeWidth = width,
                         pathEffect = effect,
                     )
-                    layout.segments.forEach { line(it, Palette.connector, stroke) }
+                    // FT-121 (contract §4): a non-biological child's line is dashed, and labelled below.
+                    val dotted = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                    layout.families.forEach { family ->
+                        family.lines.forEach { line(it, Palette.connector, stroke) }
+                        family.children.forEach { link ->
+                            line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.relation) })
+                        }
+                    }
                     highlighted.forEach { line(it, Palette.accent, 4.dp.toPx()) }
                     val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                     draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
@@ -347,6 +355,7 @@ internal fun TreeCanvas(
                         }
                     }
                 }
+                remember(layout) { childLineLabels(layout) }.forEach { ChildLineLabel(it) }
                 layout.families.forEach { family ->
                     family.children.forEach { link ->
                         ChildLinkTarget(link, labels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
@@ -596,6 +605,52 @@ private fun Modifier.keyboardTarget(
 @Composable
 private fun FocusRing() {
     Box(Modifier.fillMaxSize().border(BorderStroke(2.dp, Palette.accent), RoundedCornerShape(50)))
+}
+
+/** FT-121 (contract §4): adopted, step and foster children's lines are dashed and labelled; birth lines stay solid. */
+internal fun isDashedChildLine(relation: String): Boolean = relation != ChildRelation.BIRTH.name
+
+/**
+ * One label per child with non-biological lines: every line into a child ends at the same point
+ * on its card, so the child's distinct relations are listed together ("Adopted · Foster", in the
+ * order of the families) instead of one label per line painting over another (PR #67 review).
+ * [x], [y]: the lines' end (the top centre of the child's card), in layout units.
+ */
+internal data class ChildLineLabelSpec(val childId: String, val x: Float, val y: Float, val relations: List<ChildRelation>)
+
+internal fun childLineLabels(layout: TreeLayout): List<ChildLineLabelSpec> =
+    layout.families.flatMap { it.children }
+        .filter { isDashedChildLine(it.relation) }
+        .groupBy { it.childId }
+        .mapNotNull { (childId, links) ->
+            val relations = links.mapNotNull { link -> ChildRelation.entries.firstOrNull { it.name == link.relation } }.distinct()
+            val end = links.first().line
+            relations.takeIf { it.isNotEmpty() }?.let { ChildLineLabelSpec(childId, end.x2, maxOf(end.y1, end.y2), it) }
+        }
+
+/**
+ * The relations written beside a child's non-biological lines, just above the child's card, so
+ * the dashes don't carry them alone. Screen readers already hear each in its line's own name.
+ */
+@Composable
+private fun ChildLineLabel(label: ChildLineLabelSpec) {
+    val names = label.relations.map { stringResource(relationName(it)) }
+    Text(
+        names.joinToString(" · "),
+        fontSize = 11.sp,
+        color = Palette.muted,
+        maxLines = 1,
+        modifier = Modifier
+            .semantics { hideFromAccessibility() }
+            .layout { measurable, constraints ->
+                val placeable = measurable.measure(constraints)
+                layout(placeable.width, placeable.height) {
+                    placeable.place((label.x + 4f).dp.roundToPx(), (label.y - 2f).dp.roundToPx() - placeable.height)
+                }
+            }
+            .background(Palette.surface, RoundedCornerShape(4.dp))
+            .padding(horizontal = 3.dp),
+    )
 }
 
 /** The "Draft" tag on a draft's dashed line: text, so the state doesn't rely on colour or dashes alone. */

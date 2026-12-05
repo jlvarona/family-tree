@@ -91,6 +91,29 @@ class TreeCanvasTest {
         onRoot().performTouchInput { click(Offset(x.dp.toPx(), y.dp.toPx())) }
 
     @Test
+    fun aNonBiologicalChildsLineIsDashedAndLabelled() = runComposeUiTest {
+        // FT-121 (contract §4, S4/S5): Sofía's adoptive line from Elena is labelled; her birth line is not.
+        canvas(layout, unions, people, mutableListOf())
+        onNodeWithText("Adopted").assertExists()
+        onNodeWithText("Biological").assertDoesNotExist()
+        assertTrue(isDashedChildLine("ADOPTED") && isDashedChildLine("STEP") && isDashedChildLine("FOSTER"))
+        assertTrue(!isDashedChildLine("BIRTH"), "birth lines stay solid")
+    }
+
+    @Test
+    fun aChildsSeveralNonBiologicalFamiliesShareOneReadableLabel() = runComposeUiTest {
+        // PR #67 review: Sofía, adopted by Elena and fostered by Carlos, gets one label naming both.
+        val foster = union("C", "carlos", null).copy(children = listOf(UnionChildDto("sofia", "FOSTER")))
+        val both = unions + foster
+        val cast = people + ("carlos" to person("carlos", given = "Carlos"))
+        val wide = TreeLayoutEngine.layout(GraphSlice(cast.keys.toList(), both), config)
+        assertEquals(1, childLineLabels(wide).size, "one label per child")
+        canvas(wide, both, cast, mutableListOf())
+        onNodeWithText("Adopted · Foster").assertExists()
+        onNodeWithText("Adopted").assertDoesNotExist()
+    }
+
+    @Test
     fun tappingARepeatedPartnershipsDotAsksWhichOne() = runComposeUiTest {
         val targets = mutableListOf<CanvasTarget?>()
         canvas(layout, unions, people, targets)

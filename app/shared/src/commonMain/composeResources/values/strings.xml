@@ -110,7 +110,7 @@
     <string name="cancel">Cancel</string>
     <string name="save">Save</string>
 
-    <!-- Link child -->
+    <!-- Families and child relations -->
     <string name="parent">Parent</string>
     <string name="union">Union</string>
     <string name="union_married">Marriage</string>
