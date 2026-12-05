@@ -369,8 +369,17 @@ in both parent slots is refused (direct and half-sibling); choosers leave out pe
 already chosen; offline person creation changes nothing; changing an adoptive link to
 biological warns for a third biological parent.
 
-Milestone B adds: mixed parent types (biological to Ana, step to Luis), the legacy
-family-level values, and editing one parent's type without changing the other's.
+Milestone B adds: mixed parent types (biological to Ana, step to Luis), any needed
+test-data reset/discard procedure, and editing one parent's type without changing
+the other's. The user confirmed on 2026-12-04 that existing data is disposable;
+legacy-value preservation and a legacy-review workflow are not required.
+
+**Planned correction (FT-147, user decision 2026-12-04):** draw an ended
+partnership's connector dotted and a current partnership's connector solid, using
+the existing recorded ending status. Divorce followed by remarriage must show
+the ended partnership distinctly without changing its children or parentage.
+Do not infer an ending from the newest marriage. Keep dotted saved connectors
+distinct from the dashed draft preview, including when selected.
 
 ## 8. Accessibility checklist (every surface)
 

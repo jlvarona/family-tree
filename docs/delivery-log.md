@@ -9,6 +9,58 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — E11 Dotted lines for ended partnerships
+
+Status: planning only; no rendering or relationship data changed.
+
+- Added FT-147 ([#66](https://github.com/jlvarona/family-tree/issues/66)) to E11:
+  ended partnerships use dotted connectors and current partnerships stay solid,
+  including divorce followed by remarriage. Use the existing recorded ending
+  status; do not infer an ending from the most recent partnership.
+- Keep child lines and parentage intact, distinguish dotted saved connections
+  from dashed drafts, preserve selection and respect hidden relationship metadata.
+- Code inspection: saved layout segments currently render solid, with no ending
+  style; draft and drag previews alone receive a dash effect.
+- Verification: story/epic links, board totals and documentation diff checked.
+  No application tests run for this planning change.
+
+## 2026-12-04 — E11 Test data may be discarded
+
+Status: planning clarification on `codex/E11-correction-stories`; no data erased
+and no application/schema change.
+
+- The user confirmed all existing data is test data and may be erased if erroneous
+  or incompatible. This supersedes the earlier preserve-and-review policy.
+- Simplified FT-111, FT-112 and FT-142: no legacy preservation, backfill or
+  legacy-review UI is required. A test-data reset/discard approach is sufficient.
+  Parent-specific correctness, tenant isolation and the new-Flyway-migration rule
+  remain requirements for the implementation.
+- Updated the epic, affected stories, decision table, relationship contract and
+  review PR. Story counts, priorities and implementation status are unchanged.
+- Verification: checked documentation and remote issue consistency plus
+  `git diff --check`. No application tests required for this documentation change.
+
+## 2026-12-04 — E11 Reported corrections and verification plan
+
+Status: planning only on `codex/E11-correction-stories`; no application or schema
+change. The user finished collecting corrections and requested an epic and stories.
+
+- Added E11 and five Draft stories, FT-142–FT-146, covering per-parent UI, panel
+  reopening, calendar accuracy, date-field controls/examples and photo display.
+  E11 reuses the existing E8 FT-111/FT-112 model/migration stories.
+- Published [E11 #57](https://github.com/jlvarona/family-tree/issues/57) with
+  seven linked stories (#58–#64); FT-111/FT-112 retain their existing repository IDs.
+- Initially recorded a preserve-and-review policy for old family-level types;
+  the later test-data clarification below supersedes that policy.
+- Code inspection confirms the shared child type, selection leaving the collapsed
+  state untouched, and the separate calendar button without a placeholder.
+  The wrong-month and photo reports still need reproduction; their stories specify
+  evidence and regression checks rather than claiming a cause.
+- Reviewed affected documentation: decisions and backlog updated; current architecture,
+  database reference and README setup remain accurate because no behavior changed.
+- Verification: documentation diff, story IDs, dependencies, links and board totals.
+  No application tests run for this planning change; no live browser verification claimed.
+
 ## 2026-12-04 — FT-133 Toggle responsive life dates on tree cards
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -4003,7 +4055,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (15)**
+**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (21)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4095,6 +4147,12 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
 | — | FT-138 | Find and merge people across historical names | E10 | P2 | Draft |
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
+| — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Draft |
+| — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Draft |
+| — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Draft |
+| — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Draft |
+| — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Draft |
+| — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
@@ -4124,6 +4182,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Draft — six new stories plus two reused prerequisites; test-data discard policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -5090,11 +5149,11 @@ Resolve these in FT-110/FT-111 and record approved decisions in
 2. **Parent-specific values:** proposed initial types are biological, adopted,
    step, foster, and an explicit not-yet-specified state if required. Decide how
    the editor presents a recorded parent whose relationship type is unknown.
-3. **Legacy meaning:** an existing family-level `BIRTH`/`ADOPTED`/`STEP`/`FOSTER`
-   value does not prove the type independently for both parents. Recommended
-   approach: preserve the old assertion/provenance and mark parent-specific
-   details unconfirmed until reviewed; do not silently manufacture two assertions.
-   Agree migration, legacy-client behavior, and read fallback before writing it.
+3. **Existing data (latest user decision, 2026-12-04):** all current data is
+   disposable test data. Incompatible or erroneous records may be discarded or
+   the test database reset; no legacy-preservation, backfill or review workflow
+   is required. Do not invent two parent assertions from an ambiguous old value.
+   Schema changes still use new Flyway migrations.
 4. **Traversal and permissions:** retain current family-edge branch/home-branch
    behavior by default. Distinguishing biological vs. social ancestry for views
    is a separate product decision; E8 must not silently change granted access.
@@ -5157,6 +5216,11 @@ prototype in `docs/prototypes/relationship-editing/` (see the FT-110 session ent
 
 #### FT-111 — Model each parent's relationship to a child
 
+**E11 clarification (user, 2026-12-04):** independent types must preserve each
+child's biological parents when a blended family is added. All existing data is
+now confirmed disposable test data: incompatible records may be discarded instead
+of preserved or reviewed. E11 reuses this story, then FT-112 and FT-142.
+
 `Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
 
 **User story.** As a family historian, I can record that the same child has different
@@ -5173,8 +5237,9 @@ relationships to the two adults in a family, without falsifying either relations
   adding a second parent must not copy the first parent's type without confirmation.
 - Specify how replacing/removing a union partner affects that partner's child
   details: no assertion may silently transfer to a different person or disappear.
-- Document migration and old-client read/write compatibility, branch/home-branch
-  traversal, side shortcuts, duplicate scoring, and merge conflict semantics.
+- Document the test-data reset/discard approach and current API contract,
+  branch/home-branch traversal, side shortcuts, duplicate scoring and merge conflict semantics.
+  Legacy-client compatibility and legacy-value backfills are not required.
   Preserve existing access rules unless the user approves a separate change.
 - Define how activity, revert, proposals, and future GEDCOM mapping identify these
   facts. Implementing GEDCOM import/export remains FT-031/FT-032.
@@ -5184,35 +5249,42 @@ relationships to the two adults in a family, without falsifying either relations
   more-than-two-biological-parents warning counted per parent.
 
 **Verification:** core tests for mixed parent types, one parent, multiple families,
-role reversal, self-parenting/cycles, partner replacement, legacy values, and merge
-conflicts. Update the approved decision and architecture documentation.
+role reversal, self-parenting/cycles, partner replacement and merge conflicts.
+No legacy-value preservation tests are required. Update the approved decision and architecture documentation.
 
 #### FT-112 — Migrate and persist parent-specific relationship types
 
-`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111 and approved legacy-data treatment.
+**Test-data policy (latest user decision, 2026-12-04; E11):** existing data is
+all test data and can be discarded if incompatible or erroneous. This supersedes
+the earlier preservation/unconfirmed policy. No legacy-value backfill or review
+workflow is required; FT-111 defines the parent-specific model and API contract.
 
-**User story.** As an existing tree owner, I keep all recorded family information
-when the new relationship model is introduced, without invented genealogy.
+`Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
+
+**User story.** As a tree owner, I can persist independent parent-specific
+relationships reliably; obsolete test data need not be carried into the new model.
 
 **Acceptance criteria:**
 
 - Add new Flyway migrations only; represent the agreed parent-specific facts with
   same-tree constraints and stable identities/versions as needed by FT-111.
-- Preserve legacy family links, types, citations, and audit/proposal history.
-  Follow the agreed provenance/unconfirmed policy; ambiguous legacy values are
-  not silently turned into two independently confirmed parent relationships.
+- Discard incompatible test records or reset the test database if needed; do not
+  build legacy-value preservation, provenance backfills or a review workflow.
+  Never invent parent-specific assertions from ambiguous old family values.
 - Implement repositories and read projections for new and existing records; show
   mixed types accurately on tree/person views without leaking hidden people.
 - Update topology writers, union-partner edits/deletes, person merges, and cache
   invalidation so no parent detail points at an adult outside its family record.
-- Define deployment ordering and old-client compatibility. Unsafe legacy writes
-  must be refused clearly rather than flattening different parent types.
+- Document the schema deployment and any test-data reset/discard step. Keep the
+  current API safe against writes that would flatten different parent types;
+  supporting old client versions is not a requirement for this test-data rollout.
 - Keep the database reference as the actual applied design, adding migration and
   verification details when this work ships, not while it is still a draft.
 
-**Verification:** Testcontainers migration tests on representative legacy records,
-fresh-install tests, tenant foreign-key failures, redacted reads, and merge/delete
-regressions. Verify the agreed legacy assertions survive byte-for-byte where required.
+**Verification:** Testcontainers fresh-schema and schema-application tests,
+tenant foreign-key failures, redacted reads, and merge/delete regressions.
+Verify any reset/discard procedure against synthetic test data; byte-for-byte
+legacy preservation is not required.
 
 #### FT-113 — Save a new family and child link in one step
 
@@ -5533,7 +5605,7 @@ and leaves the documentation accurate.
   families for one child, *Add sibling* for a full sibling and for a half-sibling
   with a different second parent (linked to Ana + Pedro, not Ana + Luis), an
   off-canvas person, edit and unlink.
-  Milestone B adds mixed parent types and the legacy-data cases.
+  Milestone B adds mixed parent types and the agreed test-data reset/discard cases.
 - Spot-check one out-of-branch save with sharing on (queued, not drawn as saved),
   the offline refusal, and the old *Link child* path's removal once its replacement
   passes.
@@ -6051,6 +6123,172 @@ versions, supported-field round trips, reported limitations and merge/undo regre
 
 ---
 
+### E11 — Family accuracy and everyday usability corrections
+
+**Tracking:** [Epic #57](https://github.com/jlvarona/family-tree/issues/57).
+
+| Story | GitHub issue |
+| --- | --- |
+| FT-111 — Per-parent model (existing E8 story) | [#58](https://github.com/jlvarona/family-tree/issues/58) |
+| FT-112 — Persistence and legacy migration (existing E8 story) | [#59](https://github.com/jlvarona/family-tree/issues/59) |
+| FT-142 — Per-parent editor and display | [#60](https://github.com/jlvarona/family-tree/issues/60) |
+| FT-143 — Open panel on selection | [#61](https://github.com/jlvarona/family-tree/issues/61) |
+| FT-144 — Typed date/calendar accuracy | [#62](https://github.com/jlvarona/family-tree/issues/62) |
+| FT-145 — Calendar icon and format example | [#63](https://github.com/jlvarona/family-tree/issues/63) |
+| FT-146 — Photo display | [#64](https://github.com/jlvarona/family-tree/issues/64) |
+| FT-147 — Dotted ended-partnership lines | [#66](https://github.com/jlvarona/family-tree/issues/66) |
+
+**Requested:** 2026-12-04. Planning only; these are acceptance criteria for fixes,
+not claims that the application has been corrected. Existing E8 model/migration
+stories are reused, with six new stories completing the scope.
+
+| Report | Delivery stories | Verification so far |
+| --- | --- | --- |
+| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
+| Selecting something should reopen the hidden side panel | FT-143 | Controller selection changes do not clear the collapsed state |
+| Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | Report retained exactly; root cause and browser reproduction pending |
+| Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
+| Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
+| Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
+
+**Confirmed decisions:** relationships belong to each child/parent pair, while
+family membership remains grouped through Union/UnionChild. Creating a blended
+family or changing a stepparent must not replace biological parents. The latest
+user decision (2026-12-04) confirms all existing data is disposable test data:
+incompatible or erroneous records may be discarded, or the test database reset.
+This supersedes the earlier preserve-and-review policy; legacy backfills and a
+legacy-review UI are not required. No guessing from partner order, sex or the
+latest edit, and no data is erased by this planning change. Selection opens the side panel. The calendar control belongs
+inside the date field and its muted example follows the effective date format.
+Ended partnerships use dotted partner connectors, current ones solid, based on
+recorded endings rather than inferring from remarriage. Child lines retain their
+own meaning; unsaved drafts remain visibly distinct.
+
+**Reused stories:** [FT-111](#ft-111--model-each-parents-relationship-to-a-child)
+and [FT-112](#ft-112--migrate-and-persist-parent-specific-relationship-types) remain
+E8 Milestone B stories and prerequisites here; do not implement a second model or
+schema work. Their legacy-treatment question is settled by the test-data policy
+above. Detailed schema, current API and partner-change contracts belong to FT-111.
+
+**Suggested sequence:** investigate FT-144 and FT-146 first because one risks
+incorrect dates and the other blocks photos; FT-143 and FT-145 are independent.
+FT-147 is also independent. The blended-family work follows FT-111 → FT-112 → FT-142. Suggested priorities do
+not reorder the existing delivery queue. Each implementation story needs its own
+branch, relevant checks and review PR; these stories remain Draft.
+
+#### FT-142 — Edit and show biological and step relationships per parent
+
+`Draft · P1 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
+
+As a user building a blended family, I can describe and see each child's relationship to each adult independently.
+
+**Acceptance criteria:**
+- Ask for a separate relationship type for each named parent in create/edit flows; no automatic type for the other parent.
+- Show mixed types correctly in family details, the person page, selected-person panel and relevant tree labels/side shortcuts.
+- Do not require a legacy-value display or confirmation workflow; incompatible test data may be discarded. New parent types must still be chosen explicitly.
+- Editing Ana's type does not change Luis's, other children, or any biological-family connection.
+- Example: Sofia remains the biological child of Ana and Pedro, while also belonging to Ana + Luis as biological to Ana and step to Luis. Adding another child with opposite types changes nothing for Sofia.
+- Keep EN/ES strings, hidden-person protection, keyboard/touch access, previews and applied-versus-proposed behavior.
+
+**Verification:** core/controller and rendered UI regressions for the example, opposite types for siblings, one parent, save/reload, retry, stale edits and queued changes. Walk through the web flow and Android; record iOS limitations.
+
+#### FT-143 — Open the side panel when a tree target is selected
+
+`Draft · P2 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
+
+Reported: after hiding the side panel, selecting something leaves it closed.
+
+Code inspection confirms selectPerson/selectFamily update selection without clearing sidebarCollapsed.
+
+**Acceptance criteria:**
+- Selecting a person, family junction or child line opens the panel with the appropriate content, including selecting the already-selected target again.
+- Support pointer, keyboard and non-canvas family-list entry points.
+- Deselecting/clicking empty canvas or Back clearing a selection must not reopen the panel.
+- Preserve an unsaved draft and its existing dismissal/pick-on-tree rules; never replace or save a draft because a target was selected.
+- Keep explicit Hide/Show, focus return, selection, viewport and phone-sheet behavior coherent.
+
+**Verification:** controller regressions for all valid targets, reselection, deselection, unknown family target, pending removal and hidden draft; rendered wide-screen test that hides the panel then selects a target. Browser keyboard/pointer check.
+
+#### FT-144 — Keep typed dates and the calendar on the same day and month
+
+`Draft · P1 · E11` · **Depends on:** FT-131 and FT-141.
+
+Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971. Root cause has not yet been established; code inspection alone is not an end-to-end reproduction.
+
+**Acceptance criteria:**
+- Reproduce with month/day/year (or Automatic en-US); trace typed text → ISO 1971-03-13 → calendar displayed month and selected day → saved/reloaded date.
+- March 13 stays March 13 when opening, closing, picking, changing focus or reopening the form. Opening a calendar alone never changes the stored value.
+- Check calendar initialization and typed-value synchronization, month indexing, UTC/epoch conversion, pre-1970 dates and effect ordering.
+- Respect the selected format; never silently swap invalid day/month values.
+- Preserve partial dates, qualifiers, ranges and periods.
+
+**Verification:** focused core conversion and rendered picker regressions with this exact input, January/December boundaries, leap day, pre-epoch dates, and typing while the calendar is open; actual browser checks in English/Spanish and representative timezones. Record the proven cause and fix.
+
+#### FT-145 — Put a calendar icon and a format example inside the date field
+
+`Draft · P2 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
+
+Replace the separate calendar text link beneath each date input with a calendar icon inside the field, and show a muted example of the expected date format.
+
+**Acceptance criteria:**
+- Use an in-field trailing calendar icon to toggle the existing picker; remove the separate calendar link.
+- Show a gray placeholder example matching the effective account format and app language (e.g. 03/13/1971 in month/day/year, 13/03/1971 in day/month/year, 1971-03-13 in year-month-day).
+- Keep a visible field label; the placeholder is guidance, never submitted data. Keep format guidance discoverable after a value is entered.
+- Examples refresh when the account format changes; retain uncertainty guidance and localized validation.
+- Give the icon an accessible EN/ES name, expanded state, keyboard operation and touch target; maintain disabled/range semantics.
+- Apply to every shared DateInput usage without clipping at phone widths or large zoom.
+
+**Verification:** rendered tests for effective formats/languages, empty versus filled state, icon toggling/semantics, absence of the old link, invalid/partial dates and narrow layouts.
+
+#### FT-146 — Restore photo display and verify the media path end to end
+
+`Draft · P1 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
+
+User report: “I cannot show photos.” Failure scope and root cause are unconfirmed; do not assume this is only upload, only rendering, or CORS.
+
+**Acceptance criteria:**
+- Reproduce with an existing profile photo and a newly selected/uploaded supported image. Distinguish selection/preview, presigned upload, finalize, attachment, media download, byte decoding and display.
+- Compare a working control and an affected record in the same session; inspect request outcomes without exposing signed URLs, credentials or private images.
+- Check storage availability, browser-reachable public endpoint, bucket/object readiness, origin-specific CORS, content types, expired URLs and image decoding as evidence warrants.
+- Fix the proven application or configuration cause. Error messaging alone does not complete this story.
+- Display photos on supported surfaces after save/reopen/reload; failed photos leave the person page usable with a working retry.
+- Keep direct presigned S3 transfers, private-bucket authorization and living-person redaction. Never proxy image bytes through the API or widen access to solve display.
+- Update setup documentation if configuration changes are required.
+
+**Verification:** regression at the proven failing layer, storage integration and real-browser upload → display → reload using a synthetic image; existing-photo display, retry and hidden-person denial. Record platform/environment and any unavailable reproduction explicitly.
+
+---
+#### FT-147 — Draw ended partnerships with dotted lines
+
+`Draft · P2 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
+
+**Depends on:** Existing FT-113 partnership ending model and FT-115 selectable family lines; independent of FT-111/FT-112.
+
+As a user viewing a tree with past and current partnerships, I can distinguish ended relationships from current ones at a glance.
+
+User request (2026-12-04): use dotted lines for relationships that are not current, for example divorce followed by remarriage, to distinguish them from the current/final partnership.
+
+**Acceptance criteria:**
+
+- Draw an ended partnership's connector as a dotted line; draw a current partnership's connector as a solid line. Use the existing recorded ending status (end date or end reason), not union order, sex, age, a later marriage or an inferred divorce.
+- Example: Ana + Pedro, recorded as ended by divorce, is dotted; Ana + Luis, with no recorded ending, is solid. Keep both partnerships, their children and all parentage intact.
+- Keep distinct repeated partnerships between the same two people separate; each uses its own recorded status.
+- Style the partnership connector only; do not mark parent/child descent as ended or change child relationship types.
+- Make dotted ended connectors distinguishable from the existing longer dashed unsaved draft/drag previews. Selection, hover/focus, hit testing and family-details actions must remain usable.
+- Carry recorded ending status through layout/render projections in every supported tree view without changing graph topology, card positions or grant/home-branch rules.
+- Use only relationship metadata visible to the caller; do not reveal hidden ending dates/reasons through styling or infer an ending from private data.
+- Provide accessible EN/ES identification of ended/current status so the distinction does not rely only on line appearance; ensure dots remain legible at supported zoom levels.
+- Saving or reverting an ending updates the style after refresh; opening a tree offline uses its cached visible relationship data.
+
+**Verification:**
+
+- Projection/rendering tests for divorced + remarried, end reason without a date, end date without a reason, no recorded ending, repeated partnerships, hidden ending metadata and selection.
+- Check ended dotted versus draft dashed connectors, unchanged child lines, pointer/keyboard family selection, save/reload and revert.
+- Browser walkthrough at multiple zoom levels; shared/mobile checks where supported, with any iOS limits recorded.
+
+Code inspection: TreeCanvas currently draws saved junction segments without a path effect; only draft/drag lines get a dash effect. No application change is included in this planning story.
+
+---
 ## Database design
 
 PostgreSQL 16. One schema. Every tenant-owned table carries `tree_id` (`union_child`
