@@ -61,21 +61,28 @@ Card dates (FT-133) showed throughout, and *Link child* is gone from every scree
   (`loadedPartnership`, `loadedRelation`); *Load the latest and review* keeps only fields the
   user changed (dates compared by stored value) and takes the rest, and `wasEnded`, from the
   latest record, and a second conflict compares with what was just loaded (as
-  `PersonEditor.rebase` since PR #55). A child's relation follows the same rule.
+  `PersonEditor.rebase` since PR #55). A child's relation follows the same rule. PR #67 review:
+  the ending (*Ended*, end date, end reason) is kept or taken as one unit, so a changed end date
+  is never hidden by another writer's *Not ended* and dropped from the save.
 - **Fix, S4/S5 (contract §4):** adopted, step and foster child lines are drawn dashed (4 dp on,
   4 dp off, the connector colour, unlike the accent-coloured 8/6 draft dashes) with the relation
   written beside the line above the child's card ("Adopted" / "Adopción"); birth lines stay solid.
   The label is hidden from screen readers, which already hear the relation in the line's own name.
+  PR #67 review: a child's lines all end at one point, so each child gets one label listing its
+  distinct relations in family order ("Adopted · Foster"), never one label painted over another.
   FT-147's dotted ended partnerships will need a third, distinguishable pattern.
 - **Docs:** README (proposals paragraph, the FT-005 manual check, the iOS checklist) and
   ARCHITECTURE no longer describe *Link child*; a stale strings.xml comment is renamed.
-- **Tests added:** `RelationshipEditorTest` (4: another writer's untouched change kept, the
-  user's changed date kept over the latest, a latest ending taken, a child's relation);
-  rendered `TreeCanvasTest` (the adoptive line labelled, no label on a birth line).
+- **Tests added:** `RelationshipEditorTest` (7: another writer's untouched change kept, the
+  user's changed date kept over the latest, a latest ending taken, a child's relation, a changed
+  end date kept against a latest *Not ended*, a cleared ending kept against a latest end date, an
+  untouched ending taken whole); rendered `TreeCanvasTest` (2: the adoptive line labelled with no
+  label on a birth line; an adoptive and a foster family share one "Adopted · Foster" label).
 - **Verified:** `./gradlew :app:shared:jvmTest --tests '*RelationshipEditorTest' --tests
   '*TreeCanvasTest' --tests '*FamilyTreeControllerTest'` passed (30, 5, 173), then
   `./gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:wasmJsTest` passed
-  (shared JVM 464, Android host 391, Wasm browser 373). The Wasm dev build showed the new line
+  (shared JVM 464, Android host 391, Wasm browser 373); after the PR #67 review fixes, the same
+  run passed with shared JVM 468, Android host 394, Wasm browser 376. The Wasm dev build showed the new line
   style in the browser. Not run: server tests (no server change), the iOS build (no Mac).
 
 **Remaining limitations (for the user's review):**
