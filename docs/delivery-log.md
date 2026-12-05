@@ -11,9 +11,11 @@ up to date in place, not logged chronologically.
 
 ## 2026-12-05 — FT-121 Milestone A walkthrough (web), two fixes
 
-Status: **In progress** on `claude/FT-121-milestone-a-walkthrough`. The web walkthrough
-is done; the Android walkthrough is waiting for the user's run on a device, iOS (FT-118,
-needs a Mac) is **deferred, not passed**, and Milestone B's walkthrough comes later. The user
+Status: **In progress** on `claude/FT-121-milestone-a-walkthrough`. Milestone A's walkthrough
+is done on the web (below) and on Android (the user's run on a device, 2026-12-05: "Android
+seems to work fine"; scenario-by-scenario results and the language used weren't itemized);
+iOS (FT-118, needs a Mac) is **deferred, not passed**. The story stays in progress for
+Milestone B's walkthrough. The user
 asked to run Android themselves, defer iOS, fix both defects in this story, and enable sharing
 for S16/S20 (2026-12-04/05).
 
@@ -78,7 +80,8 @@ Card dates (FT-133) showed throughout, and *Link child* is gone from every scree
 
 **Remaining limitations (for the user's review):**
 
-- **Android:** not yet walked; the user runs the checklist in the PR on a device (EN and ES).
+- **Android:** walked by the user on a device with the checklist in the PR and reported
+  working; no per-scenario notes were recorded, so Android has no itemized evidence here.
 - **iOS (FT-118):** deferred, needs a Mac; not passed.
 - Where a child's birth and adoptive lines run down the same column, the overlapping part still
   looks solid; the label carries the relation there.
@@ -93,8 +96,7 @@ Card dates (FT-133) showed throughout, and *Link child* is gone from every scree
   parents first; two families of the same couple share one dot (told apart by "Which one?");
   *View relationship* from a duplicate refusal drops the draft; the first characters typed
   right after a form opens were lost once.
-- **Next:** the user's Android run, then FT-121 closes Milestone A (Milestone B's walkthrough
-  stays in this story).
+- **Next:** Milestone A is closed apart from iOS; Milestone B's walkthrough stays in this story.
 
 ## 2026-12-04 — E11 Dotted lines for ended partnerships
 
