@@ -9,6 +9,27 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — E11 Reported corrections and verification plan
+
+Status: planning only on `codex/E11-correction-stories`; no application or schema
+change. The user finished collecting corrections and requested an epic and stories.
+
+- Added E11 and five Draft stories, FT-142–FT-146, covering per-parent UI, panel
+  reopening, calendar accuracy, date-field controls/examples and photo display.
+  E11 reuses the existing E8 FT-111/FT-112 model/migration stories.
+- Published [E11 #57](https://github.com/jlvarona/family-tree/issues/57) with
+  seven linked stories (#58–#64); FT-111/FT-112 retain their existing repository IDs.
+- Recorded the user's legacy decision: preserve old family-level types for
+  reference; parent-specific types stay unconfirmed until reviewed.
+- Code inspection confirms the shared child type, selection leaving the collapsed
+  state untouched, and the separate calendar button without a placeholder.
+  The wrong-month and photo reports still need reproduction; their stories specify
+  evidence and regression checks rather than claiming a cause.
+- Reviewed affected documentation: decisions and backlog updated; current architecture,
+  database reference and README setup remain accurate because no behavior changed.
+- Verification: documentation diff, story IDs, dependencies, links and board totals.
+  No application tests run for this planning change; no live browser verification claimed.
+
 ## 2026-12-04 — FT-133 Toggle responsive life dates on tree cards
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -4003,7 +4024,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (15)**
+**Done (58)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (20)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4095,6 +4116,11 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
 | — | FT-138 | Find and merge people across historical names | E10 | P2 | Draft |
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
+| — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Draft |
+| — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Draft |
+| — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Draft |
+| — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Draft |
+| — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
@@ -4124,6 +4150,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media features | Draft — five new stories plus two reused prerequisites; legacy policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -5157,6 +5184,11 @@ prototype in `docs/prototypes/relationship-editing/` (see the FT-110 session ent
 
 #### FT-111 — Model each parent's relationship to a child
 
+**E11 clarification (user, 2026-12-04):** independent types must preserve each
+child's biological parents when a blended family is added. Preserve old
+family-level values for reference; each parent's type remains unconfirmed until
+explicitly reviewed. E11 reuses this story, then FT-112 and FT-142.
+
 `Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
 
 **User story.** As a family historian, I can record that the same child has different
@@ -5188,6 +5220,11 @@ role reversal, self-parenting/cycles, partner replacement, legacy values, and me
 conflicts. Update the approved decision and architecture documentation.
 
 #### FT-112 — Migrate and persist parent-specific relationship types
+
+**Legacy policy confirmed (user, 2026-12-04; E11):** preserve the old family-level
+value for reference and mark parent-specific types unconfirmed until reviewed.
+Do not copy the legacy value into two confirmed parent assertions. FT-111 still
+defines the detailed migration/compatibility contract before this story is built.
 
 `Draft · P2 · E8 (Milestone B)` · **Depends on:** FT-111 and approved legacy-data treatment.
 
@@ -6051,6 +6088,134 @@ versions, supported-field round trips, reported limitations and merge/undo regre
 
 ---
 
+### E11 — Family accuracy and everyday usability corrections
+
+**Tracking:** [Epic #57](https://github.com/jlvarona/family-tree/issues/57).
+
+| Story | GitHub issue |
+| --- | --- |
+| FT-111 — Per-parent model (existing E8 story) | [#58](https://github.com/jlvarona/family-tree/issues/58) |
+| FT-112 — Persistence and legacy migration (existing E8 story) | [#59](https://github.com/jlvarona/family-tree/issues/59) |
+| FT-142 — Per-parent editor and display | [#60](https://github.com/jlvarona/family-tree/issues/60) |
+| FT-143 — Open panel on selection | [#61](https://github.com/jlvarona/family-tree/issues/61) |
+| FT-144 — Typed date/calendar accuracy | [#62](https://github.com/jlvarona/family-tree/issues/62) |
+| FT-145 — Calendar icon and format example | [#63](https://github.com/jlvarona/family-tree/issues/63) |
+| FT-146 — Photo display | [#64](https://github.com/jlvarona/family-tree/issues/64) |
+
+**Requested:** 2026-12-04. Planning only; these are acceptance criteria for fixes,
+not claims that the application has been corrected. Existing E8 model/migration
+stories are reused, with five new stories completing the scope.
+
+| Report | Delivery stories | Verification so far |
+| --- | --- | --- |
+| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
+| Selecting something should reopen the hidden side panel | FT-143 | Controller selection changes do not clear the collapsed state |
+| Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | Report retained exactly; root cause and browser reproduction pending |
+| Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
+| Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
+
+**Confirmed decisions:** relationships belong to each child/parent pair, while
+family membership remains grouped through Union/UnionChild. Creating a blended
+family or changing a stepparent must not replace biological parents. Preserve old
+family-level values for reference, with each parent's type unconfirmed until
+reviewed (user's explicit answer, 2026-12-04). No guessing from partner order, sex,
+or the latest edit. Selection opens the side panel. The calendar control belongs
+inside the date field and its muted example follows the effective date format.
+
+**Reused stories:** [FT-111](#ft-111--model-each-parents-relationship-to-a-child)
+and [FT-112](#ft-112--migrate-and-persist-parent-specific-relationship-types) remain
+E8 Milestone B stories and prerequisites here; do not implement a second model or
+migration. Their legacy-treatment question is now answered as above. Detailed
+schema, compatibility and partner-change contracts still belong to FT-111.
+
+**Suggested sequence:** investigate FT-144 and FT-146 first because one risks
+incorrect dates and the other blocks photos; FT-143 and FT-145 are independent.
+The blended-family work follows FT-111 → FT-112 → FT-142. Suggested priorities do
+not reorder the existing delivery queue. Each implementation story needs its own
+branch, relevant checks and review PR; these stories remain Draft.
+
+#### FT-142 — Edit and show biological and step relationships per parent
+
+`Draft · P1 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
+
+As a user building a blended family, I can describe and see each child's relationship to each adult independently.
+
+**Acceptance criteria:**
+- Ask for a separate relationship type for each named parent in create/edit flows; no automatic type for the other parent.
+- Show mixed types correctly in family details, the person page, selected-person panel and relevant tree labels/side shortcuts.
+- Show legacy family values for reference and make unconfirmed parent types clear; allow explicit review.
+- Editing Ana's type does not change Luis's, other children, or any biological-family connection.
+- Example: Sofia remains the biological child of Ana and Pedro, while also belonging to Ana + Luis as biological to Ana and step to Luis. Adding another child with opposite types changes nothing for Sofia.
+- Keep EN/ES strings, hidden-person protection, keyboard/touch access, previews and applied-versus-proposed behavior.
+
+**Verification:** core/controller and rendered UI regressions for the example, opposite types for siblings, one parent, legacy review, save/reload, retry, stale edits and queued changes. Walk through the web flow and Android; record iOS limitations.
+
+#### FT-143 — Open the side panel when a tree target is selected
+
+`Draft · P2 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
+
+Reported: after hiding the side panel, selecting something leaves it closed.
+
+Code inspection confirms selectPerson/selectFamily update selection without clearing sidebarCollapsed.
+
+**Acceptance criteria:**
+- Selecting a person, family junction or child line opens the panel with the appropriate content, including selecting the already-selected target again.
+- Support pointer, keyboard and non-canvas family-list entry points.
+- Deselecting/clicking empty canvas or Back clearing a selection must not reopen the panel.
+- Preserve an unsaved draft and its existing dismissal/pick-on-tree rules; never replace or save a draft because a target was selected.
+- Keep explicit Hide/Show, focus return, selection, viewport and phone-sheet behavior coherent.
+
+**Verification:** controller regressions for all valid targets, reselection, deselection, unknown family target, pending removal and hidden draft; rendered wide-screen test that hides the panel then selects a target. Browser keyboard/pointer check.
+
+#### FT-144 — Keep typed dates and the calendar on the same day and month
+
+`Draft · P1 · E11` · **Depends on:** FT-131 and FT-141.
+
+Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971. Root cause has not yet been established; code inspection alone is not an end-to-end reproduction.
+
+**Acceptance criteria:**
+- Reproduce with month/day/year (or Automatic en-US); trace typed text → ISO 1971-03-13 → calendar displayed month and selected day → saved/reloaded date.
+- March 13 stays March 13 when opening, closing, picking, changing focus or reopening the form. Opening a calendar alone never changes the stored value.
+- Check calendar initialization and typed-value synchronization, month indexing, UTC/epoch conversion, pre-1970 dates and effect ordering.
+- Respect the selected format; never silently swap invalid day/month values.
+- Preserve partial dates, qualifiers, ranges and periods.
+
+**Verification:** focused core conversion and rendered picker regressions with this exact input, January/December boundaries, leap day, pre-epoch dates, and typing while the calendar is open; actual browser checks in English/Spanish and representative timezones. Record the proven cause and fix.
+
+#### FT-145 — Put a calendar icon and a format example inside the date field
+
+`Draft · P2 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
+
+Replace the separate calendar text link beneath each date input with a calendar icon inside the field, and show a muted example of the expected date format.
+
+**Acceptance criteria:**
+- Use an in-field trailing calendar icon to toggle the existing picker; remove the separate calendar link.
+- Show a gray placeholder example matching the effective account format and app language (e.g. 03/13/1971 in month/day/year, 13/03/1971 in day/month/year, 1971-03-13 in year-month-day).
+- Keep a visible field label; the placeholder is guidance, never submitted data. Keep format guidance discoverable after a value is entered.
+- Examples refresh when the account format changes; retain uncertainty guidance and localized validation.
+- Give the icon an accessible EN/ES name, expanded state, keyboard operation and touch target; maintain disabled/range semantics.
+- Apply to every shared DateInput usage without clipping at phone widths or large zoom.
+
+**Verification:** rendered tests for effective formats/languages, empty versus filled state, icon toggling/semantics, absence of the old link, invalid/partial dates and narrow layouts.
+
+#### FT-146 — Restore photo display and verify the media path end to end
+
+`Draft · P1 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
+
+User report: “I cannot show photos.” Failure scope and root cause are unconfirmed; do not assume this is only upload, only rendering, or CORS.
+
+**Acceptance criteria:**
+- Reproduce with an existing profile photo and a newly selected/uploaded supported image. Distinguish selection/preview, presigned upload, finalize, attachment, media download, byte decoding and display.
+- Compare a working control and an affected record in the same session; inspect request outcomes without exposing signed URLs, credentials or private images.
+- Check storage availability, browser-reachable public endpoint, bucket/object readiness, origin-specific CORS, content types, expired URLs and image decoding as evidence warrants.
+- Fix the proven application or configuration cause. Error messaging alone does not complete this story.
+- Display photos on supported surfaces after save/reopen/reload; failed photos leave the person page usable with a working retry.
+- Keep direct presigned S3 transfers, private-bucket authorization and living-person redaction. Never proxy image bytes through the API or widen access to solve display.
+- Update setup documentation if configuration changes are required.
+
+**Verification:** regression at the proven failing layer, storage integration and real-browser upload → display → reload using a synthetic image; existing-photo display, retry and hidden-person denial. Record platform/environment and any unavailable reproduction explicitly.
+
+---
 ## Database design
 
 PostgreSQL 16. One schema. Every tenant-owned table carries `tree_id` (`union_child`
