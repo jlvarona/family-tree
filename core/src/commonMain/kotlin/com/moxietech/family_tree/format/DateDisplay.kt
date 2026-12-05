@@ -53,6 +53,26 @@ object DateDisplay {
         }
     }
 
+    /**
+     * FT-133: [value] shortened to years where that stays true, for narrow places (tree cards).
+     * A date becomes its year ("12 Mar 1901" → "1901"), keeping "about"; a range or period keeps
+     * its words with years ("between 1880 and 1885"; one year when both ends fall in it). "Before"
+     * and "after" a day or month stay as written, since "before 1901" would wrongly exclude the
+     * start of 1901. Never more certain than [format] would show.
+     */
+    fun formatYears(value: String, labels: DateLabels, format: DateFormat = DateFormat.MONTH_NAME): String {
+        val date = IsoDates.parse(value) ?: DateText.toIso(value)?.let(IsoDates::parse) ?: return value
+        fun year(p: IsoDate.Point) = IsoDate.Point(p.year, approximate = p.approximate)
+        val shortened = when (date) {
+            is IsoDate.Point -> year(date)
+            is IsoDate.Before -> if (date.point.month == null) date else return format(value, labels, format)
+            is IsoDate.After -> if (date.point.month == null) date else return format(value, labels, format)
+            is IsoDate.Between -> if (date.start.year == date.end.year) IsoDate.Point(date.start.year) else IsoDate.Between(year(date.start), year(date.end))
+            is IsoDate.Period -> IsoDate.Period(date.start?.let(::year), date.end?.let(::year))
+        }
+        return format(shortened.iso, labels, format)
+    }
+
     private fun point(p: IsoDate.Point, labels: DateLabels, format: DateFormat): String {
         // ISO year 0 is 1 BC, -1 is 2 BC, and so on: written with its BC number and the BC label.
         val bc = p.year <= 0

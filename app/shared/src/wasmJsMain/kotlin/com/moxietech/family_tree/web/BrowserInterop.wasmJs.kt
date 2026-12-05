@@ -36,6 +36,12 @@ private fun jsSessionGet(key: String): String? =
 private fun jsSessionSet(key: String, value: String): Boolean =
     js("(function () { try { window.sessionStorage.setItem(key, value); return true; } catch (e) { return false; } })()")
 
+private fun jsLocalGet(key: String): String? =
+    js("(function () { try { return window.localStorage.getItem(key); } catch (e) { return null; } })()")
+
+private fun jsLocalSet(key: String, value: String): Unit =
+    js("(function () { try { window.localStorage.setItem(key, value); } catch (e) { } })()")
+
 private fun jsSessionRemove(key: String): Unit =
     js("(function () { try { window.sessionStorage.removeItem(key); } catch (e) { } })()")
 
@@ -64,6 +70,8 @@ internal actual fun sessionStorageWorks(): Boolean = jsSessionWorks()
 internal actual fun sessionStorageGet(key: String): String? = jsSessionGet(key)
 internal actual fun sessionStorageSet(key: String, value: String): Boolean = jsSessionSet(key, value)
 internal actual fun sessionStorageRemove(key: String) = jsSessionRemove(key)
+internal actual fun localStorageGet(key: String): String? = jsLocalGet(key)
+internal actual fun localStorageSet(key: String, value: String) = jsLocalSet(key, value)
 internal actual fun cryptoRandomHex(count: Int): String = jsRandomHex(count)
 internal actual fun cryptoSha256Hex(text: String, onDone: (String) -> Unit, onError: (String) -> Unit) =
     jsSha256Hex(text, onDone, onError)

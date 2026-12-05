@@ -74,3 +74,10 @@ internal fun shownDate(value: String?): String? {
     val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
     return DateDisplay.format(text, dateLabels(), LocalDateFormat.current)
 }
+
+/** FT-133: [shownDate] shortened to years where that stays true (`DateDisplay.formatYears`), for narrow places. */
+@Composable
+internal fun shownYears(value: String?): String? {
+    val text = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    return DateDisplay.formatYears(text, dateLabels(), LocalDateFormat.current)
+}

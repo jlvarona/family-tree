@@ -57,6 +57,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.state.Viewer
+import family_tree.app.shared.generated.resources.life_deaths_differ
+import family_tree.app.shared.generated.resources.life_births_differ
+import family_tree.app.shared.generated.resources.card_died_spoken
+import family_tree.app.shared.generated.resources.card_born_spoken
+import family_tree.app.shared.generated.resources.card_deaths_differ
+import family_tree.app.shared.generated.resources.card_births_differ
+import family_tree.app.shared.generated.resources.card_died
+import family_tree.app.shared.generated.resources.card_born
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.BoxWithConstraints
+import com.moxietech.family_tree.state.LifeFacts
 import com.moxietech.family_tree.tree.LayoutConfig
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -203,6 +216,8 @@ internal fun TreeCanvas(
     onTarget: (CanvasTarget?) -> Unit = {},
     draft: DraftDrawing? = null,
     connect: ConnectHandles? = null,
+    /** FT-133: the dates each visible card shows ([com.moxietech.family_tree.state.CardDates]); empty while hidden. */
+    cardDates: Map<String, LifeFacts> = emptyMap(),
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
@@ -287,6 +302,7 @@ internal fun TreeCanvas(
                             viewer = viewer,
                             selected = placed.personId == selectedId,
                             isRoot = placed.personId == rootId,
+                            life = cardDates[placed.personId],
                             onClick = { onSelect(placed.personId) },
                             modifier = Modifier.offset(placed.x.dp, placed.y.dp)
                                 .size(config.cardWidth.dp, config.cardHeight.dp)
@@ -684,6 +700,8 @@ private fun PersonCard(
     interaction: MutableInteractionSource = remember { MutableInteractionSource() },
     /** FT-116: the card a dragged connection would be dropped on (outlined thicker, and tinted). */
     dropTarget: Boolean = false,
+    /** FT-133: the recorded life dates to show, or null (none, hidden from the viewer, or dates turned off). */
+    life: LifeFacts? = null,
 ) {
     val name = viewer.displayName(person)
     val shape = RoundedCornerShape(12.dp)
@@ -704,15 +722,71 @@ private fun PersonCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+        // A private placeholder never shows dates, whatever was passed (FT-013).
+        val dates = life?.takeIf { name != null && !person.redacted }?.let { cardDateLines(it) }
+        if (dates != null) {
+            CardDatesLine(dates)
+        } else {
+            Text(
+                stringResource(
+                    when {
+                        name == null -> Res.string.private_detail
+                        person.isLiving -> Res.string.living
+                        else -> Res.string.deceased
+                    },
+                ),
+                fontSize = 12.sp,
+                color = Palette.muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** FT-133: a card's date line in full and in years, and what a screen reader says. */
+private class CardDateLines(val full: String, val years: String, val spoken: String)
+
+/** Birth and death are labelled ("b." / "d."); a part with conflicting records says so instead of picking one. */
+@Composable
+private fun cardDateLines(life: LifeFacts): CardDateLines? {
+    val births = life.born?.let { stringResource(Res.string.card_born, shownDate(it).orEmpty()) }
+        ?: if (life.birthsDiffer) stringResource(Res.string.card_births_differ) else null
+    val deaths = life.died?.let { stringResource(Res.string.card_died, shownDate(it).orEmpty()) }
+        ?: if (life.deathsDiffer) stringResource(Res.string.card_deaths_differ) else null
+    if (births == null && deaths == null) return null
+    val birthYears = life.born?.let { stringResource(Res.string.card_born, shownYears(it).orEmpty()) } ?: births
+    val deathYears = life.died?.let { stringResource(Res.string.card_died, shownYears(it).orEmpty()) } ?: deaths
+    val spokenBirth = life.born?.let { stringResource(Res.string.card_born_spoken, shownDate(it).orEmpty()) }
+        ?: if (life.birthsDiffer) stringResource(Res.string.life_births_differ) else null
+    val spokenDeath = life.died?.let { stringResource(Res.string.card_died_spoken, shownDate(it).orEmpty()) }
+        ?: if (life.deathsDiffer) stringResource(Res.string.life_deaths_differ) else null
+    return CardDateLines(
+        full = listOfNotNull(births, deaths).joinToString(CARD_DATE_SEPARATOR),
+        years = listOfNotNull(birthYears, deathYears).joinToString(CARD_DATE_SEPARATOR),
+        spoken = listOfNotNull(spokenBirth, spokenDeath).joinToString(". "),
+    )
+}
+
+private const val CARD_DATE_SEPARATOR = "  ·  "
+
+/**
+ * FT-133: the full dates where they fit the card's width, otherwise the years (which keep
+ * "about", "before" and ranges); still too long, it ends with an ellipsis. The card keeps its
+ * size either way, so the layout and the viewport never move. Read aloud in words.
+ */
+@Composable
+private fun CardDatesLine(lines: CardDateLines) {
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(fontSize = 12.sp)
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = lines.spoken }) {
+        val width = constraints.maxWidth
+        val fits = remember(lines.full, width) {
+            measurer.measure(lines.full, style, maxLines = 1, softWrap = false).size.width <= width
+        }
         Text(
-            stringResource(
-                when {
-                    name == null -> Res.string.private_detail
-                    person.isLiving -> Res.string.living
-                    else -> Res.string.deceased
-                },
-            ),
-            fontSize = 12.sp,
+            if (fits) lines.full else lines.years,
+            style = style,
             color = Palette.muted,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

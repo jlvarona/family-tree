@@ -1039,6 +1039,29 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun cardDatesStartShownAndTheChoiceIsRememberedOnThisBrowser() = runTest {
+        val controller = openTree()
+        assertTrue(controller.state.value.showCardDates)
+        val calls = api.calls.size
+
+        controller.setCardDates(false)
+        assertFalse(controller.state.value.showCardDates)
+        assertEquals(FamilyTreeController.CARD_DATES_OFF, bridge.storage[FamilyTreeController.CARD_DATES_KEY])
+        // Presentation only: nothing is requested or sent, and the tree screen stays as it was.
+        runCurrent()
+        assertEquals(calls, api.calls.size)
+        assertIs<Loadable.Ready<*>>(controller.state.value.treeScreen?.graph)
+
+        // Kept through signing out, and read again by the next start on this browser.
+        controller.signOut()
+        assertFalse(controller.state.value.showCardDates)
+        assertFalse(FamilyTreeController(session, api, bridge, backgroundScope).state.value.showCardDates)
+
+        controller.setCardDates(true)
+        assertEquals(FamilyTreeController.CARD_DATES_ON, bridge.storage[FamilyTreeController.CARD_DATES_KEY])
+    }
+
+    @Test
     fun leavingTheTreeWhilePickingReturnsTheDraftToItsFormAndSaveWorks() = runTest {
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))

@@ -41,6 +41,12 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.navigation.TreeViewKind
 import com.moxietech.family_tree.state.AppState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.role
+import family_tree.app.shared.generated.resources.show_dates
+import com.moxietech.family_tree.state.LifeFacts
+import com.moxietech.family_tree.state.CardDates
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
 import com.moxietech.family_tree.state.Notice
@@ -151,6 +157,10 @@ private fun TreeContent(
     var dialog by remember(screen.instance) { mutableStateOf<TreeDialog?>(null) }
     val sidePanelFocus = remember(screen.instance) { SidePanelFocus() }
     val peopleById = remember(graph) { graph.people.associateBy { it.id } }
+    // FT-133: the cards' dates, from the bundle (no request per card); none while hidden.
+    val cardDates = remember(graph, viewer, state.showCardDates) {
+        if (state.showCardDates) CardDates.of(graph, viewer) else emptyMap()
+    }
     val privateLabel = stringResource(Res.string.private_person)
     val label: (PersonDto) -> String = { viewer.displayName(it) ?: privateLabel }
 
@@ -217,7 +227,7 @@ private fun TreeContent(
         null -> Column(Modifier.fillMaxSize()) {
             // FT-114 (PR #41 review): while picking on the tree only the views and the banner
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
-            Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null)
+            Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
             if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
             if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
             if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
@@ -261,6 +271,7 @@ private fun TreeContent(
                     draft = drawing,
                     onAddPerson = { dialog = TreeDialog.ADD_PERSON },
                     editorOpen = editor != null,
+                    cardDates = cardDates,
                 )
             }
             if (compact) {
@@ -318,6 +329,7 @@ private fun Toolbar(
     openEditor: (EditorStart) -> Unit,
     controller: FamilyTreeController,
     picking: Boolean = false,
+    showDates: Boolean = true,
 ) {
     val margin = screenPadding()
     if (LocalCompact.current) {
@@ -331,7 +343,10 @@ private fun Toolbar(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) { ViewChips(screen, controller) }
+            ) {
+                ViewChips(screen, controller)
+                DatesChip(showDates, controller)
+            }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 RootPicker(screen, graph, label, controller)
             }
@@ -346,6 +361,7 @@ private fun Toolbar(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ViewChips(screen, controller)
+            DatesChip(showDates, controller)
             Spacer(Modifier.width(12.dp))
             RootPicker(screen, graph, label, controller)
             Spacer(Modifier.width(12.dp))
@@ -363,6 +379,21 @@ private fun ViewChips(screen: TreeScreen, controller: FamilyTreeController) {
             label = { Text(stringResource(viewLabel(kind))) },
         )
     }
+}
+
+/**
+ * FT-133: *Show dates*, a checkbox-like chip (its state is announced as checked or not) that
+ * shows or hides the cards' dates in every view, remembered on this device or browser.
+ */
+@Composable
+private fun DatesChip(shown: Boolean, controller: FamilyTreeController) {
+    FilterChip(
+        selected = shown,
+        onClick = { controller.setCardDates(!shown) },
+        label = { Text(stringResource(Res.string.show_dates)) },
+        leadingIcon = if (shown) ({ Text("✓", fontSize = 13.sp) }) else null,
+        modifier = Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(shown) },
+    )
 }
 
 @Composable
@@ -470,6 +501,8 @@ private fun CanvasArea(
     onAddPerson: () -> Unit,
     /** FT-116: a relationship editor is open (also while picking on the tree): no handles. */
     editorOpen: Boolean = false,
+    /** FT-133: the dates each visible card shows ([CardDates]); empty while dates are hidden. */
+    cardDates: Map<String, LifeFacts> = emptyMap(),
 ) {
     val (slice, layout) = when (content) {
         CanvasContent.Empty -> {
@@ -539,6 +572,7 @@ private fun CanvasArea(
             selectedFamily = screen.selectedFamily,
             onTarget = controller::selectFamily,
             draft = draft,
+            cardDates = cardDates,
             // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no
             // handle shows while a flow is open.
             connect = if (canEdit && !LocalCompact.current && !editorOpen && screen.dropMenu == null) {
