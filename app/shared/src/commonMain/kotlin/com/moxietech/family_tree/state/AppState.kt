@@ -299,6 +299,12 @@ data class PhotoKey(val treeId: String, val mediaId: String)
 
 enum class FormError {
     NAME_REQUIRED,
+
+    /** FT-132: a birth or death date that can't be read (the field says why). */
+    DATE_INVALID,
+
+    /** FT-132: the birth is certainly after the death. */
+    LIFE_DATES_OUT_OF_ORDER,
     FORBIDDEN,
     NOT_FOUND,
     INVALID,
@@ -332,6 +338,15 @@ sealed interface Notice {
 
     /** FT-120: the removal was queued as a proposal (`202`); nothing on the tree changes until it is approved. */
     data object RemovalQueued : Notice
+
+    /** FT-132: Edit person saved the person and their life dates. */
+    data object PersonSaved : Notice
+
+    /**
+     * FT-132: Edit person's changes were queued as proposals (`202`), one per changed part, for
+     * the tree owner or the branch owner to review; nothing on the page changed yet.
+     */
+    data class PersonQueued(val parts: Int) : Notice
 }
 
 /** One near-match from the duplicate check; [name] is null when the UI should show the private placeholder. */
@@ -369,6 +384,11 @@ data class AppState(
      * and when edit access is lost.
      */
     val removal: RemovalState? = null,
+    /**
+     * FT-132: the Edit person form over the person page of its person. Session memory only:
+     * dropped on sign-out, on any change of route and when edit access is lost.
+     */
+    val personEditor: PersonEditorState? = null,
     /**
      * FT-134: an operation failed in a way no screen handles (a last-resort catch, never an
      * API error, which its own screen shows). The app shows a standard localized message with
@@ -438,10 +458,18 @@ enum class JoinError {
     SERVER,
 }
 
+/**
+ * A person's fields in a form: Add person, *New person…* in the relationship editor and (FT-132)
+ * Edit person. [birthDate] and [deathDate] are optional (FT-132): unknown stays empty, and a
+ * death date applies only to someone not living. [bio] is edited on Edit person only.
+ */
 data class PersonInput(
     val givenNames: String,
     val surnamePaternal: String,
     val surnameMaternal: String,
     val sex: Sex,
     val isLiving: Boolean,
+    val bio: String = "",
+    val birthDate: DateFieldValue = DateFieldValue(),
+    val deathDate: DateFieldValue = DateFieldValue(),
 )

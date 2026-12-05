@@ -1,6 +1,24 @@
 package com.moxietech.family_tree.server.graph
 
 import com.moxietech.family_tree.api.CreatePersonRequest
+import com.moxietech.family_tree.api.CreatePersonResponse
+import com.moxietech.family_tree.api.ApiErrorCodes
+import com.moxietech.family_tree.api.CreateEventRequest
+import com.moxietech.family_tree.api.LifeEventChange
+import com.moxietech.family_tree.api.SavePersonRequest
+import com.moxietech.family_tree.api.SavePersonResponse
+import com.moxietech.family_tree.api.UpdateEventRequest
+import com.moxietech.family_tree.domain.Event
+import com.moxietech.family_tree.domain.EventType
+import com.moxietech.family_tree.domain.GedcomDate
+import com.moxietech.family_tree.life.LifeDate
+import com.moxietech.family_tree.life.LifeDates
+import com.moxietech.family_tree.life.LifeProblem
+import com.moxietech.family_tree.server.collaboration.ChangeProposalRepository
+import com.moxietech.family_tree.server.collaboration.ChangeProposalViews
+import com.moxietech.family_tree.server.errors.ConflictException
+import com.moxietech.family_tree.server.errors.ForbiddenException
+import com.moxietech.family_tree.server.errors.NotFoundException
 import com.moxietech.family_tree.api.DuplicateCandidateDto
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.api.SetProfilePhotoRequest
@@ -58,12 +76,31 @@ object PersonService {
         treeId: TreeId,
         callerAccountId: AccountId,
         request: CreatePersonRequest,
-    ): Pair<Person, List<DuplicateCandidateDto>> {
+    ): Pair<Person, List<DuplicateCandidateDto>> = createPersonResult(treeId, callerAccountId, request).let { it.person to it.duplicates }
+
+    /** What [createPerson] answers: [dto] is the response's person, shaped for the caller. */
+    internal class CreatedPerson(val person: Person, val dto: PersonDto, val duplicates: List<DuplicateCandidateDto>)
+
+    /** The `POST …/people` response. */
+    suspend fun createPersonResponse(treeId: TreeId, callerAccountId: AccountId, request: CreatePersonRequest): CreatePersonResponse =
+        createPersonResult(treeId, callerAccountId, request).let { CreatePersonResponse(it.dto, it.duplicates) }
+
+    internal suspend fun createPersonResult(
+        treeId: TreeId,
+        callerAccountId: AccountId,
+        request: CreatePersonRequest,
+    ): CreatedPerson {
         TreeService.getTreeForEditor(treeId, callerAccountId)
         Validation.validatePersonName(request.givenNames).requireValid()
         val sex = runCatching { Sex.valueOf(request.sex) }.getOrElse {
             throw ValidationException(listOf("Unknown sex '${request.sex}'"))
         }
+        // FT-132: optional life dates, saved as the new person's BIRTH and DEATH events.
+        val birth = DateFields.parse("birthDate", request.birthDate)
+        val death = DateFields.parse("deathDate", request.deathDate)
+        if (request.isLiving && death != null) throw deathWhileLiving()
+        if (LifeDates.outOfOrder(birth?.value, death?.value)) throw lifeDatesOutOfOrder()
+        val requestId = WriteRequests.requestUuid(request.requestId)
 
         return withContext(DatabaseDispatcher) {
             transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
@@ -72,6 +109,20 @@ object PersonService {
                 // lock (shared for the owner, exclusive otherwise) also excludes a grant-scope
                 // rebuild while the person is added (FT-010).
                 val scope = WriteAccess.begin(Uuid.parse(treeId.value), callerAccountId, ownerTakesSharedLock = true)
+                val caller = Uuid.parse(callerAccountId.value)
+                // FT-132: a repeated delivery returns the person it created (as it is now), never a second one.
+                val claim = requestId?.let {
+                    val body = ProposalPayloads.json.encodeToJsonElement(CreatePersonRequest.serializer(), request) as JsonObject
+                    val operation = WriteRequestOperation.CREATE_PERSON
+                    WriteRequests.claim(Uuid.parse(treeId.value), caller, it, operation, WriteRequests.fingerprint(operation, null, body))
+                }
+                if (claim is WriteRequests.Claim.Replay) {
+                    val created = claim.personId?.let { PersonRepository.findById(Uuid.parse(treeId.value), it) }
+                        ?: throw WriteRequests.alreadyApplied()
+                    // Shaped by what the caller may see now, like a read: knowing the original
+                    // payload doesn't authorize reading what others changed since (PR #55 review).
+                    return@transaction CreatedPerson(created, scope.viewer().project(created), emptyList())
+                }
                 val existing = PersonRepository.listByTree(Uuid.parse(treeId.value))
                 // FT-013: scored only against the people this caller may see.
                 val duplicates = scope.viewer().duplicateCandidates(
@@ -103,8 +154,13 @@ object PersonService {
                     beforeJson = null,
                     afterJson = AuditJson.encodeToString(person.toDto()),
                 )
+                val personUuid = Uuid.parse(person.id.value)
+                birth?.let { EventService.createForNewPerson(scope, Uuid.parse(treeId.value), personUuid, EventType.BIRTH, it) }
+                death?.let { EventService.createForNewPerson(scope, Uuid.parse(treeId.value), personUuid, EventType.DEATH, it) }
+                requestId?.let { WriteRequests.recordPerson(Uuid.parse(treeId.value), caller, it, personUuid, emptyList()) }
 
-                person to duplicates
+                // The caller's own new record, exactly as they sent it.
+                CreatedPerson(person, person.toDto(), duplicates)
             }
         }
     }
@@ -189,6 +245,198 @@ object PersonService {
             scope.viewer().project(after)
         }
     }
+
+    /**
+     * FT-132 (`PUT …/people/{personId}/with-life-dates`): a person's fields and their BIRTH and
+     * DEATH events saved as one unit, in one READ COMMITTED transaction through the existing
+     * person and event bodies ([updatePersonIn], [EventService.createEventIn],
+     * [EventService.updateEventIn], [EventService.deleteEventIn]), so locks, checks, versions and
+     * one audit entry per changed record apply as for separate writes, and a failure rolls
+     * everything back. Parts that change nothing are skipped (no audit, no proposal); the person's
+     * version is still checked.
+     *
+     * With proposals on ([WriteMode.PROPOSE]) and a caller who can't make it live, every changed
+     * part is stored as its own proposal in this transaction: all queued or none. A save that
+     * would be partly live and partly queued (only for a person hidden from the caller) is a `403`
+     * ([ApiErrorCodes.NEEDS_APPROVAL_COMBINED]) with nothing written. A [SavePersonRequest.requestId]
+     * makes it retry-safe ([WriteRequests]).
+     */
+    internal suspend fun savePersonOutcome(
+        treeId: TreeId,
+        personId: PersonId,
+        callerAccountId: AccountId,
+        request: SavePersonRequest,
+        mode: WriteMode,
+    ): SavePersonResponse {
+        TreeService.getTreeForEditor(treeId, callerAccountId)
+        val personUuid = parseUuidField("personId", personId.value)
+        val requestId = WriteRequests.requestUuid(request.requestId)
+
+        return withContext(DatabaseDispatcher) {
+            transaction(transactionIsolation = Connection.TRANSACTION_READ_COMMITTED) {
+                val treeUuid = Uuid.parse(treeId.value)
+                // An event create waits for a person merge in this tree, as on its own route (FT-007).
+                val scope = WriteAccess.begin(treeUuid, callerAccountId, ownerTakesSharedLock = true, mode = mode)
+                val caller = Uuid.parse(callerAccountId.value)
+                val claim = requestId?.let {
+                    val body = ProposalPayloads.json.encodeToJsonElement(SavePersonRequest.serializer(), request) as JsonObject
+                    val operation = WriteRequestOperation.SAVE_PERSON
+                    WriteRequests.claim(treeUuid, caller, it, operation, WriteRequests.fingerprint(operation, personUuid.toString(), body))
+                }
+                if (claim is WriteRequests.Claim.Replay) {
+                    replaySave(scope, treeUuid, claim)
+                } else {
+                    savePersonIn(scope, treeUuid, personUuid, request.copy(requestId = null)).also { saved ->
+                        requestId?.let { WriteRequests.recordPerson(treeUuid, caller, it, personUuid, saved.queued.map { p -> Uuid.parse(p.id) }) }
+                    }
+                }
+            }
+        }
+    }
+
+    /** FT-132: what a repeated person save did, as it is now: its queued proposals, or the person. */
+    private fun replaySave(scope: WriteScope, treeUuid: Uuid, claim: WriteRequests.Claim.Replay): SavePersonResponse {
+        val person = claim.personId?.let { PersonRepository.findById(treeUuid, it) } ?: throw WriteRequests.alreadyApplied()
+        val queued = claim.proposalIds.map { id ->
+            ChangeProposalRepository.find(treeUuid, id)?.let(ChangeProposalViews::forProposer) ?: throw WriteRequests.alreadyApplied()
+        }
+        return SavePersonResponse(scope.viewer().project(person), queued)
+    }
+
+    /** One BIRTH or DEATH change of a person save, validated against the person's stored events. */
+    private class LifePlan(val type: EventType, val event: Event?, val date: GedcomDate?, val remove: Boolean) {
+        val dateChanged: Boolean get() = event == null || event.date?.value != date?.value
+        val changes: Boolean get() = remove || dateChanged
+
+        /** The dates of [type] after the save, given the stored events of that type. */
+        fun after(recorded: List<Event>): List<LifeDate> =
+            recorded.mapNotNull { stored ->
+                when {
+                    stored.id != event?.id -> LifeDate(stored.date?.value)
+                    remove -> null
+                    else -> LifeDate(date?.value, changed = dateChanged)
+                }
+            } + listOfNotNull(if (event == null) LifeDate(date?.value, changed = true) else null)
+    }
+
+    private fun lifePlan(field: String, change: LifeEventChange, type: EventType, recorded: List<Event>): LifePlan {
+        val date = DateFields.parse("$field.date", change.date)
+        val rawId = change.eventId
+        if (rawId == null) {
+            if (change.remove) throw ValidationException(listOf("$field.remove needs the eventId of the event to remove"))
+            if (date == null) throw ValidationException(listOf("$field needs a date to record a new event"))
+            return LifePlan(type, null, date, remove = false)
+        }
+        val eventUuid = parseUuidField("$field.eventId", rawId)
+        val event = recorded.firstOrNull { it.id.value == eventUuid.toString() } ?: throw NotFoundException("No event with id $eventUuid")
+        val version = change.version ?: throw ValidationException(listOf("$field.version is required with an eventId"))
+        if (event.version != version) throw staleVersion("Event", event.id.value)
+        return LifePlan(type, event, date, change.remove)
+    }
+
+    private fun LifePlan.apply(scope: WriteScope, treeUuid: Uuid, personUuid: Uuid): WriteOutcome<*> {
+        val stored = event ?: return EventService.createEventIn(
+            scope,
+            treeUuid,
+            CreateEventRequest(personId = personUuid.toString(), type = type.name, date = date?.value),
+        )
+        val eventUuid = Uuid.parse(stored.id.value)
+        return if (remove) {
+            EventService.deleteEventIn(scope, treeUuid, eventUuid, listOf(stored.version.toString()))
+        } else {
+            // Only the date changes: the event keeps its place, notes, ID and citations.
+            EventService.updateEventIn(
+                scope,
+                treeUuid,
+                eventUuid,
+                UpdateEventRequest(
+                    personId = personUuid.toString(),
+                    type = type.name,
+                    date = date?.value,
+                    placeId = stored.placeId?.value,
+                    notes = stored.notes,
+                    version = stored.version,
+                ),
+            )
+        }
+    }
+
+    /** The person save inside a write transaction [scope] began ([savePersonOutcome]). */
+    internal fun savePersonIn(scope: WriteScope, treeUuid: Uuid, personUuid: Uuid, request: SavePersonRequest): SavePersonResponse {
+        TreeScopedLookups.requirePerson(treeUuid, personUuid)
+        // FT-012: the branch decision comes before the body's values.
+        scope.requirePerson(personUuid)
+        // Serializes person saves: each validates the life dates against the stored ones and
+        // writes in one step, so two saves changing different events can't both pass against
+        // the old opposite date (PR #55 review). Taken before any event row; FOR NO KEY UPDATE
+        // doesn't block event and union writers' FOR KEY SHARE on the person.
+        val before = PersonRepository.lockForNoKeyUpdate(treeUuid, personUuid) ?: throw NotFoundException("No person with id $personUuid")
+        val update = request.person
+        Validation.validatePersonName(update.givenNames).requireValid()
+        val sex = runCatching { Sex.valueOf(update.sex) }.getOrElse {
+            throw ValidationException(listOf("Unknown sex '${update.sex}'"))
+        }
+        if (before.version != update.version) throw staleVersion("Person", before.id.value)
+        // A person hidden from the caller shows no events; their IDs are never confirmed.
+        val hidden = !scope.viewer().canSee(before)
+        if (hidden && (request.birth?.eventId != null || request.death?.eventId != null)) throw NotFoundException("No such event")
+        // A hidden person's stored dates never take part in the checks either: comparing a
+        // guessed date against them would reveal them through the result (PR #55 review). The
+        // checks use only what the request says; a reviewer who can see the person decides on
+        // the queued parts, and a living hidden person can't be given a death live.
+        val stored = if (hidden) emptyList() else EventRepository.listByPerson(treeUuid, personUuid)
+        val births = stored.filter { it.type == EventType.BIRTH }
+        val deaths = stored.filter { it.type == EventType.DEATH }
+        val birth = request.birth?.let { lifePlan("birth", it, EventType.BIRTH, births) }
+        val death = request.death?.let { lifePlan("death", it, EventType.DEATH, deaths) }
+
+        val setsDeath = death != null && !death.remove && death.dateChanged && death.date != null
+        val deathsKept = deaths.size - (if (death?.remove == true) 1 else 0) + (if (death != null && death.event == null) 1 else 0)
+        val problems = LifeDates.problems(
+            wasLiving = before.isLiving,
+            isLiving = update.isLiving,
+            setsDeath = setsDeath,
+            deathsKept = deathsKept,
+            births = birth?.after(births) ?: births.map { LifeDate(it.date?.value) },
+            deaths = death?.after(deaths) ?: deaths.map { LifeDate(it.date?.value) },
+        )
+        if (LifeProblem.DEATH_WHILE_LIVING in problems) throw deathWhileLiving()
+        if (LifeProblem.LIVING_WITH_DEATH_RECORD in problems) {
+            throw ConflictException("A death is recorded for this person; remove it in the same save or keep them deceased", ApiErrorCodes.DEATH_RECORDED)
+        }
+        if (LifeProblem.OUT_OF_ORDER in problems) throw lifeDatesOutOfOrder()
+
+        // A hidden person's fields are never compared with the request: skipping an "unchanged"
+        // update would tell the caller their guess matched the private values (PR #55 review).
+        // Their person part always goes through the update (live or queued), like the plain PUT.
+        val personChanged = hidden ||
+            update.givenNames != before.givenNames ||
+            update.surnamePaternal != before.surnamePaternal ||
+            update.surnameMaternal != before.surnameMaternal ||
+            sex != before.sex ||
+            update.isLiving != before.isLiving ||
+            update.bio != before.bio
+        val outcomes = buildList {
+            if (personChanged) add(updatePersonIn(scope, treeUuid, personUuid, update))
+            birth?.takeIf { it.changes }?.let { add(it.apply(scope, treeUuid, personUuid)) }
+            death?.takeIf { it.changes }?.let { add(it.apply(scope, treeUuid, personUuid)) }
+        }
+        val queued = outcomes.filterIsInstance<WriteOutcome.Proposed>().map { it.proposal }
+        if (queued.isNotEmpty() && queued.size != outcomes.size) {
+            throw ForbiddenException(mixedSaveMessage(scope.tree.id.value), ApiErrorCodes.NEEDS_APPROVAL_COMBINED)
+        }
+        val now = PersonRepository.findById(treeUuid, personUuid) ?: before
+        return SavePersonResponse(scope.viewer().project(now), queued)
+    }
+
+    fun mixedSaveMessage(treeId: String) =
+        "Part of this person save needs approval in tree $treeId and part doesn't; save the changes one at a time"
+
+    private fun deathWhileLiving() =
+        ValidationException(listOf("A person marked living can't have a death date"), ApiErrorCodes.DEATH_RECORDED)
+
+    private fun lifeDatesOutOfOrder() =
+        ValidationException(listOf("The birth date is after the death date"), ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER)
 
     /**
      * FT-008: sets or removes a person's profile photo
@@ -312,6 +560,7 @@ object PersonService {
             // The person's cached grant-scope rows are derived and cascade with it (V7).
             if (PersonRepository.delete(treeUuid, personUuid, expected) == 0) throw staleVersion("Person", before.id.value)
             if (RecordDeletion.isCited(treeUuid, RecordDeletion.PERSON, personUuid)) throw referenced("Person", before.id.value)
+            WriteRequests.forgetPerson(treeUuid, personUuid)
             GraphGeneration.advance(treeUuid)
             AuditLogRepository.append(
                 treeId = treeUuid,

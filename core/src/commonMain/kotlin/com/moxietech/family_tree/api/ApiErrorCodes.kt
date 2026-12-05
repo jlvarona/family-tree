@@ -28,7 +28,9 @@ object ApiErrorCodes {
 
     /**
      * `403`: a new family with a child needs approval, and a proposal holds one change only
-     * (until FT-122). Someone who can approve it must create the family first.
+     * (until FT-122). Someone who can approve it must create the family first. FT-132: also a
+     * person save whose parts would be partly live and partly queued (only possible for a
+     * person hidden from the caller); nothing was written or queued.
      */
     const val NEEDS_APPROVAL_COMBINED = "NEEDS_APPROVAL_COMBINED"
 
@@ -51,6 +53,20 @@ object ApiErrorCodes {
      * submit it again.
      */
     const val PROPOSAL_DATE_UNREADABLE = "PROPOSAL_DATE_UNREADABLE"
+
+    /**
+     * FT-132: `400`: a birth date that is certainly after a death date of the same person (the
+     * earliest the birth could be is after the latest the death could be; overlapping uncertain
+     * dates pass). Nothing was written.
+     */
+    const val LIFE_DATES_OUT_OF_ORDER = "LIFE_DATES_OUT_OF_ORDER"
+
+    /**
+     * FT-132: a death recorded for someone marked living. `400` when the request itself sets a
+     * death date for a living person; `409` when a deceased person is marked living while a death
+     * event stays recorded (remove it in the same save, or keep them deceased). Nothing was written.
+     */
+    const val DEATH_RECORDED = "DEATH_RECORDED"
 }
 
 /** The part of an error response a client reads: its [code], when the server gave one. */

@@ -173,7 +173,9 @@ import family_tree.app.shared.generated.resources.error_forbidden
 import family_tree.app.shared.generated.resources.error_invalid
 import family_tree.app.shared.generated.resources.error_not_found
 import family_tree.app.shared.generated.resources.error_server
+import family_tree.app.shared.generated.resources.form_date_invalid
 import family_tree.app.shared.generated.resources.form_name_required
+import family_tree.app.shared.generated.resources.life_dates_out_of_order
 import family_tree.app.shared.generated.resources.given_names
 import family_tree.app.shared.generated.resources.is_living
 import family_tree.app.shared.generated.resources.names_pair
@@ -726,6 +728,13 @@ private fun NewPersonBody(
         Checkbox(checked = fields.isLiving, onCheckedChange = { act(EditorAction.SetNewPerson(fields.copy(isLiving = it))) })
         Text(stringResource(Res.string.is_living))
     }
+    LifeDateInputs(
+        fields.birthDate,
+        fields.deathDate,
+        fields.isLiving,
+        onBirth = { act(EditorAction.SetNewPerson(fields.copy(birthDate = it))) },
+        onDeath = { act(EditorAction.SetNewPerson(fields.copy(deathDate = it))) },
+    )
     val suggestions = remember(draft, graph, fields) { RelationshipEditor.duplicateSuggestions(draft, graph, fields) }
     if (suggestions.isNotEmpty()) {
         Section(Res.string.editor_already_in_tree, false) {
@@ -856,6 +865,8 @@ internal fun editorErrorMessage(error: EditorError, draft: RelationshipDraft): S
     EditorError.INVALID -> Res.string.error_invalid
     EditorError.SERVER -> Res.string.error_server
     EditorError.NAME_REQUIRED -> Res.string.form_name_required
+    EditorError.NEW_PERSON_DATE_INVALID -> Res.string.form_date_invalid
+    EditorError.NEW_PERSON_DATES_OUT_OF_ORDER -> Res.string.life_dates_out_of_order
     EditorError.PICKED_PRIVATE -> Res.string.editor_picked_private
     EditorError.PICKED_NOT_A_PERSON -> Res.string.editor_picked_not_a_person
     EditorError.PICKED_WRONG_FAMILY -> Res.string.editor_picked_wrong_family

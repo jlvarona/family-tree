@@ -1,5 +1,10 @@
 package com.moxietech.family_tree.ui
 
+import family_tree.app.shared.generated.resources.edit_person
+import family_tree.app.shared.generated.resources.life_births_differ
+import family_tree.app.shared.generated.resources.life_deaths_differ
+import family_tree.app.shared.generated.resources.notice_person_saved
+import family_tree.app.shared.generated.resources.notice_person_queued
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -258,6 +263,12 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
         }
     }
     val canEdit = FamilyTreeController.canEditFromPage(screen, viewer)
+    // FT-132: Edit person over this page (one flow at a time; a phone gets the same pane).
+    appState.personEditor?.takeIf { it.treeId == screen.treeId && it.personId == person.id }?.let { editing ->
+        PersonEditorPane(editing, header.name ?: stringResource(Res.string.private_person), controller)
+        return
+    }
+    val canEditPerson = FamilyTreeController.canEditPerson(screen, viewer)
     // FT-120: a family's details open over this page from the family card's list.
     val family = screen.selectedFamily
     if (family != null && graphValue != null) {
@@ -307,7 +318,16 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
             ) {
                 Breadcrumb(header, onBack = controller::backToTree)
                 screen.notice?.let { PageNotice(it, controller::dismissPersonNotice) }
-                HeaderCard(header, facts, wide, photo, photoControls, onShowInTree = controller::showInTree, onReloadPhoto = controller::retry)
+                HeaderCard(
+                    header,
+                    facts,
+                    wide,
+                    photo,
+                    photoControls,
+                    onShowInTree = controller::showInTree,
+                    onReloadPhoto = controller::retry,
+                    onEdit = controller::openPersonEditor.takeIf { canEditPerson },
+                )
                 val story: @Composable () -> Unit = { StorySection(header) }
                 val timelineSection: @Composable () -> Unit = {
                     TimelineSection(header, events, timeline, sources, scans, onRetry = controller::retry)
@@ -378,9 +398,11 @@ private fun PageNotice(notice: Notice, onDismiss: () -> Unit, modifier: Modifier
         Notice.RelationshipQueued -> Res.string.notice_relationship_queued
         Notice.RelationshipRemoved -> Res.string.notice_relationship_removed
         Notice.RemovalQueued -> Res.string.notice_removal_queued
+        Notice.PersonSaved -> Res.string.notice_person_saved
+        is Notice.PersonQueued -> null
         else -> return
     }
-    val message = stringResource(text)
+    val message = text?.let { stringResource(it) } ?: stringResource(Res.string.notice_person_queued, (notice as Notice.PersonQueued).parts)
     Row(
         modifier = modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium)
             .padding(horizontal = 16.dp, vertical = 8.dp).announced(message),
@@ -428,6 +450,7 @@ private fun HeaderCard(
     controls: PhotoControls,
     onShowInTree: () -> Unit,
     onReloadPhoto: () -> Unit,
+    onEdit: (() -> Unit)? = null,
 ) {
     val content: @Composable () -> Unit = {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -464,6 +487,9 @@ private fun HeaderCard(
                 modifier = Modifier.semantics { heading() },
             )
             val factLine = buildList {
+                // FT-132: recorded dates that disagree are said so, never one picked silently.
+                if (facts.birthsDiffer) add(stringResource(Res.string.life_births_differ))
+                if (facts.deathsDiffer) add(stringResource(Res.string.life_deaths_differ))
                 when {
                     facts.born != null && facts.died != null -> add(stringResource(Res.string.date_range, shownDate(facts.born)!!, shownDate(facts.died)!!))
                     facts.born != null -> add(stringResource(Res.string.fact_born, shownDate(facts.born)!!))
@@ -481,7 +507,10 @@ private fun HeaderCard(
         }
     }
     val actions: @Composable () -> Unit = {
-        Button(onClick = onShowInTree) { Text(stringResource(Res.string.show_in_tree)) }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onShowInTree) { Text(stringResource(Res.string.show_in_tree)) }
+            onEdit?.let { OutlinedButton(onClick = it) { Text(stringResource(Res.string.edit_person)) } }
+        }
     }
     val cardModifier = Modifier.fillMaxWidth().card().padding(if (LocalCompact.current) 16.dp else 28.dp)
     if (wide) {

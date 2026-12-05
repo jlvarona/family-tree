@@ -76,7 +76,18 @@ sealed interface Timeline {
 }
 
 /** Summary facts for the header, taken from the visible timeline only. */
-data class LifeFacts(val born: String?, val died: String?, val birthplace: String?)
+/**
+ * The header's life facts. FT-132: when the recorded BIRTH (or DEATH) events give different dates,
+ * [born] (or [died]) is null and [birthsDiffer] (or [deathsDiffer]) says so: no date is picked
+ * silently from conflicting records.
+ */
+data class LifeFacts(
+    val born: String?,
+    val died: String?,
+    val birthplace: String?,
+    val birthsDiffer: Boolean = false,
+    val deathsDiffer: Boolean = false,
+)
 
 /**
  * Builds the person page from API data, applying the same `:core` visibility
@@ -161,9 +172,18 @@ object PersonProfile {
 
     fun lifeFacts(timeline: Timeline): LifeFacts {
         val entries = (timeline as? Timeline.Entries)?.entries ?: return LifeFacts(null, null, null)
-        val birth = entries.firstOrNull { it.type == EventType.BIRTH.name }
-        val death = entries.firstOrNull { it.type == EventType.DEATH.name }
-        return LifeFacts(birth?.date, death?.date, birth?.place)
+        val births = entries.filter { it.type == EventType.BIRTH.name }
+        val deaths = entries.filter { it.type == EventType.DEATH.name }
+        val birthDates = births.mapNotNull { it.date }.distinct()
+        val deathDates = deaths.mapNotNull { it.date }.distinct()
+        val birthplaces = births.mapNotNull { it.place }.distinct()
+        return LifeFacts(
+            born = birthDates.singleOrNull(),
+            died = deathDates.singleOrNull(),
+            birthplace = birthplaces.singleOrNull(),
+            birthsDiffer = birthDates.size > 1,
+            deathsDiffer = deathDates.size > 1,
+        )
     }
 
     /**

@@ -9,6 +9,78 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-04 — FT-132 Capture optional birth and death dates
+
+Status: **Done** (story complete; awaiting the user's review) on
+`claude/FT-132-life-dates`. The user asked for FT-132 next (2026-12-04).
+
+- **Decisions (user, 2026-12-04; decisions table, "Life dates (FT-132)"):** the save unit is
+  one atomic request (every changed part queued as its own proposal, all or none, when it
+  needs approval); a full Edit person form; only a certain birth-after-death blocks a save.
+- **`:core`:** `life/LifeDates` (`outOfOrder`, `problems`, `recorded`), shared by server and
+  clients; `CreatePersonRequest` gains `birthDate`, `deathDate`, `requestId`; new
+  `LifeEventChange`, `SavePersonRequest`, `SavePersonResponse`; error codes
+  `LIFE_DATES_OUT_OF_ORDER` and `DEATH_RECORDED`.
+- **Server:**
+  - `POST …/people` saves the optional dates as the new person's BIRTH/DEATH events in the
+    same transaction (`EventService.createForNewPerson`), and is retry-safe.
+  - `PUT …/people/{personId}/with-life-dates` (`PersonService.savePersonOutcome`): the person
+    and one change per kind of life event (create, new date, clear, remove at its version)
+    through the existing `…In` bodies; unchanged parts skipped; `LifeDates.problems` enforced;
+    queued part by part with proposals on (`202`), a live/queued mix refused (`403`
+    `NEEDS_APPROVAL_COMBINED`); retry-safe.
+  - **V16** (`V16__person_save_requests.sql`): `write_request` operations `CREATE_PERSON` and
+    `SAVE_PERSON`, `person_id`, `proposal_ids uuid[]`; person delete and merge clear
+    `person_id` (`WriteRequests.forgetPerson`).
+- **Client:** birth and (when not living) death date inputs on Add person and the
+  relationship editor's *New person…* (`LifeDateInputs`), with a request ID reused only for
+  the same retry; **Edit person** on the person page (`ui/PersonEditorPane.kt`,
+  `state/PersonEditor.kt`, `AppState.personEditor`): names, sex, living with a privacy note,
+  life story, recorded dates (one edited, several listed for the user to choose, none → a new
+  one), explicit removal of the recorded death when marking someone living, *Load the latest*
+  after a conflict keeping typed values, discard question on Back/Escape/Cancel, the web
+  leave prompt, closed on route change or lost edit access. Applied saves refresh the person,
+  timeline, family and tree; queued saves say so and change nothing. The person page header
+  says when recorded birth or death dates differ instead of showing the first one.
+- **Tests added:** `:core` `LifeDatesTest` (4); server `PersonLifeDatesTest` (9: create with
+  dates and without, contributor's new person, refused creates writing nothing, create retry /
+  reuse / already applied, one-unit save with one audit per record, unchanged save, stale
+  person, cleared date keeps the event, rollback on stale event / another person's event /
+  invalid or out-of-order date, living with a recorded death, an existing inconsistency not
+  blocking, out-of-branch save refused with sharing off and queued part by part with it on,
+  replayed and approved, in-branch contributor save live and retry-safe, request ID reuse);
+  shared `PersonEditorTest` (7), six controller tests (create dates and request IDs, applied,
+  queued, failed save retry, conflict reload, Back/discard/route change), rendered
+  `ui/PersonEditorPaneTest` (2: several births chosen by the user; living change note and
+  explicit death removal).
+- **Verified:** `./gradlew :core:jvmTest :core:jsTest :core:wasmJsTest :server:test
+  :app:shared:jvmTest :app:shared:testAndroidHostTest :app:shared:jsBrowserTest
+  :app:shared:wasmJsTest :app:shared:compileKotlinJs :app:androidApp:assembleDebug
+  :app:desktopApp:compileKotlin` passed: core 137 on JVM, JS and Wasm, server 294, shared JVM
+  450, Android host 381, JS and Wasm browser 363; the JS compile, the Android debug build and
+  the desktop compile.
+- **Not run:** browser walkthroughs of Add person and Edit person in both languages against
+  the shared server and Keycloak; the iOS build (no Mac).
+- **Review fixes (PR #55, 2026-12-04):** a repeated create is projected through the caller's
+  current `ViewerPolicy` (it returned later private edits); a hidden person's stored dates no
+  longer take part in the save's checks (a guessed date could probe a private birth); person
+  saves lock the person row `FOR NO KEY UPDATE` before reading the events (two concurrent saves
+  could store a birth after the death); *Load the latest* refreshes every field and date the
+  user didn't change (it could clear a newly recorded birth and undo another editor's change).
+  Second round (re-review of `df067a2`): a hidden person's person part is never skipped as
+  unchanged (a matching name guess answered 200 and a wrong one 202); a date kept by *Load the
+  latest* whose event was removed, or where a birth or death was recorded meanwhile, no longer
+  moves to the remaining event: the field asks the user to choose and Save waits
+  (`LifeField.orphaned`, `BIRTH_EVENT_REMOVED`/`DEATH_EVENT_REMOVED`).
+  Regression tests: server `PersonLifeDatesTest` (now 12: replayed create after an owner's
+  private edit, hidden-date and hidden-name probes, concurrent birth/death saves held on a row
+  lock), `PersonEditorTest` (now 9: a remote birth and sex change while the name was edited; an
+  edited birth removed remotely while another survives).
+- **Limits:** a person with several recorded deaths can't be marked living from this form;
+  only the dates of life events are edited here (places and notes are kept); the tree cards'
+  dates are FT-133.
+- **Next:** FT-133 (life dates on tree cards).
+
 ## 2026-12-04 — FT-131 Locale-aware date picker and keyboard entry
 
 Status: **Done** (story complete; awaiting the user's review) on
@@ -3886,7 +3958,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (56)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (17)**
+**Done (57)** · **In progress (0)** · **To do (15)** · **Blocked (0)** · **Draft (16)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -3946,6 +4018,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
 | — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Done |
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
+| — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
 | 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
 | 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | To do |
 | 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
@@ -3971,7 +4044,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
 | — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
 | — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
-| — | FT-132 | Capture optional birth and death dates | E9 | P2 | Draft |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Draft |
 | — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
 | — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
@@ -3985,7 +4057,7 @@ were done first at the user's request (2026-12-04); the remaining drafts have no
 execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
 sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
 (date-format preference, done 2026-12-04) → FT-131 (picker and entry, done 2026-12-04) →
-FT-132 → FT-133.
+FT-132 (life dates, done 2026-12-04) → FT-133.
 This does not reorder existing scheduled stories or authorize their implementation.
 
 Start with the API security fixes. Complete FT-072 before
@@ -5665,7 +5737,7 @@ and calendar walkthroughs in both supported languages.
 
 #### FT-132 — Capture optional birth and death dates
 
-`Draft · P2 · E9` · **Depends on:** FT-131 (and so FT-140, FT-141) and existing event writes/proposals.
+`Done · P2 · E9` (2026-12-04, [session entry](#2026-12-04--ft-132-capture-optional-birth-and-death-dates)) · **Depends on:** FT-131 (and so FT-140, FT-141) and existing event writes/proposals.
 
 **User story.** As a contributor, I can record the birth and death information I
 know when creating or editing a person, including inside a relationship flow.
@@ -5956,7 +6028,8 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 [`V13__union_end_reason_and_write_requests.sql`](../server/src/main/resources/db/migration/V13__union_end_reason_and_write_requests.sql),
 [`V14__IsoDates.kt`](../server/src/main/kotlin/db/migration/V14__IsoDates.kt) (FT-140, a Kotlin
 migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath),
-[`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141).
+[`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141),
+[`V16__person_save_requests.sql`](../server/src/main/resources/db/migration/V16__person_save_requests.sql) (FT-132).
 
 ### Entity-relationship diagram
 
@@ -6270,9 +6343,11 @@ Binding `LocalDate` directly fails too: pgjdbc 42.7.x writes anything before
 
 **`write_request`** (V13, FT-113) — what a create sent with a client request ID did:
 `(tree_id, account_id, request_id)` primary key, `operation` (`CREATE_UNION`, `ADD_CHILD`,
-`CREATE_UNION_WITH_CHILD`), a SHA-256 `fingerprint` of the operation, path target and body,
-and the `union_id`, `child_id` or `proposal_id` it produced (not foreign keys: a removed
-record makes a retry a `409`). Written in the write's transaction; rows older than 7 days
+`CREATE_UNION_WITH_CHILD`; V16, FT-132: `CREATE_PERSON`, `SAVE_PERSON`), a SHA-256 `fingerprint`
+of the operation, path target and body, and the `union_id`, `child_id` or `proposal_id` it
+produced, or (V16) the `person_id` and the `proposal_ids` (`uuid[]`, one per queued part) of a
+person save (not foreign keys: a removed record makes a retry a `409`; deleting or merging away
+a person clears its `person_id`). Written in the write's transaction; rows older than 7 days
 are deleted by the next claim in the tree (index `(tree_id, created_at)`).
 
 **`union_child`** — the join table that actually encodes parent/child relationships;

@@ -582,8 +582,8 @@ private fun NoticeBanner(notice: Notice, screen: TreeScreen, viewer: Viewer, con
         verticalAlignment = Alignment.CenterVertically,
     ) {
         when (notice) {
-            Notice.RelationshipSaved, Notice.RelationshipRemoved -> {
-                val message = stringResource(if (notice == Notice.RelationshipSaved) Res.string.notice_relationship_saved else Res.string.notice_relationship_removed)
+            Notice.RelationshipSaved, Notice.RelationshipRemoved, Notice.PersonSaved, is Notice.PersonQueued -> {
+                val message = stringResource(if (notice == Notice.RelationshipRemoved) Res.string.notice_relationship_removed else Res.string.notice_relationship_saved)
                 Text(message, color = Palette.accent, modifier = Modifier.weight(1f).announced(message))
             }
             Notice.RelationshipQueued, Notice.RemovalQueued -> {
