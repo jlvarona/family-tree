@@ -49,6 +49,12 @@ enum class SignedOutReason {
 
     /** The browser refused sessionStorage or Web Crypto, so sign-in can't run safely. */
     BROWSER_UNSUPPORTED,
+
+    /**
+     * FT-148: signed out here, but with no ID token to end the Keycloak session, which may
+     * still be active: the next sign-in on this device could continue without credentials.
+     */
+    PROVIDER_SESSION_MAY_REMAIN,
 }
 
 sealed interface TokenResult {
@@ -223,12 +229,17 @@ class SessionManager(
      * Forgets the session in this tab, then ends the Keycloak session. Keycloak
      * shows its own signed-out page, because the realm lists no post-logout
      * redirect URI for `family-tree-web`.
+     *
+     * FT-148: without an ID token (none, or an empty one kept from a refresh that
+     * returned none) there is nothing to name the Keycloak session with, so the
+     * user is told it may still be active ([SignedOutReason.PROVIDER_SESSION_MAY_REMAIN])
+     * instead of being sent to a logout that can't end it.
      */
     override fun signOut() {
-        val idToken = session?.idToken
+        val idToken = session?.idToken?.takeIf { it.isNotEmpty() }
         clearSession()
         bridge.sessionRemove(PENDING_KEY)
-        _state.value = AuthState.SignedOut()
+        _state.value = AuthState.SignedOut(if (idToken == null) SignedOutReason.PROVIDER_SESSION_MAY_REMAIN else null)
         if (idToken != null) {
             bridge.navigate(
                 URLBuilder(config.endSessionEndpoint).apply {

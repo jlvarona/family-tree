@@ -78,6 +78,7 @@ import family_tree.app.shared.generated.resources.sign_in_not_verified
 import family_tree.app.shared.generated.resources.sign_in_title
 import family_tree.app.shared.generated.resources.sign_in_unavailable
 import family_tree.app.shared.generated.resources.sign_out
+import family_tree.app.shared.generated.resources.signed_out_provider_session_may_remain
 import family_tree.app.shared.generated.resources.signing_in
 import org.jetbrains.compose.resources.stringResource
 import kotlin.time.Instant
@@ -161,6 +162,7 @@ private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: (
                 SignedOutReason.SIGN_IN_FAILED -> Res.string.sign_in_failed
                 SignedOutReason.SIGN_IN_NOT_VERIFIED -> Res.string.sign_in_not_verified
                 SignedOutReason.BROWSER_UNSUPPORTED -> Res.string.sign_in_unavailable
+                SignedOutReason.PROVIDER_SESSION_MAY_REMAIN -> Res.string.signed_out_provider_session_may_remain
                 null -> null
             }
             if (message != null) {

@@ -9,6 +9,46 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-06 — FT-148 End the Keycloak session when signing out on the web
+
+Status: **Done** on `claude/FT-148-web-signout` (browser and device checks pending, below).
+
+- **Cause (confirmed by a failing test).** *Sign out* is pressed inside the Account panel, an
+  FT-116 Back layer whose history entry is the marked `…?open=1` copy of the route. Signing out
+  cleared the state, so the history sync saw nothing open and removed its own entry with
+  `history.back()`, after `SessionManager.signOut` had already started `location.assign` to
+  Keycloak's end-session URL. A later Back cancels that navigation in the browser, so the page
+  stayed on the app's sign-in screen with the Keycloak session alive, and the next *Sign in* went
+  through silently. The same happened from any open layer (a selected person, a draft…).
+- **Fix.** `FamilyTreeController.signOut` now calls `leaveOpenEntries` before anything else
+  changes: it forgets the page's open entries and only unmarks the current one in place
+  (`replaceUrl`, i.e. `history.replaceState`), so the history sync has nothing to go Back for
+  and the end-session navigation is the last thing the page does. The plain entry under the
+  replaced one stays (one repeated Back after signing in again). FT-116's leave warning is still
+  switched off first; open-marker behaviour while signed in is unchanged.
+- **No ID token.** `SessionManager.signOut` treats an empty ID token like a missing one (a saved
+  app session can hold one when a refresh returned none) and, instead of a logout that can't name
+  the session, signs out locally with `SignedOutReason.PROVIDER_SESSION_MAY_REMAIN`; the sign-in
+  screen says the account service's sign-in may still be active and to close the browser (EN/ES
+  `signed_out_provider_session_may_remain`). Nothing of the session stays in sessionStorage, as
+  before (pending request and active flag removed).
+- **Android and iOS (code inspection).** The apps don't unwind with history
+  (`unwindsWithHistory` is false), so `syncHistory` never runs there and nothing can cancel the
+  logout: `AndroidBridge.navigate` opens it in a Custom Tab and `IosBridge.navigate` in a
+  non-ephemeral `ASWebAuthenticationSession` sheet, both with `id_token_hint`, and the saved
+  session is cleared first. Not affected; not yet checked on a device (FT-125/FT-126 cover the
+  themed sign-in walkthroughs there).
+- **Tests.** `FamilyTreeControllerTest`: signing out from the Account panel and from a changed
+  relationship draft unmarks the entry before the session leaves, issues no `history.back()`,
+  and leaves the leave prompt off; both fail without the fix (2 of 3 selected tests failed).
+  `SessionManagerTest.signOutWithoutAnIdTokenSaysTheProviderSessionMayRemain`: no navigation,
+  the reason, the saved session cleared.
+- **Verification.** `gradlew :app:shared:jvmTest --tests "*FamilyTreeControllerTest" --tests
+  "*SessionManagerTest"` passed; full `:app:shared:jvmTest :app:shared:wasmJsTest` passed (471 JVM and 379 Wasm tests, no failures). The
+  browser check (sign out from the Account panel, *Sign in* shows Keycloak's credentials form,
+  sign in as a second account) is **pending**: Docker Desktop wasn't running, so Keycloak and the
+  server couldn't start in this session.
+
 ## 2026-12-05 — E11 scheduled
 
 Status: planning only; no application change.
@@ -4179,7 +4219,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (1)** · **To do (24)** · **Blocked (0)** · **Draft (13)**
+**Done (59)** · **In progress (1)** · **To do (23)** · **Blocked (0)** · **Draft (13)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4241,7 +4281,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
-| 14 | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | To do |
+| — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Done |
 | 15 | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | To do |
 | 16 | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | To do |
 | 17 | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | To do |
@@ -6278,7 +6318,7 @@ stories are reused, with six new stories completing the scope.
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
-| Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | Seen twice in Chrome; cause not established (lead: the Account panel's history marker) |
+| Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check pending |
 | Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
@@ -6422,7 +6462,7 @@ Code inspection: TreeCanvas currently draws saved junction segments without a pa
 
 #### FT-148 — End the Keycloak session when signing out on the web
 
-`To do · P1 · #14 · E11` · **Tracking:** [#68](https://github.com/jlvarona/family-tree/issues/68).
+`Done · P1 · E11` · **Tracking:** [#68](https://github.com/jlvarona/family-tree/issues/68).
 
 **Depends on:** FT-005 web sign-in and sign-out; FT-141 Account panel; FT-116 open-layer history marker.
 
@@ -6441,6 +6481,8 @@ Observed in the FT-121 walkthrough (2026-12-05, twice, Chrome): Account → *Sig
 **Verification:** a controller or bridge test that sign-out from an open layer navigates to the end-session URL and issues no history back; a browser check that signing out and pressing *Sign in* asks for credentials, then signing in as a second account.
 
 Code inspection: `SessionManager.signOut` navigates to the end-session endpoint when it holds an ID token (`WindowBridge.navigate` → `location.assign`). *Sign out* is pressed inside the Account panel, an FT-116 Back layer with the `?open=1` marker; closing that layer may call `history.back()` and cancel the redirect. Unconfirmed; no application change in this planning story.
+
+**Outcome (2026-12-06):** the lead was the cause; see the [2026-12-06 session entry](#2026-12-06--ft-148-end-the-keycloak-session-when-signing-out-on-the-web) for the fix, the no-ID-token message, the app inspection and the pending browser check.
 
 #### FT-149 — Open the tree after accepting an invitation, even after an earlier refusal
 
