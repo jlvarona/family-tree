@@ -146,9 +146,28 @@ class FamilyTreeController(
         dropInvitation()
         // FT-116: signing out leaves the page at once; a draft it drops never asks first.
         bridge.setLeaveWarning(false)
+        leaveOpenEntries()
         resetSession()
         _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route, showCardDates = _state.value.showCardDates)
         session.signOut()
+    }
+
+    /**
+     * FT-148: before signing out leaves for Keycloak's end-session page, the history entry kept
+     * for something open (FT-116, e.g. the account panel *Sign out* is pressed in) is only
+     * unmarked in place, never removed with `history.back()`: a Back issued after the page
+     * started leaving cancels that navigation, so the Keycloak session would stay and the next
+     * sign-in would be silent. With nothing marked, [syncHistory] has nothing to remove when the
+     * signed-out state arrives. The plain entry under it stays, which costs one repeated Back.
+     */
+    private fun leaveOpenEntries() {
+        openEntries.clear()
+        removingOpenEntry = false
+        if (!bridge.unwindsWithHistory) return
+        val url = UrlParts(bridge.currentUrl())
+        if (url.fragmentIsRoute && Route.hasOpenMarker(url.fragment)) {
+            bridge.replaceUrl(url.base + "#" + Route.withoutOpenMarker(url.fragment))
+        }
     }
 
     /**

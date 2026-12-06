@@ -12,6 +12,7 @@
     <string name="sign_in_failed">Sign-in didn’t complete. Please try again.</string>
     <string name="sign_in_not_verified">This sign-in response couldn’t be verified, so it was ignored. Please sign in again.</string>
     <string name="sign_in_unavailable">Sign-in couldn’t start because this browser blocked site storage or secure cryptography. Allow site data for this page (or leave private browsing), then try again.</string>
+    <string name="signed_out_provider_session_may_remain">You’re signed out of this app, but your sign-in with the account service may still be active, so the next sign-in on this device could continue without asking for your password. Close the browser to end it, especially on a shared computer.</string>
     <string name="config_error">The app’s configuration couldn’t be loaded. Reload the page to try again.</string>
 
     <!-- Loading and errors -->

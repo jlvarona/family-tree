@@ -601,4 +601,22 @@ class SessionManagerTest {
         assertTrue(logout.queryParameters["id_token_hint"]!!.isNotEmpty())
         assertNull(logout.queryParameters["post_logout_redirect_uri"])
     }
+
+    @Test
+    fun signOutWithoutAnIdTokenSaysTheProviderSessionMayRemain() = runTest {
+        // FT-148: a saved session whose ID token is empty, refreshed by a response without one.
+        val store = MemoryStore(stored.copy(idToken = ""))
+        val app = appSession(store)
+        endpoint.responses += HttpStatusCode.OK to
+            """{"access_token":"access-2","token_type":"Bearer","expires_in":300,"refresh_token":"refresh-2"}"""
+        app.start()
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+
+        app.signOut()
+
+        assertEquals(AuthState.SignedOut(SignedOutReason.PROVIDER_SESSION_MAY_REMAIN), app.state.value)
+        assertTrue(bridge.navigations.isEmpty(), "no logout without a hint to name the session")
+        assertNull(store.saved, "the session is forgotten here all the same")
+        assertEquals(TokenResult.Expired, app.accessToken())
+    }
 }
