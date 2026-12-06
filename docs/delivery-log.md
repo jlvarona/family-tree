@@ -9,6 +9,23 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-06 — FT-122 approved and scheduled
+
+Status: planning only; no application or schema change.
+
+- The user approved FT-122's scope and delegated its placement in the work order.
+- FT-122 moves from `Draft` to `To do`, P2, order #24, tracked by [#72](https://github.com/jlvarona/family-tree/issues/72).
+- Schedule it after FT-111 #21 → FT-112 #22 → FT-142 #23 so composite proposals use the
+  parent-specific model and editor, and before FT-121's Milestone B walkthrough so the
+  contributor's combined-save path can be verified there.
+- FT-118 moves to #25, FT-121 to #26 and FT-030 to #27; the existing unused #27 slot
+  absorbs the insertion, so FT-032 #28 and all later orders stay unchanged.
+- Board: To do 24 → 25, Draft 13 → 12. FT-122's original atomic approval, privacy,
+  audit/revert and retry requirements remain in scope. README setup and current
+  architecture are unchanged because no behavior is implemented here.
+- Verification: board totals and unique execution orders checked; story status,
+  scheduling decision and GitHub issue agree. No application tests required.
+
 ## 2026-12-05 — E11 scheduled
 
 Status: planning only; no application change.
@@ -4179,7 +4196,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (58)** · **In progress (1)** · **To do (24)** · **Blocked (0)** · **Draft (13)**
+**Done (58)** · **In progress (1)** · **To do (25)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4251,9 +4268,10 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 21 | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | To do |
 | 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
 | 23 | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | To do |
-| 24 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
-| 25 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
-| 26 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
+| 24 | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | To do |
+| 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
+| 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
+| 27 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
 | 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
 | 29 | FT-040 | Comments | E5 | P3 | To do |
 | 30 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
@@ -4266,7 +4284,6 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 37 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
 | 38 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
 | 39 | FT-018 | Depth control for side views | E2 | P3 | To do |
-| — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Draft |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
@@ -4537,7 +4554,7 @@ desktop/shared build repair.
 ### E4 — Phase 4: Billing and import
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #26`
+  `To do · P3 · #27`
 - **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
@@ -5112,8 +5129,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** FT-110 and FT-113 are `Done` (2026-12-02), and FT-114 and FT-115 (2026-12-03). The rest of Milestone A (FT-120, FT-116–FT-118, FT-121) is `To do`, ordered #18–#25 ahead of FT-030 (user decision, 2026-12-02); FT-111, FT-112 and FT-122 are `Draft · P2`, awaiting the user's edits and
-approval. These are proposed acceptance criteria, not claims about what is built.
+**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111 #21 and FT-112 #22 are scheduled before FT-142 #23. The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
 Existing architecture and the database reference later in this document continue
@@ -5475,7 +5491,7 @@ written, and revert.
 
 #### FT-122 — Queue a combined relationship change as one proposal
 
-`Draft · P2 · E8` · **Depends on:** FT-113 (either milestone).
+`To do · P2 · #24 · E8` · **Depends on:** FT-113; scheduled after FT-111 → FT-112 → FT-142. **Tracking:** [#72](https://github.com/jlvarona/family-tree/issues/72).
 
 **User story.** As a contributor outside the branch, I can propose "a new family with
 this child" in one step, and the reviewer approves or rejects it as a whole.
@@ -5646,7 +5662,7 @@ resize, failed requests, and process recreation during editing/saving.
 
 #### FT-118 — iOS: tap-to-connect, dismissal, and VoiceOver
 
-`To do · P2 · #24 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`To do · P2 · #25 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
 
 **User story.** As an iPhone/iPad user, I can connect family members with taps and
 leave a sheet or return to the tree without accidentally discarding my draft.
@@ -5713,8 +5729,8 @@ versions, repeated families, private subjects, queued edits, and revert.
 
 #### FT-121 — Relationship workflow walkthrough, per milestone
 
-`In progress · P2 · #25 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
-FT-113–FT-118, FT-120; Milestone B: FT-111, FT-112 and the per-parent changes).
+`In progress · P2 · #26 · E8` · **Depends on:** the milestone's stories (Milestone A: FT-110,
+FT-113–FT-118, FT-120; Milestone B: FT-111, FT-112, FT-142 and FT-122).
 
 **User story.** As a tree owner or collaborator, I can trust that the new interaction
 records the family I intended and behaves consistently on my device.
