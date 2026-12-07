@@ -11,7 +11,7 @@ up to date in place, not logged chronologically.
 
 ## 2026-12-06 — FT-148 End the Keycloak session when signing out on the web
 
-Status: **Done** on `claude/FT-148-web-signout` (browser and device checks pending, below).
+Status: **Done** on `claude/FT-148-web-signout` (second-account and device checks pending, below).
 
 - **Cause (confirmed by a failing test).** *Sign out* is pressed inside the Account panel, an
   FT-116 Back layer whose history entry is the marked `…?open=1` copy of the route. Signing out
@@ -44,10 +44,14 @@ Status: **Done** on `claude/FT-148-web-signout` (browser and device checks pendi
   `SessionManagerTest.signOutWithoutAnIdTokenSaysTheProviderSessionMayRemain`: no navigation,
   the reason, the saved session cleared.
 - **Verification.** `gradlew :app:shared:jvmTest --tests "*FamilyTreeControllerTest" --tests
-  "*SessionManagerTest"` passed; full `:app:shared:jvmTest :app:shared:wasmJsTest` passed (471 JVM and 379 Wasm tests, no failures). The
-  browser check (sign out from the Account panel, *Sign in* shows Keycloak's credentials form,
-  sign in as a second account) is **pending**: Docker Desktop wasn't running, so Keycloak and the
-  server couldn't start in this session.
+  "*SessionManagerTest"` passed; full `:app:shared:jvmTest :app:shared:wasmJsTest` passed (471 JVM and 379 Wasm tests, no failures). Browser
+  check (Chrome, local stack: `:server:run`, Wasm dev server, Keycloak 26.7.1, 2026-12-06): signed
+  in as `dev@example.com`, opened *Walkthrough EN*, opened the Account panel (address
+  `…?open=1`) and pressed *Sign out*: the page went to Keycloak's end-session URL with
+  `client_id` and `id_token_hint` and showed "You are logged out"; back on the app, *Sign in*
+  showed Keycloak's credentials form instead of signing in silently. **Not done:** signing in as
+  a second account (the realm seeds only `dev@example.com`; creating another needs the user's
+  go-ahead).
 
 ## 2026-12-05 — E11 scheduled
 
@@ -6318,7 +6322,7 @@ stories are reused, with six new stories completing the scope.
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
-| Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check pending |
+| Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check passed (2026-12-06) |
 | Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
