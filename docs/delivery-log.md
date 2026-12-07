@@ -11,7 +11,7 @@ up to date in place, not logged chronologically.
 
 ## 2026-12-06 — FT-148 End the Keycloak session when signing out on the web
 
-Status: **Done** on `claude/FT-148-web-signout` (second-account and device checks pending, below).
+Status: **Done** on `claude/FT-148-web-signout` (device checks pending, below).
 
 - **Cause (confirmed by a failing test).** *Sign out* is pressed inside the Account panel, an
   FT-116 Back layer whose history entry is the marked `…?open=1` copy of the route. Signing out
@@ -49,9 +49,9 @@ Status: **Done** on `claude/FT-148-web-signout` (second-account and device check
   in as `dev@example.com`, opened *Walkthrough EN*, opened the Account panel (address
   `…?open=1`) and pressed *Sign out*: the page went to Keycloak's end-session URL with
   `client_id` and `id_token_hint` and showed "You are logged out"; back on the app, *Sign in*
-  showed Keycloak's credentials form instead of signing in silently. **Not done:** signing in as
-  a second account (the realm seeds only `dev@example.com`; creating another needs the user's
-  go-ahead).
+  showed Keycloak's credentials form instead of signing in silently. Repeated the same sign-out,
+  then signed in as the local test account `member@example.com` in the same browser: the header
+  showed that account and only the tree it was invited to.
 
 ## 2026-12-05 — E11 scheduled
 
