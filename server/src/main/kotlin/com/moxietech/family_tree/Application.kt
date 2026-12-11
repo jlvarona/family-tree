@@ -18,6 +18,7 @@ import com.moxietech.family_tree.server.identity.accountRoutes
 import com.moxietech.family_tree.server.media.MediaService
 import com.moxietech.family_tree.server.media.MediaSettings
 import com.moxietech.family_tree.server.media.S3ObjectStore
+import com.moxietech.family_tree.server.media.StoreAccess
 import com.moxietech.family_tree.server.media.mediaRoutes
 import com.moxietech.family_tree.server.sources.citationRoutes
 import com.moxietech.family_tree.server.sources.sourceRoutes
@@ -38,6 +39,7 @@ import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import org.slf4j.LoggerFactory
 
 fun main() {
     val dataSource = DatabaseConfig.createDataSource(DatabaseSettings())
@@ -47,17 +49,45 @@ fun main() {
 
     val mediaSettings = MediaSettings()
     val store = S3ObjectStore(mediaSettings)
-    if (mediaSettings.createBucket) {
-        // Local development only (README "Photo storage"): bucket and browser CORS rules.
+    if (mediaSettings.endpoint != null) {
         runBlocking {
-            store.ensureBucket()
-            store.putLocalCors(mediaSettings.localCorsOrigins)
+            // FT-146: say at startup when photos can't work, instead of failing each one later.
+            val access = store.checkAccess()
+            storeAccessProblem(access, mediaSettings)?.let { LoggerFactory.getLogger("PhotoStorage").warn(it) }
+            if (mediaSettings.createBucket && (access == StoreAccess.OK || access == StoreAccess.BUCKET_MISSING)) {
+                // Local development only (README "Photo storage"): bucket and browser CORS rules.
+                store.ensureBucket()
+                store.putLocalCors(mediaSettings.localCorsOrigins)
+            }
         }
     }
     val media = MediaService(lazyOf(store), mediaSettings)
 
     embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(media = media) }
         .start(wait = true)
+}
+
+/**
+ * FT-146: what to tell the developer when the local photo store can't serve this server, or
+ * null when it can. Names no credential values.
+ */
+internal fun storeAccessProblem(access: StoreAccess, settings: MediaSettings): String? {
+    val where = "Photo storage at ${settings.endpoint}"
+    val consequence = "Photo uploads and images will fail until this is fixed (README \"Photo storage\")."
+    return when (access) {
+        StoreAccess.OK -> null
+        StoreAccess.NO_CREDENTIALS ->
+            "$where: no credentials. Put the store's AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY in .env " +
+                "(read by Docker Compose and :server:run) or in this process's environment. $consequence"
+        StoreAccess.REFUSED ->
+            "$where refused this server's credentials: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY differ from " +
+                "the ones the store was started with (.env, or recreate the store after changing them). $consequence"
+        StoreAccess.BUCKET_MISSING ->
+            "$where has no bucket '${settings.bucket}'. Set MEDIA_S3_CREATE_BUCKET=true, or recreate the store " +
+                "(docker compose --profile media up -d --force-recreate s3). $consequence"
+        StoreAccess.UNREACHABLE ->
+            "$where isn't answering. Start it with docker compose --profile media up -d s3. $consequence"
+    }
 }
 
 /**

@@ -315,7 +315,7 @@ nothing to set for local dev, only for pointing at something else:
 | `MEDIA_S3_CREATE_BUCKET` | `false`. Local only: at startup, create the bucket and put `MEDIA_S3_CORS_ORIGINS` as its CORS rules. Requires an explicit `MEDIA_S3_ENDPOINT` |
 | `MEDIA_S3_CORS_ORIGINS` | none (comma-separated browser origins, e.g. `http://localhost:3000`; `*` is refused) |
 | `MEDIA_MAX_CONCURRENT_VERIFICATIONS` | `2` (finalizations holding image buffers at once: upload read, verification and cleaned write) |
-| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | none. Read by the AWS SDK's default credential chain; in AWS the task role is used instead |
+| `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` | none. With an endpoint (the local store) only these two, from the environment or `.env` (`:server:run` reads them there), never a `~/.aws` profile. For Amazon S3 the AWS SDK's default credential chain, which ends with the task role |
 
 ### Using other host ports (FT-064)
 
@@ -369,29 +369,49 @@ reading.
 `ghcr.io/chrislusf/seaweedfs:4.54`, on `127.0.0.1:8333`) stands in for S3. It checks
 signatures and keeps the bucket private. It is **opt-in** through the `media` Compose
 profile, so `docker compose up -d` still starts only Postgres and Keycloak. Choose any
-local-only credentials; they live only in your shell. Without both of them SeaweedFS
-would accept unsigned requests, so the service's entry point refuses to start and exits
-with `family-tree-s3: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY …` (see
+local-only credentials and put them in a git-ignored `.env` file next to
+`docker-compose.yml`. Docker Compose reads it for the store, and `:server:run` reads the
+same two values (and `MEDIA_S3_BUCKET`) from it, so the server signs with the store's
+own key whichever shell or IDE starts either of them. A variable set in the environment
+takes precedence over `.env` for both. Without both of them SeaweedFS would accept
+unsigned requests, so the service's entry point refuses to start and exits with
+`family-tree-s3: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY …` (see
 `docker compose logs s3`). The check runs inside the container, so the missing
 variables never stop the other services.
 
+```dotenv
+# .env (git-ignored): local-only values, never real AWS keys
+AWS_ACCESS_KEY_ID=local-dev-only
+AWS_SECRET_ACCESS_KEY=<any random string>
+```
+
 ```powershell
-# PowerShell (bash: export VAR=value)
-$env:AWS_ACCESS_KEY_ID = "local-dev-only"
-$env:AWS_SECRET_ACCESS_KEY = "<any random string>"
 docker compose --profile media up -d s3   # creates the private bucket family-tree-media
 $env:MEDIA_S3_CREATE_BUCKET = "true"
 $env:MEDIA_S3_CORS_ORIGINS = "http://localhost:3000"
-.\gradlew.bat :server:run                 # same shell: puts the bucket's CORS rules, then serves
+.\gradlew.bat :server:run                 # puts the bucket's CORS rules, then serves
 ```
 
-After changing the credentials, recreate the store with
-`docker compose --profile media up -d --force-recreate s3`. `MEDIA_S3_CREATE_BUCKET=true`
+The store keeps the bucket's CORS rules, so later runs need only `.\gradlew.bat
+:server:run` (set the two variables again to change the origins).
+
+**When photos fail (FT-146).** With an endpoint the server signs only with
+`AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from its environment or `.env`, never with
+a `~/.aws` profile. Before FT-146, a server started from a shell without the store's key
+pair signed with a profile's key (another account's): the store refused every upload and
+image with `403`, and pages said "The photo couldn't be loaded". At startup the server
+now checks the store and logs one `PhotoStorage` warning when it has no key pair, the
+store refuses it, the bucket is missing or the store isn't running, saying what to do; it
+keeps serving everything else. With `MEDIA_S3_CREATE_BUCKET=true` the bucket and CORS
+bootstrap runs only when the store accepts the server.
+
+After changing the credentials in `.env`, recreate the store with
+`docker compose --profile media up -d --force-recreate s3` and restart the server. `MEDIA_S3_CREATE_BUCKET=true`
 only works with an explicit `MEDIA_S3_ENDPOINT` (the default is the local store): with
 the endpoint empty (Amazon S3) the server refuses to start rather than create buckets
 or replace CORS rules in AWS.
 
-**Checking the guard.** With the credentials unset in a fresh shell, `docker compose
+**Checking the guard.** With the credentials unset in a fresh shell and no `.env`, `docker compose
 --profile media up -d s3` must leave the container exited with the message above, and
 `curl -X PUT --data x http://127.0.0.1:8333/family-tree-media/probe` must fail to
 connect. With them set, the same unsigned `PUT` must get `403`.
@@ -402,9 +422,12 @@ rules. The server bootstraps them through the S3 API (`PutBucketCors`) when
 `MEDIA_S3_CREATE_BUCKET=true`: origins from `MEDIA_S3_CORS_ORIGINS`, methods `PUT` and
 `GET`, header `content-type`, `ETag` exposed, 600 s max age. The API itself still has no
 CORS. If the page shows "The photo couldn't be sent to photo storage", check the
-browser console for a CORS error first. The same goes for "The photo couldn't be
-loaded" on the page of a person who has a photo: the store isn't running (it is opt-in,
-`--profile media`), or its CORS rules don't name the page's origin. Before FT-134 that
+server's startup log for a `PhotoStorage` warning first, then the browser console for a
+CORS error. The same goes for "The photo couldn't be loaded" on the page of a person who
+has a photo: the store isn't running (it is opt-in, `--profile media`), the server's key
+pair isn't the store's (the warning says so), or its CORS rules don't name the page's
+origin (open the app on exactly that origin, `http://localhost:3000`, not
+`http://127.0.0.1:3000`). Before FT-134 that
 failure escaped as an uncaught "Failed to fetch" error with a stack trace, every time,
 for exactly the people with a photo.
 

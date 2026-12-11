@@ -17,6 +17,25 @@ kotlin {
     }
 }
 
+// FT-146: the local photo store's key pair (and bucket) come from the git-ignored .env that
+// Docker Compose reads for the store, so the server signs with the store's own key whichever
+// shell or IDE starts it. A variable already set in the environment wins, as it does for Compose.
+val localStoreVariables = setOf("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "MEDIA_S3_BUCKET")
+tasks.named<JavaExec>("run") {
+    val dotEnv = providers.fileContents(rootProject.layout.projectDirectory.file(".env")).asText.orNull.orEmpty()
+    dotEnv.lineSequence()
+        .map { it.trim().removePrefix("export ").trim() }
+        .filter { it.isNotEmpty() && !it.startsWith("#") && '=' in it }
+        .map { it.substringBefore('=').trim() to it.substringAfter('=').trim().unquoted() }
+        .filter { (name, value) -> name in localStoreVariables && value.isNotEmpty() }
+        .forEach { (name, value) ->
+            if (providers.environmentVariable(name).orNull.isNullOrEmpty()) environment(name, value)
+        }
+}
+
+fun String.unquoted(): String =
+    if (length >= 2 && (first() == '"' || first() == '\'') && last() == first()) substring(1, length - 1) else this
+
 tasks.test {
     // FT-008: the S3-compatible image used by the media round-trip tests (MediaTestStore).
     // Override with -PobjectStoreImage=<image:tag> to try another release.

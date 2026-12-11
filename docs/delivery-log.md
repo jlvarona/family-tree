@@ -9,6 +9,55 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-11 — FT-146 Restore photo display and verify the media path end to end
+
+Status: **Done** on `claude/FT-146-photo-display`.
+
+- **Cause (reproduced, proven).** The client and the store were fine; the server signed
+  with the wrong key. Photos work when the server is started from the shell holding the
+  store's `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (README), and fail completely
+  otherwise: the AWS SDK's default chain then fell back to a `~/.aws` profile (on this
+  machine a 2017 file with another account's key). Every presigned upload and image was
+  signed with that key; the store logged `InvalidAccessKeyId` and answered `403`, and the
+  person page said "The photo couldn't be loaded" (uploads: "couldn't be sent"). Nothing
+  said so at startup, and a real AWS key ID was sent to the local store. A plain
+  `.\gradlew.bat :server:run` from a new terminal or an IDE hits it.
+- **Ruled out, with evidence (Chrome, local stack, 2026-12-11).** With matching keys:
+  two existing photos (768×768 and a 1440×1920 phone JPEG) loaded (`…/download` 200,
+  store 200) and displayed; a new synthetic PNG went through picker → presign → `PUT` →
+  finalize → attach → download → display and survived a reload. The picker ran inside
+  the click's user activation. Bucket CORS answered the page's origin
+  (`http://localhost:3000`) and kept its rules across a store restart; another origin
+  (`http://127.0.0.1:3000`) is refused, as configured.
+- **Fix (user decision: shared `.env`).** `:server:run` reads `AWS_ACCESS_KEY_ID`,
+  `AWS_SECRET_ACCESS_KEY` and `MEDIA_S3_BUCKET` from the git-ignored `.env` Docker
+  Compose already reads for the store (a variable set in the environment wins), so both
+  use one key pair from any shell. `S3ObjectStore.credentialsFor`: with an explicit
+  endpoint only the environment's key pair (or the SDK's JVM system properties), never a
+  profile or instance role; Amazon S3 keeps the default chain. `S3ObjectStore.checkAccess`
+  (`HeadBucket`) runs at startup for a local store and `main` logs one `PhotoStorage`
+  warning (no key pair, refused, bucket missing, not answering) naming the fix, without
+  stopping; the `MEDIA_S3_CREATE_BUCKET` bootstrap runs only when the store accepts the
+  server (it used to stop startup with an exception). Direct presigned transfers, the
+  private bucket and redaction are unchanged; no bytes go through the API.
+- **Tests.** `MediaCredentialsTest` (no containers; a temporary profile through the SDK's
+  system properties): a local endpoint never resolves the profile's key, the key pair it
+  is given is used, and Amazon S3 still finds the profile. `MediaRoutesTest` (SeaweedFS
+  container): the startup check reports OK, REFUSED for another account's key (whose
+  presigned link the store answers with `403`, the failing layer), BUCKET_MISSING,
+  UNREACHABLE and NO_CREDENTIALS, and its messages carry no credential values. Existing:
+  the FT-008 round trip, `GrantPrivacyTest` (photos download only for readers who see the
+  person), FT-134's photo retry.
+- **Verification.** `gradlew :server:test` passed (300 tests, none failed or skipped). Browser (Chrome, Windows, local stack: SeaweedFS 4.54,
+  Keycloak 26.7.1; server started from a shell without the key pair): before the fix the
+  synthetic photo's link got `403` and the page showed the message with *Try again*;
+  with the fix and no `.env`, the startup warning "no credentials" and `503` with *Try
+  again*, the page usable; with `.env`, no warning, *Try again* showed the photo, a new
+  synthetic JPEG uploaded and displayed, a reload kept it, and an existing photo loaded
+  (`200`/`200`). `docker compose --profile media config` reads the same values from
+  `.env`. Not checked: Android and iOS (they use the same server-signed links; iOS needs
+  a Mac), a hidden person in the browser (covered by `GrantPrivacyTest`).
+
 ## 2026-12-11 — FT-144 Keep typed dates and the calendar on the same day and month
 
 Status: **Done** on `claude/FT-144-typed-date-calendar`.
@@ -4290,7 +4339,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (60)** · **In progress (1)** · **To do (23)** · **Blocked (0)** · **Draft (12)**
+**Done (61)** · **In progress (1)** · **To do (22)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4354,7 +4403,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
 | — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Done |
 | — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
-| 16 | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | To do |
+| — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Done |
 | 17 | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | To do |
 | 18 | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | To do |
 | 19 | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | To do |
@@ -6386,7 +6435,7 @@ stories are reused, with six new stories completing the scope.
 | Selecting something should reopen the hidden side panel | FT-143 | Controller selection changes do not clear the collapsed state |
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
-| Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
+| Photos cannot be shown | FT-146 | **Fixed (2026-12-11):** a server started without the local store's key pair signed photo links with a `~/.aws` profile's key, which the store refused; the server now shares `.env` with the store, never uses a profile for it, and warns at startup. Reproduced and re-checked in Chrome |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
 | Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check passed (2026-12-06) |
 | Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
@@ -6486,9 +6535,11 @@ Replace the separate calendar text link beneath each date input with a calendar 
 
 #### FT-146 — Restore photo display and verify the media path end to end
 
-`To do · P1 · #16 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
+`Done · P1 · E11` · **Depends on:** Existing FT-008 media pipeline and FT-134 recovery.
 
 User report: “I cannot show photos.” Failure scope and root cause are unconfirmed; do not assume this is only upload, only rendering, or CORS.
+
+**Outcome (2026-12-11):** reproduced: a server started without the local store's key pair signed every photo link with a `~/.aws` profile's key, which the store refused (`403`). Fixed: the store and `:server:run` share the git-ignored `.env`, a local endpoint never uses a profile, and startup warns when the store won't serve the server; see the [2026-12-11 session entry](#2026-12-11--ft-146-restore-photo-display-and-verify-the-media-path-end-to-end).
 
 **Acceptance criteria:**
 - Reproduce with an existing profile photo and a newly selected/uploaded supported image. Distinguish selection/preview, presigned upload, finalize, attachment, media download, byte decoding and display.
