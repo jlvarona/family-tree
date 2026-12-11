@@ -4,6 +4,7 @@ import org.junit.After
 import org.junit.Assume.assumeFalse
 import org.junit.Before
 import org.junit.Test
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import software.amazon.awssdk.core.exception.SdkClientException
 import java.nio.file.Files
 import java.nio.file.Path
@@ -63,5 +64,18 @@ class MediaCredentialsTest {
         val resolved = S3ObjectStore.credentialsFor(local).resolveCredentials()
         assertEquals("local-dev-only", resolved.accessKeyId())
         assertEquals("local-secret", resolved.secretAccessKey())
+    }
+
+    @Test
+    fun `the local store signs with the key pair from env file, never the profile's`() {
+        assumeFalse("the environment has a key pair, which is read first", environmentHasKey)
+        val fromFile = AwsBasicCredentials.create("local-dev-only", "file-secret")
+        val resolved = S3ObjectStore.credentialsFor(local, fromFile).resolveCredentials()
+        assertEquals("local-dev-only", resolved.accessKeyId())
+        assertEquals("file-secret", resolved.secretAccessKey())
+        // A key pair set for the process still wins over the file, as it does for Docker Compose.
+        System.setProperty("aws.accessKeyId", "process-key")
+        System.setProperty("aws.secretAccessKey", "process-secret")
+        assertEquals("process-key", S3ObjectStore.credentialsFor(local, fromFile).resolveCredentials().accessKeyId())
     }
 }

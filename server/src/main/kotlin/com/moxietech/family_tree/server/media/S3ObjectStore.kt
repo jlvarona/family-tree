@@ -2,10 +2,13 @@ package com.moxietech.family_tree.server.media
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.moxietech.family_tree.server.config.LocalDotEnv
+import software.amazon.awssdk.auth.credentials.AwsCredentials
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProviderChain
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
 import software.amazon.awssdk.auth.credentials.EnvironmentVariableCredentialsProvider
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.auth.credentials.SystemPropertyCredentialsProvider
 import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.exception.SdkException
@@ -39,7 +42,7 @@ import java.time.Duration
  *
  * Credentials come from [credentialsFor]: for Amazon S3 the SDK's default chain
  * (environment, profile, or the ECS task role); for an explicit endpoint only the
- * environment, never a profile (FT-146). Nothing is read from the repository. Checksums are only
+ * environment or `.env`, never a profile (FT-146). Nothing is read from the repository. Checksums are only
  * sent where S3 requires them, which keeps S3-compatible services that don't
  * support the newer default integrity headers working.
  */
@@ -230,15 +233,21 @@ class S3ObjectStore(
          * FT-146: the credentials for [settings]. Amazon S3 (no endpoint) uses the SDK's default
          * chain, which ends with the task role. An explicit endpoint, the local store, takes only
          * `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the environment (or the matching JVM
-         * system properties), never a `~/.aws` profile: a profile's key is a different account's,
-         * which the store refuses for every upload and image, and must not be sent to it.
+         * system properties), then [localKeyPair] (the pair `.env` gives, [LocalDotEnv]), never a
+         * `~/.aws` profile: a profile's key is a different account's, which the store refuses for
+         * every upload and image, and must not be sent to it.
          */
-        fun credentialsFor(settings: MediaSettings): AwsCredentialsProvider =
+        fun credentialsFor(settings: MediaSettings, localKeyPair: AwsCredentials? = null): AwsCredentialsProvider =
             if (settings.endpoint == null) {
                 DefaultCredentialsProvider.builder().build()
             } else {
+                val providers = listOfNotNull(
+                    SystemPropertyCredentialsProvider.create(),
+                    EnvironmentVariableCredentialsProvider.create(),
+                    localKeyPair?.let { StaticCredentialsProvider.create(it) },
+                )
                 AwsCredentialsProviderChain.builder()
-                    .credentialsProviders(SystemPropertyCredentialsProvider.create(), EnvironmentVariableCredentialsProvider.create())
+                    .credentialsProviders(providers)
                     .reuseLastProviderEnabled(false)
                     .build()
             }

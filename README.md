@@ -370,10 +370,13 @@ reading.
 signatures and keeps the bucket private. It is **opt-in** through the `media` Compose
 profile, so `docker compose up -d` still starts only Postgres and Keycloak. Choose any
 local-only credentials and put them in a git-ignored `.env` file next to
-`docker-compose.yml`. Docker Compose reads it for the store, and `:server:run` reads the
-same two values (and `MEDIA_S3_BUCKET`) from it, so the server signs with the store's
-own key whichever shell or IDE starts either of them. A variable set in the environment
-takes precedence over `.env` for both. Without both of them SeaweedFS would accept
+`docker-compose.yml`. Docker Compose reads it for the store, and `:server:run` hands the
+same file to the server, which reads the two values (and `MEDIA_S3_BUCKET`) with
+Compose's rules (comments after a value, quotes, `export`), so the server signs with the
+store's own key whichever shell or IDE starts either of them. A variable set in the
+environment takes precedence over `.env` for both. Write values plainly or in single
+quotes: a value with a backslash, or a `$` outside single quotes, is one Compose rewrites,
+so the server ignores it and its startup warning says which. Without both of them SeaweedFS would accept
 unsigned requests, so the service's entry point refuses to start and exits with
 `family-tree-s3: set AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY …` (see
 `docker compose logs s3`). The check runs inside the container, so the missing

@@ -6,6 +6,7 @@ import com.moxietech.family_tree.server.collaboration.changeProposalRoutes
 import com.moxietech.family_tree.server.config.AppDatabase
 import com.moxietech.family_tree.server.config.DatabaseConfig
 import com.moxietech.family_tree.server.config.DatabaseSettings
+import com.moxietech.family_tree.server.config.LocalDotEnv
 import com.moxietech.family_tree.server.config.OidcSettings
 import com.moxietech.family_tree.server.config.configureErrorMapping
 import com.moxietech.family_tree.server.config.configureOidc
@@ -38,6 +39,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
 import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 
@@ -47,13 +49,22 @@ fun main() {
     DatabaseConfig.connectExposed(dataSource)
     AppDatabase.init(dataSource)
 
-    val mediaSettings = MediaSettings()
-    val store = S3ObjectStore(mediaSettings)
+    // FT-146: under :server:run the local store's key pair and bucket may come from .env, read as Compose reads it.
+    val dotEnv = LocalDotEnv.fromRunTask()
+    val mediaSettings = MediaSettings().let { settings ->
+        dotEnv.value("MEDIA_S3_BUCKET")?.let { settings.copy(bucket = it) } ?: settings
+    }
+    val localKeyPair = dotEnv.value("AWS_ACCESS_KEY_ID")?.let { id ->
+        dotEnv.value("AWS_SECRET_ACCESS_KEY")?.let { secret -> AwsBasicCredentials.create(id, secret) }
+    }
+    val store = S3ObjectStore(mediaSettings, S3ObjectStore.credentialsFor(mediaSettings, localKeyPair))
     if (mediaSettings.endpoint != null) {
         runBlocking {
             // FT-146: say at startup when photos can't work, instead of failing each one later.
+            val log = LoggerFactory.getLogger("PhotoStorage")
+            dotEnvProblem(dotEnv.unsupported(LOCAL_STORE_VARIABLES))?.let { log.warn(it) }
             val access = store.checkAccess()
-            storeAccessProblem(access, mediaSettings)?.let { LoggerFactory.getLogger("PhotoStorage").warn(it) }
+            storeAccessProblem(access, mediaSettings)?.let { log.warn(it) }
             if (mediaSettings.createBucket && (access == StoreAccess.OK || access == StoreAccess.BUCKET_MISSING)) {
                 // Local development only (README "Photo storage"): bucket and browser CORS rules.
                 store.ensureBucket()
@@ -66,6 +77,20 @@ fun main() {
     embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(media = media) }
         .start(wait = true)
 }
+
+/** FT-146: the variables `:server:run` may take from `.env` for the local photo store. */
+internal val LOCAL_STORE_VARIABLES = listOf("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "MEDIA_S3_BUCKET")
+
+/**
+ * FT-146: what to tell the developer when `.env` gives a local store variable in a form the
+ * server doesn't read as Docker Compose does ([LocalDotEnv]), or null. Names no values.
+ */
+internal fun dotEnvProblem(unsupported: List<String>): String? =
+    unsupported.takeIf { it.isNotEmpty() }?.let {
+        ".env gives ${it.joinToString()} with a backslash, or a \$ outside single quotes, which Docker Compose " +
+            "rewrites; this server ignores those values so it never signs differently from the photo store. Write " +
+            "each in single quotes without a backslash, or set it in this process's environment."
+    }
 
 /**
  * FT-146: what to tell the developer when the local photo store can't serve this server, or

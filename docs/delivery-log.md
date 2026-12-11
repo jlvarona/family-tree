@@ -29,10 +29,15 @@ Status: **Done** on `claude/FT-146-photo-display`.
   the click's user activation. Bucket CORS answered the page's origin
   (`http://localhost:3000`) and kept its rules across a store restart; another origin
   (`http://127.0.0.1:3000`) is refused, as configured.
-- **Fix (user decision: shared `.env`).** `:server:run` reads `AWS_ACCESS_KEY_ID`,
+- **Fix (user decision: shared `.env`).** The server takes `AWS_ACCESS_KEY_ID`,
   `AWS_SECRET_ACCESS_KEY` and `MEDIA_S3_BUCKET` from the git-ignored `.env` Docker
   Compose already reads for the store (a variable set in the environment wins), so both
-  use one key pair from any shell. `S3ObjectStore.credentialsFor`: with an explicit
+  use one key pair from any shell. `:server:run` names the file (`family_tree.dotEnv`)
+  and `config/LocalDotEnv` reads it with Compose's rules: inline comments, single and
+  double quotes (also followed by a comment), `export`, `KEY: value`, a later line
+  winning. A value Compose would rewrite (a backslash, or `$` outside single quotes) is
+  not used and the startup warning names it, so the server never signs with a value the
+  store doesn't have (PR #76 review: the first loader kept comments and quotes). `S3ObjectStore.credentialsFor`: with an explicit
   endpoint only the environment's key pair (or the SDK's JVM system properties), never a
   profile or instance role; Amazon S3 keeps the default chain. `S3ObjectStore.checkAccess`
   (`HeadBucket`) runs at startup for a local store and `main` logs one `PhotoStorage`
@@ -40,22 +45,27 @@ Status: **Done** on `claude/FT-146-photo-display`.
   stopping; the `MEDIA_S3_CREATE_BUCKET` bootstrap runs only when the store accepts the
   server (it used to stop startup with an exception). Direct presigned transfers, the
   private bucket and redaction are unchanged; no bytes go through the API.
-- **Tests.** `MediaCredentialsTest` (no containers; a temporary profile through the SDK's
+- **Tests.** `LocalDotEnvTest`: synthetic entries (comments, quotes, `export`, spacing,
+  multi-line, CRLF) read as Compose reads them, compared with `docker compose config`
+  itself (skipped only without the Docker CLI); values Compose rewrites and lines it
+  rejects give nothing; the environment wins. `MediaCredentialsTest` (no containers; a temporary profile through the SDK's
   system properties): a local endpoint never resolves the profile's key, the key pair it
-  is given is used, and Amazon S3 still finds the profile. `MediaRoutesTest` (SeaweedFS
+  is given (or `.env`'s, after the process's own) is used, and Amazon S3 still finds the profile. `MediaRoutesTest` (SeaweedFS
   container): the startup check reports OK, REFUSED for another account's key (whose
   presigned link the store answers with `403`, the failing layer), BUCKET_MISSING,
   UNREACHABLE and NO_CREDENTIALS, and its messages carry no credential values. Existing:
   the FT-008 round trip, `GrantPrivacyTest` (photos download only for readers who see the
   person), FT-134's photo retry.
-- **Verification.** `gradlew :server:test` passed (300 tests, none failed or skipped). Browser (Chrome, Windows, local stack: SeaweedFS 4.54,
+- **Verification.** `gradlew :server:test` passed (306 tests after the review fix, none failed or skipped). Browser (Chrome, Windows, local stack: SeaweedFS 4.54,
   Keycloak 26.7.1; server started from a shell without the key pair): before the fix the
   synthetic photo's link got `403` and the page showed the message with *Try again*;
   with the fix and no `.env`, the startup warning "no credentials" and `503` with *Try
   again*, the page usable; with `.env`, no warning, *Try again* showed the photo, a new
   synthetic JPEG uploaded and displayed, a reload kept it, and an existing photo loaded
   (`200`/`200`). `docker compose --profile media config` reads the same values from
-  `.env`. Not checked: Android and iOS (they use the same server-signed links; iOS needs
+  `.env`. After the review fix, `:server:run` with a temporarily annotated `.env` (a
+  comment after the key, the secret in double quotes with a comment) started without a
+  warning, so the store accepted the key; `.env` was restored. Not checked: Android and iOS (they use the same server-signed links; iOS needs
   a Mac), a hidden person in the browser (covered by `GrantPrivacyTest`).
 
 ## 2026-12-11 — FT-144 Keep typed dates and the calendar on the same day and month
