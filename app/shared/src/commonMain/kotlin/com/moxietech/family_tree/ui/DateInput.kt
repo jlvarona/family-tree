@@ -161,7 +161,9 @@ internal fun DateInput(
                 isError = goToYear != null && yearText.length == 4 && goToYear !in CALENDAR_YEARS,
                 supportingText = { Text(stringResource(Res.string.date_calendar_year_range, CALENDAR_YEARS.first, CALENDAR_YEARS.last)) },
             )
-            DatePicker(state = state, showModeToggle = false, title = null, headline = null)
+            // FT-144: labels that name the days the calendar shows, also on the web behind UTC.
+            val dateFormatter = remember { calendarDateFormatter() }
+            DatePicker(state = state, dateFormatter = dateFormatter, showModeToggle = false, title = null, headline = null)
         }
     }
 }

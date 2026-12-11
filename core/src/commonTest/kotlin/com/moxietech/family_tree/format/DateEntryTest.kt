@@ -154,4 +154,18 @@ class DateEntryTest {
             }
         }
     }
+
+    /** FT-144: the reported date, typed as month/day/year, read and written back as March 13, and through the calendar's day numbers unchanged. */
+    @Test
+    fun theReportedMonthDayYearDateIsMarchThirteenthBothWays() {
+        assertEquals("1971-03-13", iso("03/13/1971", DateFormat.MONTH_DAY_YEAR))
+        assertEquals("03/13/1971", DateEntry.text("1971-03-13", english, DateFormat.MONTH_DAY_YEAR))
+        assertEquals(Result.Invalid(Problem.IMPOSSIBLE), read("03/13/1971", DateFormat.DAY_MONTH_YEAR), "never swapped into 3 December")
+        for ((y, m, d) in listOf(Triple(1971, 3, 13), Triple(1971, 1, 1), Triple(1970, 12, 31), Triple(1969, 12, 31), Triple(1968, 2, 29), Triple(1000, 1, 1), Triple(2100, 12, 31))) {
+            val day = IsoDates.epochDay(y, m, d)!!
+            assertEquals(IsoDate.Point(y, m, d), IsoDates.dayAt(day), "$y-$m-$d")
+        }
+        assertEquals(-1L, IsoDates.epochDay(1969, 12, 31))
+        assertEquals(436L, IsoDates.epochDay(1971, 3, 13))
+    }
 }
