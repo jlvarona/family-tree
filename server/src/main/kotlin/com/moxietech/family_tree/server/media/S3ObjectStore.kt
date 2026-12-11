@@ -2,8 +2,15 @@ package com.moxietech.family_tree.server.media
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.moxietech.family_tree.server.config.LocalDotEnv
+import software.amazon.awssdk.auth.credentials.AwsCredentials
 import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
+import software.amazon.awssdk.auth.credentials.AwsCredentialsProviderChain
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
+import software.amazon.awssdk.auth.credentials.EnvironmentVariableCredentialsProvider
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.auth.credentials.SystemPropertyCredentialsProvider
+import software.amazon.awssdk.core.exception.SdkClientException
 import software.amazon.awssdk.core.exception.SdkException
 import software.amazon.awssdk.core.sync.RequestBody
 import software.amazon.awssdk.core.checksums.RequestChecksumCalculation
@@ -33,14 +40,15 @@ import java.time.Duration
  * S3-compatible service that checks SigV4 signatures (the local SeaweedFS `s3`
  * service in docker-compose and the media tests) when [MediaSettings.endpoint] is set.
  *
- * Credentials come from the SDK's default chain (environment, profile, or the
- * ECS task role in AWS); nothing is read from the repository. Checksums are only
+ * Credentials come from [credentialsFor]: for Amazon S3 the SDK's default chain
+ * (environment, profile, or the ECS task role); for an explicit endpoint only the
+ * environment or `.env`, never a profile (FT-146). Nothing is read from the repository. Checksums are only
  * sent where S3 requires them, which keeps S3-compatible services that don't
  * support the newer default integrity headers working.
  */
 class S3ObjectStore(
     private val settings: MediaSettings,
-    credentials: AwsCredentialsProvider = DefaultCredentialsProvider.builder().build(),
+    private val credentials: AwsCredentialsProvider = credentialsFor(settings),
 ) : ObjectStore, AutoCloseable {
 
     private val region = Region.of(settings.region)
@@ -179,6 +187,30 @@ class S3ObjectStore(
         Unit
     }
 
+    /**
+     * FT-146: whether the store accepts this server, checked once at startup for an explicit
+     * endpoint so a mismatch is reported before the first photo fails. Never throws.
+     */
+    suspend fun checkAccess(): StoreAccess = withContext(Dispatchers.IO) {
+        try {
+            credentials.resolveCredentials()
+        } catch (e: SdkClientException) {
+            return@withContext StoreAccess.NO_CREDENTIALS
+        }
+        try {
+            client.headBucket(HeadBucketRequest.builder().bucket(settings.bucket).build())
+            StoreAccess.OK
+        } catch (e: S3Exception) {
+            when (e.statusCode()) {
+                401, 403 -> StoreAccess.REFUSED
+                404 -> StoreAccess.BUCKET_MISSING
+                else -> StoreAccess.UNREACHABLE
+            }
+        } catch (e: SdkException) {
+            StoreAccess.UNREACHABLE
+        }
+    }
+
     /** Bootstrap calls must never reach AWS's default endpoint (see [MediaSettings.createBucket]). */
     private fun requireLocalEndpoint() =
         check(settings.endpoint != null) { "Local bucket bootstrap needs an explicit MEDIA_S3_ENDPOINT" }
@@ -195,4 +227,46 @@ class S3ObjectStore(
             throw ObjectStoreUnavailableException(e)
         }
     }
+
+    companion object {
+        /**
+         * FT-146: the credentials for [settings]. Amazon S3 (no endpoint) uses the SDK's default
+         * chain, which ends with the task role. An explicit endpoint, the local store, takes only
+         * `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` from the environment (or the matching JVM
+         * system properties), then [localKeyPair] (the pair `.env` gives, [LocalDotEnv]), never a
+         * `~/.aws` profile: a profile's key is a different account's, which the store refuses for
+         * every upload and image, and must not be sent to it.
+         */
+        fun credentialsFor(settings: MediaSettings, localKeyPair: AwsCredentials? = null): AwsCredentialsProvider =
+            if (settings.endpoint == null) {
+                DefaultCredentialsProvider.builder().build()
+            } else {
+                val providers = listOfNotNull(
+                    SystemPropertyCredentialsProvider.create(),
+                    EnvironmentVariableCredentialsProvider.create(),
+                    localKeyPair?.let { StaticCredentialsProvider.create(it) },
+                )
+                AwsCredentialsProviderChain.builder()
+                    .credentialsProviders(providers)
+                    .reuseLastProviderEnabled(false)
+                    .build()
+            }
+    }
+}
+
+/** FT-146: the outcome of [S3ObjectStore.checkAccess]. */
+enum class StoreAccess {
+    OK,
+
+    /** No `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` for the local store. */
+    NO_CREDENTIALS,
+
+    /** The store answered 401/403: the server's key pair isn't the store's. */
+    REFUSED,
+
+    /** The store answered, but the bucket doesn't exist. */
+    BUCKET_MISSING,
+
+    /** Nothing answered, or the store failed otherwise. */
+    UNREACHABLE,
 }
