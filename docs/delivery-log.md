@@ -39,7 +39,8 @@ Status: **Done** on `claude/FT-146-photo-display`.
   not used and the startup warning names it, so the server never signs with a value the
   store doesn't have (PR #76 review: the first loader kept comments and quotes). As in
   Compose, a quote after an even number of backslashes ends a quoted value, so a skipped
-  entry such as a Windows path ending in `\\"` never hides the lines after it (second review). `S3ObjectStore.credentialsFor`: with an explicit
+  entry such as a Windows path ending in `\\"` never hides the lines after it (second review). A leading UTF-8 byte order mark is
+  dropped, as Compose does, so a file saved with one keeps its first variable (third review). `S3ObjectStore.credentialsFor`: with an explicit
   endpoint only the environment's key pair (or the SDK's JVM system properties), never a
   profile or instance role; Amazon S3 keeps the default chain. `S3ObjectStore.checkAccess`
   (`HeadBucket`) runs at startup for a local store and `main` logs one `PhotoStorage`
@@ -50,7 +51,8 @@ Status: **Done** on `claude/FT-146-photo-display`.
 - **Tests.** `LocalDotEnvTest`: synthetic entries (comments, quotes, `export`, spacing,
   multi-line, CRLF) read as Compose reads them, compared with `docker compose config`
   itself (skipped only without the Docker CLI), with escaped-quote and escaped-backslash
-  entries placed before them; values Compose rewrites and lines it rejects give nothing; the environment wins. `MediaCredentialsTest` (no containers; a temporary profile through the SDK's
+  entries placed before them, and a file saved with a byte order mark and the access key
+  on its first line (read from disk, compared with Compose); values Compose rewrites and lines it rejects give nothing; the environment wins. `MediaCredentialsTest` (no containers; a temporary profile through the SDK's
   system properties): a local endpoint never resolves the profile's key, the key pair it
   is given (or `.env`'s, after the process's own) is used, and Amazon S3 still finds the profile. `MediaRoutesTest` (SeaweedFS
   container): the startup check reports OK, REFUSED for another account's key (whose
@@ -58,7 +60,7 @@ Status: **Done** on `claude/FT-146-photo-display`.
   UNREACHABLE and NO_CREDENTIALS, and its messages carry no credential values. Existing:
   the FT-008 round trip, `GrantPrivacyTest` (photos download only for readers who see the
   person), FT-134's photo retry.
-- **Verification.** `gradlew :server:test` passed (307 tests after the review fixes, none failed or skipped). Browser (Chrome, Windows, local stack: SeaweedFS 4.54,
+- **Verification.** `gradlew :server:test` passed (308 tests after the review fixes, none failed or skipped). Browser (Chrome, Windows, local stack: SeaweedFS 4.54,
   Keycloak 26.7.1; server started from a shell without the key pair): before the fix the
   synthetic photo's link got `403` and the page showed the message with *Try again*;
   with the fix and no `.env`, the startup warning "no credentials" and `503` with *Try

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.config
 
+import com.moxietech.family_tree.LOCAL_STORE_VARIABLES
 import com.moxietech.family_tree.dotEnvProblem
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -146,10 +147,43 @@ class LocalDotEnvTest {
         }
     }
 
-    /** Runs `docker compose` without the cases' names in its environment; its output, or null on failure. */
+    @Test
+    fun `a file saved with a byte order mark keeps its first variable, as in Compose`() {
+        // PR #76 review: Compose reads a UTF-8 file with a BOM; the store's key on the first line must survive.
+        val storage = linkedMapOf(
+            "AWS_ACCESS_KEY_ID" to "synthetic-local-key",
+            "AWS_SECRET_ACCESS_KEY" to "synthetic secret",
+            "MEDIA_S3_BUCKET" to "synthetic-bucket",
+        )
+        val text = "AWS_ACCESS_KEY_ID=synthetic-local-key\nAWS_SECRET_ACCESS_KEY='synthetic secret'\nMEDIA_S3_BUCKET=synthetic-bucket\n"
+        val dir = Files.createTempDirectory("ft146-bom")
+        try {
+            val file = dir.resolve(".env")
+            Files.write(file, byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + text.toByteArray())
+            // Read from the file as the server reads it, with no shell variables.
+            val env = LocalDotEnv.read(file) { null }
+            storage.forEach { (name, value) -> assertEquals(value, env.value(name), name) }
+
+            assumeTrue("docker compose is not available", dockerCompose("version") != null)
+            Files.writeString(
+                dir.resolve("compose.yaml"),
+                "services:\n  probe:\n    image: busybox\n    environment:\n" +
+                    storage.keys.joinToString("") { "      $it: \${$it:-}\n" },
+            )
+            val output = dockerCompose("--project-directory", dir.toString(), "config", "--format", "json")
+            requireNotNull(output) { "docker compose config failed" }
+            val environment = Json.parseToJsonElement(output).jsonObject["services"]!!.jsonObject["probe"]!!
+                .jsonObject["environment"]!!.jsonObject
+            storage.keys.forEach { name -> assertEquals(environment[name]!!.jsonPrimitive.content, env.value(name), name) }
+        } finally {
+            dir.toFile().deleteRecursively()
+        }
+    }
+
+    /** Runs `docker compose` without the tested names in its environment; its output, or null on failure. */
     private fun dockerCompose(vararg args: String): String? = runCatching {
         val process = ProcessBuilder(listOf("docker", "compose") + args)
-            .apply { (composeCases.keys + escapedEntries.keys).forEach { environment().remove(it) } }
+            .apply { (composeCases.keys + escapedEntries.keys + LOCAL_STORE_VARIABLES).forEach { environment().remove(it) } }
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         val output = process.inputStream.bufferedReader().readText()

@@ -31,10 +31,12 @@ class LocalDotEnv(
         const val PROPERTY = "family_tree.dotEnv"
 
         /** The file `:server:run` names, or an empty one when no file is named or it doesn't exist. */
-        fun fromRunTask(): LocalDotEnv {
-            val path = System.getProperty(PROPERTY)?.takeIf { it.isNotBlank() }?.let(Path::of)
+        fun fromRunTask(): LocalDotEnv = read(System.getProperty(PROPERTY)?.takeIf { it.isNotBlank() }?.let(Path::of))
+
+        /** [path] read as UTF-8, or nothing when it is null or not a file. */
+        fun read(path: Path?, environment: (String) -> String? = System::getenv): LocalDotEnv {
             val text = path?.takeIf(Files::isRegularFile)?.let(Files::readString).orEmpty()
-            return LocalDotEnv(DotEnv.parse(text))
+            return LocalDotEnv(DotEnv.parse(text), environment)
         }
     }
 }
@@ -59,7 +61,8 @@ object DotEnv {
     private const val KEY_SYMBOLS = "_.-[]"
 
     fun parse(text: String): Map<String, DotEnvValue> {
-        val s = text.replace("\r\n", "\n")
+        // Compose also reads a file saved with a UTF-8 byte order mark, which would otherwise hide the first key.
+        val s = text.removePrefix("﻿").replace("\r\n", "\n")
         val result = linkedMapOf<String, DotEnvValue>()
         var i = 0
         while (i < s.length) {
