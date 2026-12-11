@@ -12,6 +12,7 @@
     <string name="sign_in_failed">No se pudo completar el inicio de sesión. Inténtalo de nuevo.</string>
     <string name="sign_in_not_verified">No se pudo verificar la respuesta de inicio de sesión y se ha descartado. Vuelve a iniciar sesión.</string>
     <string name="sign_in_unavailable">No se pudo iniciar sesión porque el navegador bloqueó el almacenamiento del sitio o la criptografía segura. Permite los datos de este sitio (o sal de la navegación privada) e inténtalo de nuevo.</string>
+    <string name="signed_out_provider_session_may_remain">Has cerrado sesión en la aplicación, pero tu sesión en el servicio de cuentas puede seguir activa, así que el próximo inicio de sesión en este dispositivo podría continuar sin pedir tu contraseña. Cerrar el navegador puede no terminarla. Para asegurarte, sobre todo en un dispositivo compartido, cierra sesión en la propia página del servicio de cuentas o borra los datos que este navegador guarda de ese servicio.</string>
     <string name="config_error">No se pudo cargar la configuración de la aplicación. Recarga la página para intentarlo de nuevo.</string>
 
     <!-- Carga y errores -->
