@@ -9,6 +9,46 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-11 — FT-144 Keep typed dates and the calendar on the same day and month
+
+Status: **Done** on `claude/FT-144-typed-date-calendar`.
+
+- **Cause (reproduced in Chrome).** The typed date was never wrong: `DateEntry` reads `03/13/1971`
+  in month/day/year as `1971-03-13`, and the calendar's grid and selection (UTC days, from
+  `IsoDates.epochDay`) were March 13. Only its words were not. Compose Material3 1.12's web
+  `PlatformDateFormat` formats the month heading and each day's name with
+  `Date.toLocaleDateString` in the browser's own time zone, from the UTC midnight the calendar
+  model works in, so anywhere behind UTC (the Americas) UTC midnight on 1 March 1971 is still
+  28 February: the heading read "February 1971" over March's grid with the 13 selected, and every
+  day's screen-reader name was the day before. Android (java.time) and iOS (`NSDateFormatter` set to
+  UTC) format in UTC and were not affected; the calendar never changed the stored value.
+- **Fix.** `ui/CalendarFormatter.kt` `calendarDateFormatter()` wraps Material's own
+  `DatePickerDefaults.dateFormatter()` and gives it, for each calendar day, an instant on that same
+  day in the zone it formats in (`calendarLabelInstant`, expect/actual): the same instant on
+  Android, iOS and desktop, noon of that day in the browser's zone on the web (computed with the
+  browser's own `Date`, the zone rules the formatter applies; noon is never skipped by a
+  daylight-saving change). `DateInput` passes it to its `DatePicker`. Wording, language and grid
+  are Material's, unchanged.
+- **Tests.** `webTest` `CalendarFormatterWebTest` (headless Chrome, Wasm and JS): the reported date's
+  heading and day name, January/December, the leap day, 1969-12-31 and 1901, years 1000 and 2100,
+  Spanish labels, and that the instant is on the same local day; all four failed in this
+  machine's UTC−7 zone before the fix ("Expected <March 1971>, actual <February 1971>") and hold in
+  any zone. `DateInputTest` (rendered, JVM): the exact input through opening, closing, leaving the
+  field and reopening (March 1971, the 13 selected, value unchanged), typing key by key while the
+  calendar is open, boundary days, picking another day. `DateEntryTest`: the reported text both
+  ways, never swapped in day/month/year, and epoch-day round trips across the boundaries and
+  before 1970.
+- **Verification.** `gradlew :core:jvmTest :app:shared:jvmTest :app:shared:wasmJsBrowserTest`
+  passed (475 shared JVM and 383 Wasm tests, no failures); `:app:shared:jsBrowserTest` for the new
+  web test passed. Browser check (Chrome in America/Phoenix, UTC−7, local stack, account format
+  Automatic → month/day/year, 2026-12-11): the browser itself formats UTC 1 March 1971 as "February
+  1971" the way Material did; in *Add person* typing `03/13/1971` and opening the calendar showed
+  "March 1971" with the 13 selected, unchanged after closing, leaving the field and reopening;
+  picking the 31 wrote `03/31/1971`; `01/01/1971` opened on "January 1971" (Friday 1 selected) and
+  the previous month read "December 1970" (starting Tuesday). Not checked in the browser: Spanish
+  (the web test covers its labels) and saving a person, as the fix doesn't touch the stored value
+  and no test tree was free to write to.
+
 ## 2026-12-06 — FT-148 End the Keycloak session when signing out on the web
 
 Status: **Done** on `claude/FT-148-web-signout` (device checks pending, below).
@@ -4242,7 +4282,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (59)** · **In progress (1)** · **To do (24)** · **Blocked (0)** · **Draft (12)**
+**Done (60)** · **In progress (1)** · **To do (23)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4305,7 +4345,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
 | — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
 | — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Done |
-| 15 | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | To do |
+| — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
 | 16 | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | To do |
 | 17 | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | To do |
 | 18 | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | To do |
@@ -6336,7 +6376,7 @@ stories are reused, with six new stories completing the scope.
 | --- | --- | --- |
 | A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
 | Selecting something should reopen the hidden side panel | FT-143 | Controller selection changes do not clear the collapsed state |
-| Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | Report retained exactly; root cause and browser reproduction pending |
+| Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | Display pipeline and existing recovery inspected; failing environment/cause not established |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
@@ -6405,9 +6445,11 @@ Code inspection confirms selectPerson/selectFamily update selection without clea
 
 #### FT-144 — Keep typed dates and the calendar on the same day and month
 
-`To do · P1 · #15 · E11` · **Depends on:** FT-131 and FT-141.
+`Done · P1 · E11` · **Depends on:** FT-131 and FT-141.
 
-Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971. Root cause has not yet been established; code inspection alone is not an end-to-end reproduction.
+Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971.
+
+**Outcome (2026-12-11):** reproduced in Chrome behind UTC: Material3's web formatter named the calendar's UTC days in the browser's zone, so the heading said "February 1971" over March's grid. Fixed with a same-day label formatter; see the [2026-12-11 session entry](#2026-12-11--ft-144-keep-typed-dates-and-the-calendar-on-the-same-day-and-month).
 
 **Acceptance criteria:**
 - Reproduce with month/day/year (or Automatic en-US); trace typed text → ISO 1971-03-13 → calendar displayed month and selected day → saved/reloaded date.

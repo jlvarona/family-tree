@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -212,6 +213,93 @@ class DateInputTest {
             onNodeWithText("Tuesday, March 12, 1901").performClick()
             waitForIdle()
             assertEquals("1901-03-12", value.iso)
+        }
+    }
+
+    // --- FT-144: typed dates and the calendar on the same day and month --------------------
+
+    @Test
+    fun theReportedDateStaysMarchThirteenthThroughTheCalendar() = inLocale("en") {
+        runComposeUiTest {
+            format = DateFormat.MONTH_DAY_YEAR
+            field()
+            onNode(hasSetTextAction()).performClick()
+            type("03/13/1971")
+            assertEquals("1971-03-13", value.iso)
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNodeWithText("March 1971").assertExists()
+            onNodeWithText("Saturday, March 13, 1971", substring = true).assertIsSelected()
+            assertEquals("1971-03-13", value.iso, "opening the calendar changes nothing")
+            onNodeWithText("Calendar").performClick() // closed again
+            waitForIdle()
+            onNodeWithText("Elsewhere").performClick()
+            waitForIdle()
+            onNode(hasSetTextAction()).assertTextContains("03/13/1971", substring = true)
+            assertEquals("1971-03-13", value.iso)
+            onNodeWithText("Calendar").performClick() // reopened after the field was tidied
+            waitForIdle()
+            onNodeWithText("March 1971").assertExists()
+            onNodeWithText("Saturday, March 13, 1971", substring = true).assertIsSelected()
+            assertEquals("1971-03-13", value.iso)
+        }
+    }
+
+    @Test
+    fun typingKeyByKeyWhileTheCalendarIsOpenEndsOnTheTypedDay() = inLocale("en") {
+        runComposeUiTest {
+            format = DateFormat.MONTH_DAY_YEAR
+            field()
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            "03/13/1971".forEach { key ->
+                onNode(hasSetTextAction() and hasText("Start date", substring = true)).performTextInput(key.toString())
+                waitForIdle()
+            }
+            assertEquals("1971-03-13", value.iso)
+            onNodeWithText("March 1971").assertExists()
+            onNodeWithText("Saturday, March 13, 1971", substring = true).assertIsSelected()
+        }
+    }
+
+    @Test
+    fun boundaryDaysAreShownAndPickedAsThemselves() = inLocale("en") {
+        runComposeUiTest {
+            format = DateFormat.MONTH_DAY_YEAR
+            field()
+            for ((typed, iso, month, dayName) in listOf(
+                listOf("01/01/1971", "1971-01-01", "January 1971", "Friday, January 1, 1971"),
+                listOf("12/31/1969", "1969-12-31", "December 1969", "Wednesday, December 31, 1969"),
+                listOf("02/29/1968", "1968-02-29", "February 1968", "Thursday, February 29, 1968"),
+            )) {
+                value = DateFieldValue()
+                waitForIdle()
+                onNode(hasSetTextAction() and hasText("Start date", substring = true)).performTextInput(typed)
+                waitForIdle()
+                assertEquals(iso, value.iso)
+                onNodeWithText("Calendar").performClick()
+                waitForIdle()
+                onNodeWithText(month).assertExists()
+                onNodeWithText(dayName, substring = true).assertIsSelected()
+                onNodeWithText("Calendar").performClick() // closed, so the next one opens fresh
+                waitForIdle()
+            }
+        }
+    }
+
+    @Test
+    fun pickingAnotherDayWritesThatDayInTheTypedMonth() = inLocale("en") {
+        runComposeUiTest {
+            format = DateFormat.MONTH_DAY_YEAR
+            field()
+            onNode(hasSetTextAction()).performClick()
+            type("03/13/1971")
+            onNodeWithText("Calendar").performClick()
+            waitForIdle()
+            onNodeWithText("Wednesday, March 31, 1971").performClick()
+            waitForIdle()
+            assertEquals("1971-03-31", value.iso)
+            onNode(hasSetTextAction()).assertTextContains("03/31/1971", substring = true)
         }
     }
 }
