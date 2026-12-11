@@ -22,25 +22,33 @@ Status: **Done** on `claude/FT-144-typed-date-calendar`.
   28 February: the heading read "February 1971" over March's grid with the 13 selected, and every
   day's screen-reader name was the day before. Android (java.time) and iOS (`NSDateFormatter` set to
   UTC) format in UTC and were not affected; the calendar never changed the stored value.
-- **Fix.** `ui/CalendarFormatter.kt` `calendarDateFormatter()` wraps Material's own
-  `DatePickerDefaults.dateFormatter()` and gives it, for each calendar day, an instant on that same
-  day in the zone it formats in (`calendarLabelInstant`, expect/actual): the same instant on
-  Android, iOS and desktop, noon of that day in the browser's zone on the web (computed with the
-  browser's own `Date`, the zone rules the formatter applies; noon is never skipped by a
-  daylight-saving change). `DateInput` passes it to its `DatePicker`. Wording, language and grid
-  are Material's, unchanged.
+- **Fix.** `ui/CalendarFormatter.kt` `calendarDateFormatter()` (expect/actual), passed by
+  `DateInput` to its `DatePicker`: Material's own `DatePickerDefaults.dateFormatter()` on Android,
+  iOS and desktop, which format in UTC already; on the web a formatter that writes the same labels
+  as Material's web formatter (`toLocaleDateString` with the options of its default skeletons
+  `yMMMM`, `yMMMd`, `yMMMMEEEEd`) with `timeZone: 'UTC'`, the zone of the calendar's days, so the
+  browser's zone never takes part. Wording, language and grid are Material's, unchanged. (The first
+  version handed Material an instant at noon of that day in the browser's zone; PR #75's review
+  showed that a zone that skipped a whole day has no such instant: Pacific/Apia has no 30 December
+  2011 and Pacific/Kiritimati no 31 December 1994, which became the next day.)
 - **Tests.** `webTest` `CalendarFormatterWebTest` (headless Chrome, Wasm and JS): the reported date's
   heading and day name, January/December, the leap day, 1969-12-31 and 1901, years 1000 and 2100,
-  Spanish labels, and that the instant is on the same local day; all four failed in this
-  machine's UTC−7 zone before the fix ("Expected <March 1971>, actual <February 1971>") and hold in
-  any zone. `DateInputTest` (rendered, JVM): the exact input through opening, closing, leaving the
+  Spanish labels and the abbreviated date failed in this machine's UTC−7 zone before the fix
+  ("Expected <March 1971>, actual <February 1971>"). Skipped days (30 December 2011, 31 December
+  1994), March 1971 and Spanish under the browser zones Pacific/Apia, Pacific/Kiritimati,
+  America/Phoenix, Pacific/Pago_Pago and UTC: Chrome on Windows ignores `TZ`, so the test makes
+  `toLocaleDateString` default to that zone, as a browser there would (a guard test checks that the
+  override takes effect); the noon-instant version failed it ("Pacific/Apia. Expected <Friday,
+  December 30, 2011>, actual <Saturday, December 31, 2011>"). `DateInputTest` (rendered, JVM): the exact input through opening, closing, leaving the
   field and reopening (March 1971, the 13 selected, value unchanged), typing key by key while the
   calendar is open, boundary days, picking another day. `DateEntryTest`: the reported text both
   ways, never swapped in day/month/year, and epoch-day round trips across the boundaries and
   before 1970.
 - **Verification.** `gradlew :core:jvmTest :app:shared:jvmTest :app:shared:wasmJsBrowserTest`
   passed (475 shared JVM and 383 Wasm tests, no failures); `:app:shared:jsBrowserTest` for the new
-  web test passed. Browser check (Chrome in America/Phoenix, UTC−7, local stack, account format
+  web test passed. After the review fix: `:app:shared:jvmTest` (475), `:app:shared:wasmJsBrowserTest`
+  (385) and `:app:shared:jsBrowserTest` for `CalendarFormatterWebTest` (6) passed, and
+  `:app:shared:compileAndroidMain` compiled. Browser check (Chrome in America/Phoenix, UTC−7, local stack, account format
   Automatic → month/day/year, 2026-12-11): the browser itself formats UTC 1 March 1971 as "February
   1971" the way Material did; in *Add person* typing `03/13/1971` and opening the calendar showed
   "March 1971" with the 13 selected, unchanged after closing, leaving the field and reopening;
@@ -6449,7 +6457,7 @@ Code inspection confirms selectPerson/selectFamily update selection without clea
 
 Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead of March 13, 1971.
 
-**Outcome (2026-12-11):** reproduced in Chrome behind UTC: Material3's web formatter named the calendar's UTC days in the browser's zone, so the heading said "February 1971" over March's grid. Fixed with a same-day label formatter; see the [2026-12-11 session entry](#2026-12-11--ft-144-keep-typed-dates-and-the-calendar-on-the-same-day-and-month).
+**Outcome (2026-12-11):** reproduced in Chrome behind UTC: Material3's web formatter named the calendar's UTC days in the browser's zone, so the heading said "February 1971" over March's grid. Fixed with a web label formatter that writes Material's labels in UTC, so days the browser's zone skipped are named as themselves too; see the [2026-12-11 session entry](#2026-12-11--ft-144-keep-typed-dates-and-the-calendar-on-the-same-day-and-month).
 
 **Acceptance criteria:**
 - Reproduce with month/day/year (or Automatic en-US); trace typed text → ISO 1971-03-13 → calendar displayed month and selected day → saved/reloaded date.
