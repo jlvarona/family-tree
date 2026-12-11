@@ -29,8 +29,10 @@ Status: **Done** on `claude/FT-148-web-signout` (device checks pending, below).
 - **No ID token.** `SessionManager.signOut` treats an empty ID token like a missing one (a saved
   app session can hold one when a refresh returned none) and, instead of a logout that can't name
   the session, signs out locally with `SignedOutReason.PROVIDER_SESSION_MAY_REMAIN`; the sign-in
-  screen says the account service's sign-in may still be active and to close the browser (EN/ES
-  `signed_out_provider_session_may_remain`). Nothing of the session stays in sessionStorage, as
+  screen says the account service's sign-in may still be active, that closing the browser may not
+  end it (browsers can restore session cookies, and Keycloak's Remember Me keeps a persistent one),
+  and to sign out on the account service's own page or clear the browser's data for it (EN/ES
+  `signed_out_provider_session_may_remain`; wording changed in PR review). Nothing of the session stays in sessionStorage, as
   before (pending request and active flag removed).
 - **Android and iOS (code inspection).** The apps don't unwind with history
   (`unwindsWithHistory` is false), so `syncHistory` never runs there and nothing can cancel the
