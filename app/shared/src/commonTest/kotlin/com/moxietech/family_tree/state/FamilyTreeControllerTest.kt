@@ -98,8 +98,12 @@ class FamilyTreeControllerTest {
             signInRoutes += returnRoute
         }
 
+        /** FT-148: runs as the session leaves for Keycloak's end-session page. */
+        var onSignOut: () -> Unit = {}
+
         override fun signOut() {
             signedOut = true
+            onSignOut()
             state.value = AuthState.SignedOut()
         }
     }
@@ -3448,6 +3452,50 @@ class FamilyTreeControllerTest {
         assertNull(controller.state.value.treeScreen?.selectedPersonId, "the selection isn't restored")
         assertEquals(treeFragment, bridge.history[bridge.historyPosition], "the entry is only unmarked")
         assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
+    // FT-148: sign-out from a layer with a history entry must not go Back, which would cancel
+    // the end-session navigation the session starts and leave the Keycloak session signed in.
+
+    @Test
+    fun signingOutFromTheAccountPanelUnmarksTheEntryAndNeverGoesBack() = runTest {
+        val controller = openTreeInBrowser()
+        controller.toggleAccountPanel()
+        runCurrent()
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition])
+        var urlWhenLeaving: String? = null
+        session.onSignOut = { urlWhenLeaving = bridge.url }
+
+        controller.signOut()
+        runCurrent()
+
+        assertTrue(session.signedOut)
+        assertEquals("http://localhost:3000/#$treeFragment", urlWhenLeaving, "unmarked before the session leaves")
+        assertEquals(0, bridge.historyBacks, "no Back can cancel the end-session navigation")
+        assertEquals("http://localhost:3000/#$treeFragment", bridge.url)
+        assertIs<AuthState.SignedOut>(controller.state.value.auth)
+        assertFalse(controller.state.value.accountPanelOpen)
+    }
+
+    @Test
+    fun signingOutWithAChangedDraftOpenNeverGoesBackOrAsksBeforeLeaving() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave)
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition])
+        var warnedWhenLeaving: Boolean? = null
+        session.onSignOut = { warnedWhenLeaving = bridge.warnsOnLeave }
+
+        controller.signOut()
+        runCurrent()
+
+        assertEquals(false, warnedWhenLeaving, "the leave prompt is off before the session leaves")
+        assertEquals(0, bridge.historyBacks)
+        assertEquals("http://localhost:3000/#$treeFragment", bridge.url)
+        assertNull(controller.state.value.editor)
+        assertTrue(api.calls.none { it.startsWith("createUnion") }, "signing out saves nothing")
     }
 
     @Test
