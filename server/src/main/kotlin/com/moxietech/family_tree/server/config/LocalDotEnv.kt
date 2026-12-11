@@ -51,7 +51,9 @@ sealed interface DotEnvValue {
  * `#` comment lines, an optional `export`, `KEY=value` or `KEY: value` with spaces around either,
  * unquoted values ending at the line's end or at ` #` (a space, then `#`) with trailing
  * whitespace dropped, and values in single or double quotes, which may span lines and may be
- * followed by a comment. A later line wins. Lines Compose would reject are skipped.
+ * followed by a comment (a quote after an odd number of backslashes doesn't end them). A later
+ * line wins. Lines Compose would reject are skipped; an entry with an unsupported value is
+ * skipped without affecting the lines after it.
  */
 object DotEnv {
     private const val KEY_SYMBOLS = "_.-[]"
@@ -83,9 +85,9 @@ object DotEnv {
             while (v < lineEnd && s[v].isInlineSpace()) v++
             if (v < s.length && (s[v] == '\'' || s[v] == '"')) {
                 val quote = s[v]
-                var close = v + 1
-                while (close < s.length && !(s[close] == quote && s[close - 1] != '\\')) close++
-                if (close >= s.length) break // Compose rejects an unterminated quote
+                val close = closingQuote(s, v + 1, quote)
+                // Compose rejects the whole file then, so the store doesn't start either.
+                if (close < 0) break
                 val raw = s.substring(v + 1, close)
                 val end = s.indexOf('\n', close).let { if (it < 0) s.length else it }
                 val rest = s.substring(close + 1, end).trim()
@@ -100,6 +102,23 @@ object DotEnv {
             }
         }
         return result
+    }
+
+    /**
+     * The index of the quote that ends a value whose text starts at [from], or -1. As in Compose,
+     * in either kind of quotes a quote after an odd number of backslashes is escaped, and one after
+     * an even number (a Windows path ending in an escaped backslash) ends the value.
+     */
+    private fun closingQuote(s: String, from: Int, quote: Char): Int {
+        var backslashes = 0
+        for (k in from until s.length) {
+            when {
+                s[k] == '\\' -> backslashes++
+                s[k] == quote && backslashes % 2 == 0 -> return k
+                else -> backslashes = 0
+            }
+        }
+        return -1
     }
 
     private fun Char.isInlineSpace() = this != '\n' && isWhitespace()

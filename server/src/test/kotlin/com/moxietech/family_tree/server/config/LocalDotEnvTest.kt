@@ -40,7 +40,19 @@ class LocalDotEnvTest {
         "AFTER_COMMENT" to ("AFTER_COMMENT=v1\n# AFTER_COMMENT=v2" to "v1"),
     )
 
-    private fun composeFile() = composeCases.values.joinToString("\n") { it.first } + "\n"
+    /**
+     * Entries Compose accepts but rewrites (escapes), each of whose closing quote follows a
+     * backslash. They come first in the file: skipping them must not lose the entries after them.
+     */
+    private val escapedEntries = linkedMapOf(
+        "PATH_DOUBLE" to "PATH_DOUBLE=\"C:\\somewhere\\\\\"", // "C:\somewhere\\": ends at the last quote
+        "PATH_SINGLE" to "PATH_SINGLE='C:\\somewhere\\\\' # a comment",
+        "QUOTE_DOUBLE" to "QUOTE_DOUBLE=\"a\\\"b # still inside\"",
+        "QUOTE_SINGLE" to "QUOTE_SINGLE='a\\'b'",
+    )
+
+    private fun composeFile() =
+        (escapedEntries.values + composeCases.values.map { it.first }).joinToString("\n") + "\n"
 
     @Test
     fun `values read as Docker Compose reads them`() {
@@ -48,6 +60,24 @@ class LocalDotEnvTest {
         composeCases.forEach { (name, case) ->
             assertEquals(DotEnvValue.Read(case.second), parsed[name], "$name from ${case.first}")
         }
+        escapedEntries.forEach { (name, line) -> assertEquals(DotEnvValue.Unsupported, parsed[name], line) }
+    }
+
+    @Test
+    fun `an escaped backslash before a closing quote doesn't hide the store's settings`() {
+        // PR #76 review: a Windows path ending in an escaped backslash, above the storage variables.
+        val env = LocalDotEnv(
+            DotEnv.parse(
+                "OTHER_PATH=\"C:\\somewhere\\\\\"\n" +
+                    "AWS_ACCESS_KEY_ID=local-dev-only\n" +
+                    "AWS_SECRET_ACCESS_KEY='synthetic secret'\n" +
+                    "MEDIA_S3_BUCKET=family-tree-media\n",
+            ),
+        ) { null }
+        assertEquals("local-dev-only", env.value("AWS_ACCESS_KEY_ID"))
+        assertEquals("synthetic secret", env.value("AWS_SECRET_ACCESS_KEY"))
+        assertEquals("family-tree-media", env.value("MEDIA_S3_BUCKET"))
+        assertNull(env.value("OTHER_PATH"))
     }
 
     @Test
@@ -119,7 +149,7 @@ class LocalDotEnvTest {
     /** Runs `docker compose` without the cases' names in its environment; its output, or null on failure. */
     private fun dockerCompose(vararg args: String): String? = runCatching {
         val process = ProcessBuilder(listOf("docker", "compose") + args)
-            .apply { composeCases.keys.forEach { environment().remove(it) } }
+            .apply { (composeCases.keys + escapedEntries.keys).forEach { environment().remove(it) } }
             .redirectError(ProcessBuilder.Redirect.DISCARD)
             .start()
         val output = process.inputStream.bufferedReader().readText()
