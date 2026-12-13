@@ -48,7 +48,7 @@ internal object ProposalTargets {
             }
             ProposalOperation.UPDATE_EVENT, ProposalOperation.DELETE_EVENT -> event(treeUuid, Uuid.parse(target))
             ProposalOperation.CREATE_UNION, ProposalOperation.ADD_CHILD, ProposalOperation.CREATE_EVENT,
-            ProposalOperation.CREATE_CITATION -> null
+            ProposalOperation.CREATE_CITATION, ProposalOperation.CREATE_UNION_WITH_CHILD -> null
         }
     }
 

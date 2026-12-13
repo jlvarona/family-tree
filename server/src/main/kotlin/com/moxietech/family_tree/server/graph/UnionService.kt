@@ -262,11 +262,10 @@ object UnionService {
     /**
      * FT-113: a new family and [CreateUnionWithChildRequest.childId]'s link to it in one READ
      * COMMITTED transaction, through the same union and child-link bodies (locks, checks,
-     * generation, one audit entry each), so either both are saved or neither is. A proposal
-     * holds one change only (until FT-122): when either part would be queued
-     * ([WriteMode.PROPOSE]), the whole save is refused with a `403`
-     * ([ApiErrorCodes.NEEDS_APPROVAL_COMBINED]) and nothing is written or queued. With
-     * proposals off, the usual `403` refusals apply.
+     * generation, one audit entry each), so either both are saved or neither is. FT-122: when
+     * either part needs review ([WriteMode.PROPOSE]) both are queued as one
+     * [ProposalOperation.CREATE_UNION_WITH_CHILD] proposal, approved or rejected as a whole.
+     * With proposals off, the usual `403` refusals apply.
      */
     internal suspend fun createUnionWithChildOutcome(
         treeId: TreeId,
@@ -287,22 +286,40 @@ object UnionService {
                 val scope = WriteAccess.begin(treeUuid, callerAccountId, ownerTakesSharedLock = true, mode = mode)
                 val body = ProposalPayloads.json.encodeToJsonElement(CreateUnionWithChildRequest.serializer(), request) as JsonObject
                 retrySafe(scope, treeUuid, requestId, WriteRequestOperation.CREATE_UNION_WITH_CHILD, null, body) {
-                    val union = createUnionIn(scope, treeUuid, request.union, valid).appliedOrNeedsApproval(scope)
-                    addChildIn(scope, treeUuid, Uuid.parse(union.id), request.child).also { it.appliedOrNeedsApproval(scope) }
+                    createUnionWithChildIn(scope, treeUuid, request.copy(requestId = null), valid, childUuid)
                 }
             }
         }
     }
 
-    /** FT-113: a part of the one-step save that would be queued refuses the whole save (rolled back). */
-    private fun WriteOutcome<UnionDto>.appliedOrNeedsApproval(scope: WriteScope): UnionDto = when (this) {
-        is WriteOutcome.Applied -> value
-        is WriteOutcome.Proposed -> throw ForbiddenException(needsApprovalMessage(scope.tree.id.value), ApiErrorCodes.NEEDS_APPROVAL_COMBINED)
+    /**
+     * FT-122: the one-step save inside a write transaction [scope] began: live, queued as one
+     * proposal ([WriteScope.together]) or an approved proposal's replay in
+     * [WriteMode.REVIEW], where each part's reviewer and proposer-exposure checks apply and a
+     * part that fails rolls both back.
+     */
+    internal fun createUnionWithChildIn(scope: WriteScope, treeUuid: Uuid, request: CreateUnionWithChildRequest): WriteOutcome<UnionDto> {
+        val valid = validUnion(request.union)
+        RelationshipChecks.requireKnownRelations(request.parents)
+        val childUuid = parseUuidField("childId", request.childId)
+        return createUnionWithChildIn(scope, treeUuid, request, valid, childUuid)
     }
 
-    fun needsApprovalMessage(treeId: String) =
-        "A new family with a child needs approval in tree $treeId, and it can't be queued as one change yet; " +
-            "someone who can approve it must create the family first"
+    private fun createUnionWithChildIn(
+        scope: WriteScope,
+        treeUuid: Uuid,
+        request: CreateUnionWithChildRequest,
+        valid: ValidUnion,
+        childUuid: Uuid,
+    ): WriteOutcome<UnionDto> {
+        if (childUuid in valid.partners) throw RelationshipProblem.SAME_PERSON.toException()
+        return scope.together({
+            ProposalDraft(ProposalOperation.CREATE_UNION_WITH_CHILD, null, null, ProposalPayloads.of(request))
+        }) {
+            val union = createUnionIn(scope, treeUuid, request.union, valid).applied()
+            addChildIn(scope, treeUuid, Uuid.parse(union.id), request.child).applied()
+        }
+    }
 
     /** FT-070: a duplicate child link, detected after the rollback, is a 409. */
     internal inline fun <T> duplicateChildAsConflict(unionUuid: Uuid, block: () -> T): T = try {

@@ -7,6 +7,9 @@ import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.ChangeProposalDto
+import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
+import com.moxietech.family_tree.api.DecideProposalRequest
 import com.moxietech.family_tree.api.CreateGrantRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
@@ -103,6 +106,7 @@ class OneStepFamilySaveTest {
         OWNER("ft113-owner@example.com"),
         CONTRIBUTOR("ft113-contributor@example.com"),
         OTHER_OWNER("ft113-other-owner@example.com"),
+        REVIEWER("ft122-branch-owner@example.com"),
     }
 
     companion object {
@@ -446,7 +450,7 @@ class OneStepFamilySaveTest {
     // --- Approval and grants ---------------------------------------------------------------------
 
     @Test
-    fun `outside the branch a partnership queues once, and a one-step save is refused with nothing written`() = api {
+    fun `outside the branch a partnership and a one-step save each queue once`() = api {
         val f = newFamily()
         val partnership = CreateUnionRequest(f.id("out1"), f.id("loner"), "MARRIED", requestId = newRequestId())
         val queued = client.createUnion(f, Actor.CONTRIBUTOR, partnership).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
@@ -456,13 +460,103 @@ class OneStepFamilySaveTest {
         // The request ID isn't part of the change a reviewer approves.
         assertNull(queued.fields.flatMap { it.proposed.keys }.firstOrNull { it == "requestId" })
 
+        // FT-122: the family and its child queue together, once per request ID.
         val save = f.withChild("out1", null, "loner", requestId = newRequestId())
-        client.withChild(f, Actor.CONTRIBUTOR, save)
-            .expectCode(HttpStatusCode.Forbidden, ApiErrorCodes.NEEDS_APPROVAL_COMBINED, "family outside the branch")
-        // Inside the branch for the family, outside for the child: refused the same way.
-        client.withChild(f, Actor.CONTRIBUTOR, f.withChild("cousin", null, "out2"))
-            .expectCode(HttpStatusCode.Forbidden, ApiErrorCodes.NEEDS_APPROVAL_COMBINED, "child outside the branch")
-        assertEquals(afterQueue, state(f))
+        val combined = client.withChild(f, Actor.CONTRIBUTOR, save).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("CREATE_UNION_WITH_CHILD", combined.operation)
+        assertEquals(listOf("RECORD"), combined.fields.map { it.field })
+        val stored = combined.fields.single().proposed
+        assertEquals(f.id("out1"), (stored["partner1Id"] as JsonPrimitive).content)
+        assertEquals(f.id("loner"), (stored["childId"] as JsonPrimitive).content)
+        assertNull(stored["requestId"])
+        assertNull(stored["confirmBiologicalParents"])
+        val afterCombined = state(f)
+        assertEquals(afterQueue.zip(afterCombined).count { (a, b) -> a != b }, 2, "only a proposal and its audit entry")
+        assertEquals(combined.id, client.withChild(f, Actor.CONTRIBUTOR, save).decoded<ChangeProposalDto>(HttpStatusCode.Accepted).id)
+        assertEquals(afterCombined, state(f))
+        // Inside the branch for the family, outside for the child: the whole save is one proposal too.
+        val mixed = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("cousin", null, "out2")).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("CREATE_UNION_WITH_CHILD", mixed.operation)
+        assertEquals(afterCombined[0], state(f)[0], "no family written")
+    }
+
+    /** FT-122: REVIEWER owns gp1's branch (gp1, gp2 and their descendants, with partners), or the whole tree. */
+    private suspend fun Family.withReviewer(direction: String = "DESCENDANTS") {
+        MembershipRepository.insert(treeUuid, Actor.REVIEWER.uuid, null, MembershipStatus.ACTIVE)
+        GrantService.createGrant(
+            treeId, Actor.OWNER.id, CreateGrantRequest(Actor.REVIEWER.id.value, "BRANCH_OWNER", id("gp1"), direction, includePartners = true),
+        )
+    }
+
+    private suspend fun HttpClient.decide(f: Family, actor: Actor, proposal: ChangeProposalDto, action: String): HttpResponse =
+        send(
+            HttpMethod.Post, "${f.path}/proposals/${proposal.id}/$action", actor,
+            if (action == "approve") encode(ApproveProposalRequest(proposal.version)) else encode(DecideProposalRequest(proposal.version)),
+        )
+
+    @Test
+    fun `a branch owner approves a combined save as a whole, and each part reverts`() = api {
+        val f = newFamily()
+        f.withReviewer()
+        // gp1 is outside the contributor's branches; mum (inside) becomes gp1's stepchild in a new family.
+        val proposal = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("gp1", null, "mum", relation = "STEP"))
+            .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("OUTSIDE_BRANCH", proposal.reason)
+        val before = state(f)
+        val listed = client.send(HttpMethod.Get, "${f.path}/proposals", Actor.REVIEWER).decoded<List<ChangeProposalDto>>()
+        assertTrue(listed.single { it.id == proposal.id }.canReview)
+
+        val applied = client.decide(f, Actor.REVIEWER, proposal, "approve").decoded<ChangeProposalDto>()
+        assertEquals("APPLIED", applied.status)
+        val family = client.unions(f, Actor.OWNER).single { it.partner1Id == f.id("gp1") && it.partner2Id == null }
+        assertEquals(listOf(ParentRelationDto(f.id("gp1"), "STEP")), family.children.single { it.childId == f.id("mum") }.parents)
+        assertEquals(1, audits(f, "Union", family.id))
+        assertEquals(1, audits(f, "UnionChild", "${family.id}:${f.id("mum")}"))
+        assertEquals(before[0] + 1, state(f)[0])
+
+        // The parts revert one at a time, the link first (a family with a child can't be removed).
+        ActivityService.revert(f.treeId, auditId(f, "UnionChild", "${family.id}:${f.id("mum")}"), Actor.OWNER.id)
+        ActivityService.revert(f.treeId, auditId(f, "Union", family.id), Actor.OWNER.id)
+        assertTrue(client.unions(f, Actor.OWNER).none { it.id == family.id })
+    }
+
+    @Test
+    fun `only the tree owner approves a combined save that widens the proposer's reach`() = api {
+        val f = newFamily()
+        f.withReviewer(direction = "WHOLE_TREE")
+        // cousin (inside the contributor's grant on aunt's descendants) gets a family whose child,
+        // loner, would come into the contributor's reach: the contributor could save the family
+        // alone live, but the combined save is queued as one.
+        val proposal = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("cousin", null, "loner", relation = "ADOPTED"))
+            .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        assertEquals("WIDENS_REACH", proposal.reason)
+        val before = state(f)
+        client.decide(f, Actor.REVIEWER, proposal, "approve").expectCode(HttpStatusCode.Forbidden, null, "branch owner")
+        assertEquals(before, state(f), "neither part written")
+        client.decide(f, Actor.OWNER, proposal, "approve").decoded<ChangeProposalDto>()
+        val family = client.unions(f, Actor.OWNER).single { it.partner1Id == f.id("cousin") }
+        assertEquals(listOf(f.id("loner")), family.children.map { it.childId })
+    }
+
+    @Test
+    fun `a combined proposal is rejected or withdrawn as a whole, and a changed graph refuses its approval`() = api {
+        val f = newFamily()
+        val rejected = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("gp1", null, "kid")).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        val withdrawn = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("gp2", null, "kid")).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        val stale = client.withChild(f, Actor.CONTRIBUTOR, f.withChild("gp1", "gp2", "kid", relation = "ADOPTED"))
+            .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
+        val unionsBefore = state(f)[0]
+        assertEquals("REJECTED", client.decide(f, Actor.OWNER, rejected, "reject").decoded<ChangeProposalDto>().status)
+        assertEquals("WITHDRAWN", client.decide(f, Actor.CONTRIBUTOR, withdrawn, "withdraw").decoded<ChangeProposalDto>().status)
+        assertEquals(unionsBefore, state(f)[0])
+
+        // Since it was queued, kid became gp1's parent: approving it now would close a loop.
+        val kidFamily = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("kid"), null, "UNKNOWN")).decoded<UnionDto>(HttpStatusCode.Created)
+        client.addChild(f, Actor.OWNER, kidFamily.id, AddUnionChildRequest(f.id("gp1"), NOT_SPECIFIED)).decoded<UnionDto>(HttpStatusCode.Created)
+        val before = state(f)
+        client.decide(f, Actor.OWNER, stale, "approve").expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.RELATIONSHIP_CYCLE, "cycle since")
+        assertEquals(before, state(f), "neither part written, the proposal still pending")
+        assertEquals("REJECTED", client.decide(f, Actor.OWNER, stale, "reject").decoded<ChangeProposalDto>().status)
     }
 
     @Test

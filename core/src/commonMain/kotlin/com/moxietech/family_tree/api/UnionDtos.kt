@@ -112,8 +112,9 @@ data class AddUnionChildRequest(
 /**
  * FT-113: a new family (partners, type, dates) and [childId]'s link to it, saved in one
  * transaction (`POST …/unions/with-child`): both or nothing. [requestId] and
- * [confirmBiologicalParents] as in [AddUnionChildRequest]. When it would need approval it
- * is refused (`403`, [ApiErrorCodes.NEEDS_APPROVAL_COMBINED]); nothing is queued.
+ * [confirmBiologicalParents] as in [AddUnionChildRequest]. FT-122: when either part would
+ * need approval, both are queued as one `CREATE_UNION_WITH_CHILD` proposal (`202`), approved
+ * or rejected as a whole.
  */
 @Serializable
 data class CreateUnionWithChildRequest(

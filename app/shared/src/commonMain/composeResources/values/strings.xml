@@ -238,6 +238,9 @@
     <string name="proposal_op_update_union">Edit a union</string>
     <string name="proposal_op_delete_union">Remove a union</string>
     <string name="proposal_op_add_child">Link a child</string>
+    <string name="proposal_op_create_union_with_child">Add a new family with a child</string>
+    <string name="proposal_part_family">The new family</string>
+    <string name="proposal_part_child">The child</string>
     <string name="proposal_op_update_child">Change how a child belongs to a union</string>
     <string name="proposal_op_delete_child">Unlink a child</string>
     <string name="proposal_op_create_event">Add an event</string>
@@ -402,7 +405,6 @@
     <string name="editor_confirm">This is correct</string>
     <string name="editor_missing">Complete the marked choices to save.</string>
     <string name="editor_required">Required</string>
-    <string name="editor_error_needs_approval">This needs a new family and an approval, which can’t be sent together yet. Ask the tree owner to record the family first. Nothing was saved.</string>
     <string name="editor_error_changed">Someone changed this family while you were editing. Your choices are kept.</string>
     <string name="editor_load_latest">Load the latest and review</string>
     <string name="editor_error_offline">You’re offline. Saving needs a connection; this draft stays here until you close it.</string>

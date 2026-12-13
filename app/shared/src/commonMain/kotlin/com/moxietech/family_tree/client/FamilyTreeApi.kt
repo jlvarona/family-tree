@@ -147,10 +147,10 @@ interface FamilyTreeApi {
 
     /**
      * FT-113: a new family and a child's link to it in one step (`POST …/unions/with-child`):
-     * both are saved or neither. Never queued: when it needs approval the server answers
-     * `403` with `ApiErrorCodes.NEEDS_APPROVAL_COMBINED`.
+     * both are saved or neither. FT-122: [WriteResult.Queued] when both were queued as one
+     * proposal for review (`202`).
      */
-    suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto
+    suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): WriteResult<UnionDto>
 
     /**
      * FT-114: a partnership's type, dates and ending at the version last read
@@ -339,10 +339,8 @@ class HttpFamilyTreeApi(
         UnionDto.serializer(),
     )
 
-    override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto = post(
-        "/trees/${seg(treeId)}/unions/with-child",
-        CreateUnionWithChildRequest.serializer(),
-        request,
+    override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): WriteResult<UnionDto> = decodeWrite(
+        send(HttpMethod.Post, "/trees/${seg(treeId)}/unions/with-child", json.encodeToString(CreateUnionWithChildRequest.serializer(), request)),
         UnionDto.serializer(),
     )
 

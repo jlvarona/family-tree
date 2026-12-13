@@ -77,6 +77,9 @@ import family_tree.app.shared.generated.resources.proposal_field_relation
 import family_tree.app.shared.generated.resources.proposal_field_union_dates
 import family_tree.app.shared.generated.resources.proposal_field_union_type
 import family_tree.app.shared.generated.resources.proposal_op_add_child
+import family_tree.app.shared.generated.resources.proposal_part_child
+import family_tree.app.shared.generated.resources.proposal_part_family
+import family_tree.app.shared.generated.resources.proposal_op_create_union_with_child
 import family_tree.app.shared.generated.resources.proposal_op_create_citation
 import family_tree.app.shared.generated.resources.proposal_op_create_event
 import family_tree.app.shared.generated.resources.proposal_op_create_union
@@ -249,6 +252,16 @@ private fun FieldRow(
     label: (PersonDto) -> String,
     controller: FamilyTreeController,
 ) {
+    // FT-122: a new family with a child is one change, described as its two parts.
+    if (proposal.operation == COMBINED_OPERATION && field.field == "RECORD") {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            combinedParts(field.proposed).forEach { (part, values) ->
+                Text(stringResource(part), fontWeight = FontWeight.Medium)
+                Text(valuesText(values, proposal, graph, label), fontSize = 13.sp)
+            }
+        }
+        return
+    }
     val proposed = valuesText(field.proposed, proposal, graph, label)
     val current = (field.current as? JsonObject)?.let { valuesText(it, proposal, graph, label) }
     val content: @Composable () -> Unit = {
@@ -279,6 +292,17 @@ private fun FieldRow(
     } else {
         content()
     }
+}
+
+private const val COMBINED_OPERATION = "CREATE_UNION_WITH_CHILD"
+
+/** FT-122: a combined proposal's values: the family (partners, type, dates) and the child with its relationships. */
+internal fun combinedParts(values: JsonObject): List<Pair<StringResource, JsonObject>> {
+    val child = setOf("childId", "parents")
+    return listOf(
+        Res.string.proposal_part_family to JsonObject(values.filterKeys { it !in child }),
+        Res.string.proposal_part_child to JsonObject(values.filterKeys { it in child }),
+    )
 }
 
 /** The proposal's target (the record being edited or removed), described; null for creates. */
@@ -372,6 +396,7 @@ private fun operationLabel(operation: String): StringResource = when (operation)
     "UPDATE_UNION" -> Res.string.proposal_op_update_union
     "DELETE_UNION" -> Res.string.proposal_op_delete_union
     "ADD_CHILD" -> Res.string.proposal_op_add_child
+    "CREATE_UNION_WITH_CHILD" -> Res.string.proposal_op_create_union_with_child
     "UPDATE_CHILD" -> Res.string.proposal_op_update_child
     "DELETE_CHILD" -> Res.string.proposal_op_delete_child
     "CREATE_EVENT" -> Res.string.proposal_op_create_event

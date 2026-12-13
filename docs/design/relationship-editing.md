@@ -127,11 +127,9 @@ person on the tree says "Choose two different people." and keeps choosing. The
   e.g. "You are saving: Diego as the biological child of a new family of Ana and Pedro."
 - **Applied:** the editor closes, the new family is selected, the tree keeps its
   scroll position, "Saved." is announced.
-- **Submitted for approval** (single-operation proposal): "Submitted for approval. It
-  appears on the tree after the branch owner approves it." Nothing is drawn as saved.
-- **Refused (needs approval and a new family, until FT-122):** "This needs a new family
-  and an approval, which can't be sent together yet. Ask the tree owner to record the
-  family first. Nothing was saved."
+- **Submitted for approval:** "Submitted for approval. It appears on the tree after the
+  branch owner approves it." Nothing is drawn as saved. Since FT-122 this includes a new
+  family with its child, queued as one proposal (no longer refused).
 - **Offline:** Save explains "You're offline. Saving needs a connection; this draft
   stays here until you close it." with **Try again**. Nothing is queued or sent on
   reconnect.
@@ -160,7 +158,7 @@ than two biological parents is a `409` (`TOO_MANY_BIOLOGICAL_PARENTS`) until res
 | --- | --- |
 | Partnership | `POST /trees/{t}/unions` `{partner1Id, partner2Id, type, startDate, endDate, endReason, requestId}` |
 | Child to an existing family | `POST /trees/{t}/unions/{u}/children` `{childId, relation, requestId, confirmBiologicalParents}` |
-| Child with a new family | `POST /trees/{t}/unions/with-child` `{partner1Id, partner2Id?, type: UNKNOWN, childId, relation, requestId, confirmBiologicalParents}` (one transaction; `403` `NEEDS_APPROVAL_COMBINED` when it would need approval) |
+| Child with a new family | `POST /trees/{t}/unions/with-child` `{partner1Id, partner2Id?, type: UNKNOWN, childId, relation, requestId, confirmBiologicalParents}` (one transaction; FT-122: `202` with one `CREATE_UNION_WITH_CHILD` proposal when it would need approval) |
 | Edit partnership | `PUT /trees/{t}/unions/{u}` with `version` in the body (existing route, plus `endReason`) |
 | Change child's relationship | `PUT …/unions/{u}/children/{child}` (existing route, plus `confirmBiologicalParents`) |
 | Remove a child from a family / a partnership | existing `DELETE` routes with `version` |

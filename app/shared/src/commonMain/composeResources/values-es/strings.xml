@@ -238,6 +238,9 @@
     <string name="proposal_op_update_union">Editar una unión</string>
     <string name="proposal_op_delete_union">Eliminar una unión</string>
     <string name="proposal_op_add_child">Vincular un hijo/a</string>
+    <string name="proposal_op_create_union_with_child">Añadir una familia nueva con un hijo/a</string>
+    <string name="proposal_part_family">La familia nueva</string>
+    <string name="proposal_part_child">El hijo/a</string>
     <string name="proposal_op_update_child">Cambiar cómo pertenece un hijo/a a una unión</string>
     <string name="proposal_op_delete_child">Desvincular un hijo/a</string>
     <string name="proposal_op_create_event">Añadir un evento</string>
@@ -402,7 +405,6 @@
     <string name="editor_confirm">Es correcto</string>
     <string name="editor_missing">Completa las opciones marcadas para guardar.</string>
     <string name="editor_required">Obligatorio</string>
-    <string name="editor_error_needs_approval">Esto necesita una familia nueva y una aprobación, que todavía no se pueden enviar juntas. Pide a quien administra el árbol que registre primero la familia. No se guardó nada.</string>
     <string name="editor_error_changed">Alguien cambió esta familia mientras editabas. Tus opciones se mantienen.</string>
     <string name="editor_load_latest">Cargar lo último y revisar</string>
     <string name="editor_error_offline">Sin conexión. Guardar necesita conexión; este borrador se queda aquí hasta que lo cierres.</string>

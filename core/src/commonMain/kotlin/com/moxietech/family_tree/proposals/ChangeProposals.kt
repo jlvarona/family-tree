@@ -49,6 +49,9 @@ enum class ProposalOperation(val fields: List<ProposalField>) {
     ),
     DELETE_EVENT(listOf(ProposalField.RECORD)),
     CREATE_CITATION(listOf(ProposalField.RECORD)),
+
+    /** FT-122: a new family and a child's link to it (FT-113's one-step save), reviewed as one change. */
+    CREATE_UNION_WITH_CHILD(listOf(ProposalField.RECORD)),
     ;
 
     /** Whether approval replaces only the approved fields of a stored record ([ProposalFields.compose]). */
