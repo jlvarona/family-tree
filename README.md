@@ -18,7 +18,8 @@ been built so far and the current database design.
 events, sources and the ancestor/descendant graph queries exist behind a real Postgres +
 Keycloak backend. The web client (Compose for Web, JS and Wasm) signs in with Keycloak
 and covers the owner workflow and the full, ancestor and descendant tree views
-([Running the web client](#running-the-web-client)). Android, iOS and desktop still show
+([Running the web client](#running-the-web-client)). Android and iOS mount the shared
+client; iOS still awaits a Mac build and device validation. Native desktop still shows
 the starter screen. See the delivery log for the exact cut line.
 
 ## Repository layout

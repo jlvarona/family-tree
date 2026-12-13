@@ -208,6 +208,10 @@ invitation-only; billing (per-tree subscription or paid storage) comes later.
 
 ## Open decisions
 
+- Planned name history (FT-135–FT-139): explicit display-name selection, searchable
+  alternate names, birth/married/former/alias/other categories and unknown/overlapping
+  dates were approved on 2026-12-12 under existing permissions/proposals. Optional
+  partnership links and the detailed model remain open; no schema is implemented.
 - Grants (FT-012 follow-ups): whether contributors may create places, sources and photos; whether and how branch owners manage grants and invitations inside their branch (see the concept doc's "Still open").
 - Change proposals (FT-014 follow-ups): whether photos, places and sources become proposable, and notifications (see the concept doc's "Still open").
 - Photos: whether owners may keep location metadata, what happens to unattached uploads, and further formats (see the concept doc's "Still open").
