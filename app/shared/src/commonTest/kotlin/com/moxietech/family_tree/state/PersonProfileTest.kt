@@ -1,5 +1,7 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.childWith
+import com.moxietech.family_tree.childOf
 import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.GedcomDateDto
@@ -106,11 +108,11 @@ class PersonProfileTest {
                 person("kid", "Javier"), person("step", "Lucía"),
             ),
             listOf(
-                union("u0", "gp1", "gp2").copy(children = listOf(UnionChildDto("antonio", "ADOPTED"))),
+                union("u0", "gp1", "gp2").copy(children = listOf(childOf("antonio", "ADOPTED", "gp1", "gp2"))),
                 union("u1", "antonio", "carmen", type = "MARRIED").copy(
                     startDate = GedcomDateDto("1955", "1955-01-01", "1955-12-31"),
                     endDate = GedcomDateDto("2004", "2004-01-01", "2004-12-31"),
-                    children = listOf(UnionChildDto("kid", "BIRTH"), UnionChildDto("step", "STEP"), UnionChildDto("ghost", "BIRTH")),
+                    children = listOf(childOf("kid", "BIRTH", "antonio", "carmen"), childWith("step", "antonio" to "STEP"), childOf("ghost", "BIRTH", "antonio", "carmen")),
                 ),
                 union("u2", "antonio", null, "kid"),
             ),

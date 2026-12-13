@@ -198,6 +198,10 @@ import family_tree.app.shared.generated.resources.surname_maternal
 import family_tree.app.shared.generated.resources.surname_paternal
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import family_tree.app.shared.generated.resources.relation_not_specified
+import family_tree.app.shared.generated.resources.editor_relation_hidden
+import family_tree.app.shared.generated.resources.summary_relation_not_specified
+import family_tree.app.shared.generated.resources.summary_parent_relation
 
 /*
  * FT-114: the relationship editor (FT-110 contract §3) as one pane over the tree screen or a
@@ -367,7 +371,7 @@ private fun EditorFormBody(
 
     when (val editing = draft.editing) {
         is EditTarget.Partnership -> PartnershipFieldsView(draft, check, marked, act)
-        is EditTarget.ChildLink -> RelationChoice(draft.relation, Missing.RELATION in marked, act)
+        is EditTarget.ChildLink -> RelationChoices(draft, check, name, Missing.RELATION in marked, act)
         null -> {
             if (check.problem == EditorProblem.NO_PARENTS) {
                 Note(stringResource(Res.string.editor_no_parents, first))
@@ -552,7 +556,7 @@ private fun ParenthoodFields(
 ) {
     OtherParentChoice(draft, graph, check.parent, name, Missing.OTHER_PARENT in marked, canPickOnTree, act)
     FamilyChoice(draft, check, name, Missing.FAMILY in marked, act)
-    RelationChoice(draft.relation, Missing.RELATION in marked, act)
+    RelationChoices(draft, check, name, Missing.RELATION in marked, act)
 }
 
 @Composable
@@ -604,13 +608,26 @@ private fun FamilyChoice(draft: RelationshipDraft, check: RelationshipCheck, nam
     if (check.ownFamily) Note(stringResource(Res.string.editor_own_family, name(draft.first)))
 }
 
+/**
+ * FT-142: one question per parent the viewer can see, each with Biological, Adopted, Step,
+ * Foster and Not specified, none preselected for a new link. Only an unanswered parent's
+ * question is marked when Save finds it missing.
+ */
 @Composable
-private fun RelationChoice(relation: ChildRelation?, missing: Boolean, act: (EditorAction) -> Unit) {
-    Section(Res.string.editor_relation, missing) {
-        ChildRelation.entries.forEach { option ->
-            ChoiceRow(stringResource(relationName(option)), relation == option) { act(EditorAction.SetRelation(option)) }
+private fun RelationChoices(draft: RelationshipDraft, check: RelationshipCheck, name: (String?) -> String, missing: Boolean, act: (EditorAction) -> Unit) {
+    check.askedParents.forEach { parent ->
+        val answered = parent in draft.relations
+        val chosen = draft.relations[parent]
+        Section(null, missing && !answered, question = stringResource(Res.string.editor_relation, name(parent))) {
+            ChildRelation.entries.forEach { option ->
+                ChoiceRow(stringResource(relationName(option)), answered && chosen == option) { act(EditorAction.SetRelation(parent, option)) }
+            }
+            ChoiceRow(stringResource(Res.string.relation_not_specified), answered && chosen == null) { act(EditorAction.SetRelation(parent, null)) }
         }
-        Text(stringResource(Res.string.editor_relation_hint), fontSize = 13.sp, color = Palette.muted)
+    }
+    if (check.askedParents.isNotEmpty()) Text(stringResource(Res.string.editor_relation_hint), fontSize = 13.sp, color = Palette.muted)
+    if (draft.editing is EditTarget.ChildLink && draft.loadedRelations.orEmpty().keys.any { it !in check.askedParents }) {
+        Note(stringResource(Res.string.editor_relation_hidden))
     }
 }
 
@@ -633,7 +650,7 @@ private fun SiblingFields(
     when (draft.shared) {
         SharedParents.BOTH -> {
             FamilyChoice(draft, check, name, Missing.FAMILY in marked, act)
-            RelationChoice(draft.relation, Missing.RELATION in marked, act)
+            RelationChoices(draft, check, name, Missing.RELATION in marked, act)
         }
         SharedParents.ONE -> {
             if (check.siblingParents.size > 1) {
@@ -647,7 +664,7 @@ private fun SiblingFields(
                 OtherParentChoice(draft, graph, check.parent, name, Missing.OTHER_PARENT in marked, canPickOnTree, act)
                 FamilyChoice(draft, check, name, Missing.FAMILY in marked, act)
             }
-            RelationChoice(draft.relation, Missing.RELATION in marked, act)
+            RelationChoices(draft, check, name, Missing.RELATION in marked, act)
         }
         null -> Unit
     }
@@ -827,17 +844,25 @@ private fun summaryText(summary: EditorSummary, name: (String?) -> String): Stri
     is EditorSummary.Child -> stringResource(
         if (summary.newFamily) Res.string.editor_summary_child_new else Res.string.editor_summary_child_existing,
         name(summary.child),
-        stringResource(relationAdjective(summary.relation)),
         namesOf(summary.parents, name),
+        parentRelationsText(summary.parents, summary.relations, name),
     )
     is EditorSummary.PartnershipChanges -> stringResource(Res.string.editor_summary_partnership_changes, namesOf(summary.partners, name))
     is EditorSummary.RelationChange -> stringResource(
         Res.string.editor_summary_relation_change,
         name(summary.child),
-        stringResource(relationAdjective(summary.relation)),
         namesOf(summary.parents, name),
+        parentRelationsText(summary.parents, summary.relations, name),
     )
 }
+
+/** "Ana: biological; Luis: step", one entry per parent, "not specified" where nothing is recorded. */
+@Composable
+private fun parentRelationsText(parents: List<String>, relations: Map<String, ChildRelation>, name: (String?) -> String): String =
+    parents.map { parent ->
+        val relation = relations[parent]?.let(::relationAdjective) ?: Res.string.summary_relation_not_specified
+        stringResource(Res.string.summary_parent_relation, name(parent), stringResource(relation))
+    }.joinToString("; ")
 
 @Composable
 private fun problemMessage(problem: EditorProblem, draft: RelationshipDraft, check: RelationshipCheck, name: (String?) -> String): String = when (problem) {

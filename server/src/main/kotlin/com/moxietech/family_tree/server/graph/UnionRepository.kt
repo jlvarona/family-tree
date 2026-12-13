@@ -9,6 +9,7 @@ import com.moxietech.family_tree.domain.UnionChild
 import com.moxietech.family_tree.domain.UnionId
 import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.server.db.UnionChildParentTable
 import com.moxietech.family_tree.server.db.UnionChildTable
 import com.moxietech.family_tree.server.db.UnionTable
 import kotlinx.datetime.toJavaLocalDate
@@ -39,16 +40,67 @@ object UnionRepository {
     }
 
     fun childrenOf(treeId: Uuid, unionId: Uuid): List<UnionChild> = transaction {
+        val parents = parentsWhere { (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) }
         UnionChildTable.selectAll().where {
             (UnionChildTable.unionId eq unionId) and (UnionChildTable.treeId eq treeId)
-        }.map { it.toUnionChild() }
+        }.map { it.toUnionChild(parents) }
     }
 
-    /** Every child link in [treeId], grouped by union, in one query (FT-004). */
+    /** Every child link in [treeId], grouped by union, in two queries (FT-004; FT-112 the parent rows). */
     fun childrenByUnion(treeId: Uuid): Map<UnionId, List<UnionChild>> = transaction {
+        val parents = parentsWhere { UnionChildParentTable.treeId eq treeId }
         UnionChildTable.selectAll().where { UnionChildTable.treeId eq treeId }
-            .map { it.toUnionChild() }
+            .map { it.toUnionChild(parents) }
             .groupBy { it.unionId }
+    }
+
+    /** FT-112: the parent rows matching [where], by (union, child). Read after the links they belong to are locked, when they are. */
+    private fun parentsWhere(
+        where: () -> org.jetbrains.exposed.v1.core.Op<Boolean>,
+    ): Map<Pair<Uuid, Uuid>, Map<PersonId, ChildRelation>> =
+        UnionChildParentTable.selectAll().where(where).groupBy(
+            { it[UnionChildParentTable.unionId] to it[UnionChildParentTable.childId] },
+            { PersonId(it[UnionChildParentTable.parentId].toString()) to ChildRelation.valueOf(it[UnionChildParentTable.relation]) },
+        ).mapValues { (_, entries) -> entries.toMap() }
+
+    /** FT-112: [parents] become the link's parent rows (existing rows replaced). */
+    private fun writeParents(treeId: Uuid, unionId: Uuid, childId: Uuid, parents: Map<Uuid, ChildRelation>) {
+        UnionChildParentTable.deleteWhere {
+            (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and (UnionChildParentTable.childId eq childId)
+        }
+        parents.forEach { (parent, relation) ->
+            UnionChildParentTable.insert {
+                it[UnionChildParentTable.treeId] = treeId
+                it[UnionChildParentTable.unionId] = unionId
+                it[UnionChildParentTable.childId] = childId
+                it[UnionChildParentTable.parentId] = parent
+                it[UnionChildParentTable.relation] = relation.name
+            }
+        }
+    }
+
+    /**
+     * FT-112: a merge records [from]'s relationships in this union's child links to [to] instead.
+     * Each affected link gets a fresh sequence version (the one version covers its parent entries,
+     * so a request or proposal prepared before the merge is stale); returns those links' child IDs.
+     */
+    fun replaceParent(treeId: Uuid, unionId: Uuid, from: Uuid, to: Uuid): List<Uuid> = transaction {
+        val children = UnionChildParentTable.selectAll().where {
+            (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and
+                (UnionChildParentTable.parentId eq from)
+        }.map { it[UnionChildParentTable.childId] }.distinct()
+        if (children.isEmpty()) return@transaction emptyList()
+        UnionChildParentTable.update({
+            (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and
+                (UnionChildParentTable.parentId eq from)
+        }) { it[UnionChildParentTable.parentId] = to }
+        for (child in children) {
+            val next = nextChildVersion()
+            UnionChildTable.update({
+                (UnionChildTable.treeId eq treeId) and (UnionChildTable.unionId eq unionId) and (UnionChildTable.childId eq child)
+            }) { it[UnionChildTable.version] = next }
+        }
+        children
     }
 
     fun insert(
@@ -118,14 +170,15 @@ object UnionRepository {
         if (updated == 0) null else findById(treeId, id) ?: error("Union $id was just updated but cannot be read back")
     }
 
-    fun addChild(treeId: Uuid, unionId: Uuid, childId: Uuid, relation: ChildRelation) = transaction {
+    /** FT-112: the link and its [parents] (each a partner of the union, checked by the caller). */
+    fun addChild(treeId: Uuid, unionId: Uuid, childId: Uuid, parents: Map<Uuid, ChildRelation>) = transaction {
         UnionChildTable.insert {
             it[UnionChildTable.treeId] = treeId
             it[UnionChildTable.unionId] = unionId
             it[UnionChildTable.childId] = childId
-            it[UnionChildTable.relation] = relation.name
             it[UnionChildTable.version] = nextChildVersion()
         }
+        writeParents(treeId, unionId, childId, parents)
     }
 
     /**
@@ -140,32 +193,40 @@ object UnionRepository {
 
     /** Null when the link doesn't exist in [treeId]; callers treat that as not found. */
     fun findChild(treeId: Uuid, unionId: Uuid, childId: Uuid): UnionChild? = transaction {
-        UnionChildTable.selectAll().where {
+        val row = UnionChildTable.selectAll().where {
             (UnionChildTable.unionId eq unionId) and (UnionChildTable.childId eq childId) and (UnionChildTable.treeId eq treeId)
-        }.firstOrNull()?.toUnionChild()
+        }.firstOrNull() ?: return@transaction null
+        row.toUnionChild(
+            parentsWhere {
+                (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and
+                    (UnionChildParentTable.childId eq childId)
+            },
+        )
     }
 
     /**
-     * FT-001: changes the relation of one child link only while its stored version
+     * FT-001: changes the relationships of one child link only while its stored version
      * is still [expectedVersion], replacing it with a fresh sequence value in the
      * same statement. Returns false, changing nothing, when no row matched (the
-     * unused sequence value is simply skipped).
+     * unused sequence value is simply skipped). FT-112: [parents] replace the link's
+     * parent rows, written only once the version matched (the link row is then locked).
      */
     fun updateChild(
         treeId: Uuid,
         unionId: Uuid,
         childId: Uuid,
         expectedVersion: Long,
-        relation: ChildRelation,
+        parents: Map<Uuid, ChildRelation>,
     ): Boolean = transaction {
         val next = nextChildVersion()
-        UnionChildTable.update({
+        val updated = UnionChildTable.update({
             (UnionChildTable.unionId eq unionId) and (UnionChildTable.childId eq childId) and
                 (UnionChildTable.treeId eq treeId) and (UnionChildTable.version eq expectedVersion)
         }) {
-            it[UnionChildTable.relation] = relation.name
             it[UnionChildTable.version] = next
         } > 0
+        if (updated) writeParents(treeId, unionId, childId, parents)
+        updated
     }
 
     /**
@@ -186,11 +247,13 @@ object UnionRepository {
 
     /** FT-007: the child links in [treeId] of any of [childIds], ordered by key and locked `FOR UPDATE`. */
     fun lockChildLinksOf(treeId: Uuid, childIds: List<Uuid>): List<UnionChild> = transaction {
-        UnionChildTable.selectAll()
+        val rows = UnionChildTable.selectAll()
             .where { (UnionChildTable.treeId eq treeId) and (UnionChildTable.childId inList childIds) }
             .orderBy(UnionChildTable.unionId to SortOrder.ASC, UnionChildTable.childId to SortOrder.ASC)
             .forUpdate(ForUpdateOption.ForUpdate)
-            .map { it.toUnionChild() }
+            .toList()
+        val parents = parentsWhere { (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.childId inList childIds) }
+        rows.map { it.toUnionChild(parents) }
     }
 
     /**
@@ -212,7 +275,7 @@ object UnionRepository {
 
     /**
      * FT-007: moves the child link ([unionId], [fromChildId]) to [toChildId], keeping its
-     * relation, only while its version is still [expectedVersion]; the link gets a fresh
+     * relationships (FT-112: its parent rows follow through the foreign key's cascade), only while its version is still [expectedVersion]; the link gets a fresh
      * sequence version (V5) in the same statement. False when no row matched.
      */
     fun retargetChild(treeId: Uuid, unionId: Uuid, fromChildId: Uuid, toChildId: Uuid, expectedVersion: Long): Boolean = transaction {
@@ -233,7 +296,7 @@ object UnionRepository {
         }
     }
 
-    /** FT-001: conditional delete of one child link; nothing references a link. */
+    /** FT-001: conditional delete of one child link; nothing references a link (its parent rows go with it, V17). */
     fun deleteChild(treeId: Uuid, unionId: Uuid, childId: Uuid, expectedVersion: Long): Int = transaction {
         UnionChildTable.deleteWhere {
             (UnionChildTable.unionId eq unionId) and (UnionChildTable.childId eq childId) and
@@ -241,10 +304,10 @@ object UnionRepository {
         }
     }
 
-    private fun ResultRow.toUnionChild() = UnionChild(
+    private fun ResultRow.toUnionChild(parents: Map<Pair<Uuid, Uuid>, Map<PersonId, ChildRelation>>) = UnionChild(
         unionId = UnionId(this[UnionChildTable.unionId].toString()),
         childId = PersonId(this[UnionChildTable.childId].toString()),
-        relation = ChildRelation.valueOf(this[UnionChildTable.relation]),
+        parents = parents[this[UnionChildTable.unionId] to this[UnionChildTable.childId]].orEmpty(),
         version = this[UnionChildTable.version],
     )
 

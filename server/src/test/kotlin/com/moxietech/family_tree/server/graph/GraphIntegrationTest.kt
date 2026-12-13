@@ -106,7 +106,7 @@ class GraphIntegrationTest {
             endDate = null,
             endReason = null,
         )
-        UnionRepository.addChild(treeUuid, Uuid.parse(union.id.value), Uuid.parse(child.id.value), ChildRelation.BIRTH)
+        UnionRepository.addChild(treeUuid, Uuid.parse(union.id.value), Uuid.parse(child.id.value), listOfNotNull(union.partner1Id, union.partner2Id).associate { Uuid.parse(it.value) to ChildRelation.BIRTH })
 
         val ancestorsOfChild = PersonRepository.ancestorsOf(Uuid.parse(child.id.value), treeUuid)
         assertEquals(setOf(father.id, mother.id), ancestorsOfChild.map { it.id }.toSet())

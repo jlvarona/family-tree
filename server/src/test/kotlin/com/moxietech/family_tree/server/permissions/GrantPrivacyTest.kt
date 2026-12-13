@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.server.permissions
 
+import com.moxietech.family_tree.server.forgetRelationsTo
+import com.moxietech.family_tree.server.NOT_SPECIFIED
+import com.moxietech.family_tree.server.toEveryParent
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -225,7 +228,7 @@ class GrantPrivacyTest {
         suspend fun union(label: String, a: String, b: String, start: String, vararg kids: String) {
             val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id(a), f.id(b), "MARRIED", startDate = start))
             f.unions[label] = union.id
-            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), "BIRTH"))
+            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), union.toEveryParent("BIRTH")))
         }
         union("G", "gp1", "gp2", "1940", "mum", "aunt")
         union("P", "mum", "dad", "1975", "me", "sib")
@@ -596,7 +599,7 @@ class GrantPrivacyTest {
         val baby = PersonService.createPerson(f.treeId, Actor.OWNER.id, CreatePersonRequest("baby", "Varela", sex = "FEMALE", isLiving = true)).first.id.value
         assertTrue(client.get<PersonDto>("${f.path}/people/$baby", Actor.VIEWER).redacted, "not in the branch yet")
         val union = UnionService.createUnion(f.treeId, Actor.OWNER.id, CreateUnionRequest(f.id("cousin"), null, "MARRIED"))
-        UnionService.addChild(f.treeId, UnionId(union.id), Actor.OWNER.id, AddUnionChildRequest(baby, "BIRTH"))
+        UnionService.addChild(f.treeId, UnionId(union.id), Actor.OWNER.id, AddUnionChildRequest(baby, union.toEveryParent("BIRTH")))
         assertEquals("baby", client.get<PersonDto>("${f.path}/people/$baby", Actor.VIEWER).givenNames)
 
         val photo = "${f.path}/media/${f.photos.getValue("cousin")}/download"
@@ -783,6 +786,8 @@ class GrantPrivacyTest {
     @Test
     fun `a union that would reveal a hidden living partner through a VIEWER grant is refused with nothing written`() = api {
         val f = newFamily()
+        // FT-112: out2 may leave O only while nothing is recorded to them.
+        forgetRelationsTo(f.treeId, Actor.OWNER.id, f.union("O"), f.id("out2"))
         // REACHER edits out1 (CONTRIBUTOR, no partners) and sees out1's partners (VIEWER):
         // a union with aunt adds no edit reach, but would reveal aunt.
         assertTrue(client.get<PersonDto>("${f.path}/people/${f.id("aunt")}", Actor.REACHER).redacted)
@@ -817,7 +822,7 @@ class GrantPrivacyTest {
 
         val attached = client.send(
             HttpMethod.Post, "${f.path}/unions/${f.union("O")}/children", Actor.REACHER,
-            encode(AddUnionChildRequest(created.id, "BIRTH")),
+            encode(AddUnionChildRequest(created.id, NOT_SPECIFIED)),
         )
         assertTrue(attached.status.isSuccess(), attached.bodyAsText())
         assertEquals("newbie", client.get<PersonDto>("${f.path}/people/${created.id}", Actor.REACHER).givenNames)

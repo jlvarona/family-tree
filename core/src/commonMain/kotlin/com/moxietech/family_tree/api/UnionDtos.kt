@@ -31,7 +31,13 @@ data class UnionDto(
 @Serializable
 data class UnionChildDto(
     val childId: String,
-    val relation: String,
+    /**
+     * FT-112: the child's relationship to each parent of the family, one entry per recorded
+     * parent in partner order; a partner without one is "Not specified" (FT-111). Always
+     * encoded; the default only lets audit snapshots written before FT-112 decode, and their
+     * family-level `relation` is never turned into entries (such a snapshot can't be reverted).
+     */
+    @EncodeDefault val parents: List<ParentRelationDto> = emptyList(),
     /**
      * The child link's own version (FT-001), sent back in [UpdateUnionChildRequest] and
      * on delete. An opaque change token: it increases but can skip numbers, and a
@@ -42,7 +48,7 @@ data class UnionChildDto(
 )
 
 /**
- * FT-111 contract (sent from FT-112): a child's relationship to one parent of the family,
+ * FT-111/FT-112: a child's relationship to one parent of the family,
  * [parentId] a partner of the family and [relation] a `ChildRelation` name (`BIRTH`, shown
  * as Biological, `ADOPTED`, `STEP`, `FOSTER`). A child link carries one per recorded parent
  * as `parents`, replacing the family-level `relation`; a partner without one is "Not
@@ -97,7 +103,8 @@ data class UpdateUnionRequest(
 @Serializable
 data class AddUnionChildRequest(
     val childId: String,
-    val relation: String,
+    /** FT-112: the child's relationship to each parent of the family (see [ParentRelationDto]); none: all "Not specified". */
+    val parents: List<ParentRelationDto>,
     val requestId: String? = null,
     val confirmBiologicalParents: Boolean = false,
 )
@@ -117,22 +124,24 @@ data class CreateUnionWithChildRequest(
     val endDate: String? = null,
     val endReason: String? = null,
     val childId: String,
-    val relation: String,
+    /** FT-112: as in [AddUnionChildRequest]; each entry names one of the new family's partners. */
+    val parents: List<ParentRelationDto>,
     val requestId: String? = null,
     val confirmBiologicalParents: Boolean = false,
 ) {
     val union: CreateUnionRequest get() = CreateUnionRequest(partner1Id, partner2Id, type, startDate, endDate, endReason)
 
-    val child: AddUnionChildRequest get() = AddUnionChildRequest(childId, relation, confirmBiologicalParents = confirmBiologicalParents)
+    val child: AddUnionChildRequest get() = AddUnionChildRequest(childId, parents, confirmBiologicalParents = confirmBiologicalParents)
 }
 
 /**
  * Changes how a child belongs to a union. The union and child are the link's
- * identity and come from the path, so only the relation can change (FT-001).
+ * identity and come from the path, so only the relationships can change (FT-001).
+ * FT-112: [parents] replaces every entry of the link (one version for the whole link).
  */
 @Serializable
 data class UpdateUnionChildRequest(
-    val relation: String,
+    val parents: List<ParentRelationDto>,
     val version: Long,
     /** FT-113: as in [AddUnionChildRequest]. */
     val confirmBiologicalParents: Boolean = false,

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.forgetRelationsTo
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -11,6 +12,7 @@ import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
 import com.moxietech.family_tree.api.CreateUnionWithChildRequest
 import com.moxietech.family_tree.api.GrantDto
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
@@ -20,7 +22,10 @@ import com.moxietech.family_tree.domain.Locale
 import com.moxietech.family_tree.domain.MembershipStatus
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.UnionId
+import com.moxietech.family_tree.server.NOT_SPECIFIED
 import com.moxietech.family_tree.server.collaboration.ActivityService
+import com.moxietech.family_tree.server.relationTo
+import com.moxietech.family_tree.server.toEveryParent
 import com.moxietech.family_tree.server.collaboration.ChangeProposalSettings
 import com.moxietech.family_tree.server.collaboration.changeProposalRoutes
 import com.moxietech.family_tree.server.config.ApiErrorResponse
@@ -61,6 +66,8 @@ import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.AfterClass
@@ -162,7 +169,7 @@ class OneStepFamilySaveTest {
         suspend fun union(label: String, a: String, b: String, vararg kids: String) {
             val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id(a), f.id(b), "MARRIED"))
             f.unions[label] = union.id
-            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), "BIRTH"))
+            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), union.toEveryParent("BIRTH")))
         }
         union("G", "gp1", "gp2", "mum", "aunt")
         union("P", "mum", "dad", "me")
@@ -266,7 +273,7 @@ class OneStepFamilySaveTest {
             partner2Id = p2?.let(::id),
             type = "UNKNOWN",
             childId = id(child),
-            relation = relation,
+            parents = listOfNotNull(id(p1), p2?.let(::id)).map { ParentRelationDto(it, relation) },
             requestId = requestId,
             confirmBiologicalParents = confirm,
         )
@@ -280,7 +287,7 @@ class OneStepFamilySaveTest {
         assertEquals(f.id("loner"), created.partner1Id)
         assertNull(created.partner2Id)
         assertEquals("UNKNOWN", created.type)
-        assertEquals(listOf(f.id("kid") to "BIRTH"), created.children.map { it.childId to it.relation })
+        assertEquals(listOf(f.id("kid") to listOf(ParentRelationDto(f.id("loner"), "BIRTH"))), created.children.map { it.childId to it.parents })
         assertEquals(1, audits(f, "Union", created.id))
         assertEquals(1, audits(f, "UnionChild", "${created.id}:${f.id("kid")}"))
 
@@ -338,7 +345,7 @@ class OneStepFamilySaveTest {
         assertEquals(union, client.createUnion(f, Actor.OWNER, partnership).decoded<UnionDto>(HttpStatusCode.Created))
         assertEquals(afterUnion, state(f))
 
-        val link = AddUnionChildRequest(f.id("out2"), "STEP", requestId = newRequestId())
+        val link = AddUnionChildRequest(f.id("out2"), relationTo("STEP", f.id("out1"), f.id("loner")), requestId = newRequestId())
         val linked = client.addChild(f, Actor.OWNER, union.id, link).decoded<UnionDto>(HttpStatusCode.Created)
         val afterLink = state(f)
         // Without the request ID the retry would be a duplicate-link 409; with it, the same result.
@@ -364,10 +371,10 @@ class OneStepFamilySaveTest {
         val o = f.union("O")
 
         // A link create: deleted, then made again by another request.
-        val link = AddUnionChildRequest(f.id("kid"), "STEP", requestId = newRequestId())
+        val link = AddUnionChildRequest(f.id("kid"), relationTo("STEP", f.id("out1"), f.id("out2")), requestId = newRequestId())
         val first = client.addChild(f, Actor.OWNER, o, link).decoded<UnionDto>(HttpStatusCode.Created)
         client.deleteLink(f, first, "kid")
-        val replacement = client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), "ADOPTED", requestId = newRequestId()))
+        val replacement = client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), relationTo("ADOPTED", f.id("out1"), f.id("out2")), requestId = newRequestId()))
             .decoded<UnionDto>(HttpStatusCode.Created)
         val afterReplacement = state(f)
         client.addChild(f, Actor.OWNER, o, link).expectCode(HttpStatusCode.Conflict, ApiErrorCodes.REQUEST_ALREADY_APPLIED, "replaced link")
@@ -377,18 +384,18 @@ class OneStepFamilySaveTest {
         val save = f.withChild("loner", null, "kid", requestId = newRequestId())
         val saved = client.withChild(f, Actor.OWNER, save).decoded<UnionDto>(HttpStatusCode.Created)
         client.deleteLink(f, saved, "kid")
-        client.addChild(f, Actor.OWNER, saved.id, AddUnionChildRequest(f.id("kid"), "BIRTH")).decoded<UnionDto>(HttpStatusCode.Created)
+        client.addChild(f, Actor.OWNER, saved.id, AddUnionChildRequest(f.id("kid"), relationTo("BIRTH", f.id("loner")))).decoded<UnionDto>(HttpStatusCode.Created)
         val afterRelink = state(f)
         client.withChild(f, Actor.OWNER, save).expectCode(HttpStatusCode.Conflict, ApiErrorCodes.REQUEST_ALREADY_APPLIED, "replaced one-step link")
         assertEquals(afterRelink, state(f))
 
         // An edit of a link that still exists keeps replaying, as it is now.
-        val edited = AddUnionChildRequest(f.id("loner"), "STEP", requestId = newRequestId())
+        val edited = AddUnionChildRequest(f.id("loner"), relationTo("STEP", f.id("out1"), f.id("out2")), requestId = newRequestId())
         val created = client.addChild(f, Actor.OWNER, replacement.id, edited).decoded<UnionDto>(HttpStatusCode.Created)
         val version = created.children.single { it.childId == f.id("loner") }.version
         val changed = client.send(
             HttpMethod.Put, "${f.path}/unions/${created.id}/children/${f.id("loner")}", Actor.OWNER,
-            encode(UpdateUnionChildRequest("FOSTER", version)),
+            encode(UpdateUnionChildRequest(relationTo("FOSTER", f.id("out1"), f.id("out2")), version)),
         ).decoded<UnionDto>()
         assertEquals(changed, client.addChild(f, Actor.OWNER, created.id, edited).decoded<UnionDto>(HttpStatusCode.Created))
     }
@@ -492,31 +499,87 @@ class OneStepFamilySaveTest {
     fun `child links refuse cycles, the same person, duplicates and an unconfirmed third biological parent`() = api {
         val f = newFamily()
         val before = state(f)
-        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("gp1"), "ADOPTED"))
+        val p = relationTo("ADOPTED", f.id("mum"), f.id("dad"))
+        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("gp1"), p))
             .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.RELATIONSHIP_CYCLE, "cycle")
-        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("mum"), "FOSTER"))
+        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("mum"), relationTo("FOSTER", f.id("dad"))))
             .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.SAME_PERSON, "partner as child")
-        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("me"), "BIRTH"))
+        client.addChild(f, Actor.OWNER, f.union("P"), AddUnionChildRequest(f.id("me"), NOT_SPECIFIED))
             .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.DUPLICATE_CHILD_LINK, "duplicate")
-        client.addChild(f, Actor.OWNER, f.union("A"), AddUnionChildRequest(f.id("me"), "BIRTH"))
+        client.addChild(f, Actor.OWNER, f.union("A"), AddUnionChildRequest(f.id("me"), relationTo("BIRTH", f.id("aunt"), f.id("uncle"))))
             .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS, "third and fourth biological parents")
         assertEquals(before, state(f))
 
-        // Adopted by aunt and uncle: no warning. Changing it to biological asks first.
-        val adopted = client.addChild(f, Actor.OWNER, f.union("A"), AddUnionChildRequest(f.id("me"), "ADOPTED"))
+        // Adopted by aunt and uncle: no warning. Changing one of them to biological asks first.
+        val adopted = client.addChild(f, Actor.OWNER, f.union("A"), AddUnionChildRequest(f.id("me"), relationTo("ADOPTED", f.id("aunt"), f.id("uncle"))))
             .decoded<UnionDto>(HttpStatusCode.Created)
         val link = adopted.children.single { it.childId == f.id("me") }
         val path = "${f.path}/unions/${f.union("A")}/children/${f.id("me")}"
-        client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionChildRequest("BIRTH", link.version)))
+        val auntBiological = relationTo("BIRTH", f.id("aunt")) + relationTo("ADOPTED", f.id("uncle"))
+        client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionChildRequest(auntBiological, link.version)))
             .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS, "relation change")
-        val changed = client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionChildRequest("BIRTH", link.version, confirmBiologicalParents = true)))
+        val changed = client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionChildRequest(auntBiological, link.version, confirmBiologicalParents = true)))
             .decoded<UnionDto>()
-        assertEquals("BIRTH", changed.children.single { it.childId == f.id("me") }.relation)
+        val me = changed.children.single { it.childId == f.id("me") }
+        assertEquals("BIRTH", me.relationTo(f.id("aunt")))
+        assertEquals("ADOPTED", me.relationTo(f.id("uncle")), "only aunt's relationship changed")
+    }
+
+    // --- Per-parent relationships (FT-112) -------------------------------------------------------
+
+    @Test
+    fun `a blended family keeps each child's biological parents and each parent's own relationship`() = api {
+        val f = newFamily()
+        // me is mum and dad's biological child; mum and loner raise me (biological to mum, step to loner)
+        // and kid (step to mum, biological to loner).
+        val blended = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("mum"), f.id("loner"), "MARRIED")).decoded<UnionDto>(HttpStatusCode.Created)
+        val meLink = relationTo("BIRTH", f.id("mum")) + relationTo("STEP", f.id("loner"))
+        client.addChild(f, Actor.OWNER, blended.id, AddUnionChildRequest(f.id("me"), meLink)).decoded<UnionDto>(HttpStatusCode.Created)
+        val kidLink = relationTo("STEP", f.id("mum")) + relationTo("BIRTH", f.id("loner"))
+        val saved = client.addChild(f, Actor.OWNER, blended.id, AddUnionChildRequest(f.id("kid"), kidLink)).decoded<UnionDto>(HttpStatusCode.Created)
+        assertEquals(meLink, saved.children.single { it.childId == f.id("me") }.parents, "no third biological parent: loner is a stepparent")
+        assertEquals(kidLink, saved.children.single { it.childId == f.id("kid") }.parents)
+        val birthFamily = client.unions(f, Actor.OWNER).single { it.id == f.union("P") }
+        assertEquals(birthFamily.toEveryParent("BIRTH"), birthFamily.children.single().parents, "me's birth family is unchanged")
+
+        // Editing loner's relationship to me changes nothing else.
+        val link = saved.children.single { it.childId == f.id("me") }
+        val edited = client.send(
+            HttpMethod.Put, "${f.path}/unions/${blended.id}/children/${f.id("me")}", Actor.OWNER,
+            encode(UpdateUnionChildRequest(relationTo("BIRTH", f.id("mum")) + relationTo("ADOPTED", f.id("loner")), link.version)),
+        ).decoded<UnionDto>()
+        assertEquals("ADOPTED", edited.children.single { it.childId == f.id("me") }.relationTo(f.id("loner")))
+        assertEquals(kidLink, edited.children.single { it.childId == f.id("kid") }.parents)
+
+        // Not specified: a member with no relationship to one parent.
+        val partly = client.addChild(f, Actor.OWNER, f.union("O"), AddUnionChildRequest(f.id("loner"), relationTo("FOSTER", f.id("out2"))))
+            .decoded<UnionDto>(HttpStatusCode.Created)
+        assertEquals(listOf(ParentRelationDto(f.id("out2"), "FOSTER")), partly.children.single().parents)
+    }
+
+    @Test
+    fun `relationships must name a different partner of the family, with a known relation`() = api {
+        val f = newFamily()
+        val before = state(f)
+        val o = f.union("O")
+        client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), relationTo("BIRTH", f.id("mum"))))
+            .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.PARENT_OUTSIDE_FAMILY, "not a partner")
+        client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), relationTo("BIRTH", f.id("out1")) + relationTo("STEP", f.id("out1"))))
+            .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.PARENT_OUTSIDE_FAMILY, "a parent twice")
+        client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), relationTo("ROBOT", f.id("out1"))))
+            .expectCode(HttpStatusCode.BadRequest, null, "unknown relation")
+        client.withChild(f, Actor.OWNER, f.withChild("loner", null, "kid").copy(parents = relationTo("BIRTH", f.id("out1"))))
+            .expectCode(HttpStatusCode.BadRequest, ApiErrorCodes.PARENT_OUTSIDE_FAMILY, "one-step save, not a partner of the new family")
+        assertEquals(before, state(f))
+        // Upper-case IDs name the same partner.
+        client.addChild(f, Actor.OWNER, o, AddUnionChildRequest(f.id("kid"), relationTo("BIRTH", f.id("out1").uppercase())))
+            .decoded<UnionDto>(HttpStatusCode.Created).children.single().let { assertEquals("BIRTH", it.relationTo(f.id("out1"))) }
     }
 
     @Test
     fun `a union update can't make a child its own parent or ancestor`() = api {
         val f = newFamily()
+        forgetRelationsTo(f.treeId, Actor.OWNER.id, f.union("G"), f.id("gp2"))
         val unions = client.unions(f, Actor.OWNER)
         val p = unions.single { it.id == f.union("P") }
         val g = unions.single { it.id == f.union("G") }
@@ -533,52 +596,95 @@ class OneStepFamilySaveTest {
     }
 
     @Test
-    fun `new partners that give a biological child a third biological parent need confirming`() = api {
+    fun `a partner with a recorded relationship can't be replaced or removed, and a newcomer gets none`() = api {
         val f = newFamily()
-        // me's biological parents are mum and dad; a mum-only family of me adds no one.
+        // me's link to a mum-only family is biological to mum.
         val solo = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("mum"), null, "UNKNOWN")).decoded<UnionDto>(HttpStatusCode.Created)
-        val withMe = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("me"), "BIRTH")).decoded<UnionDto>(HttpStatusCode.Created)
+        val withMe = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("me"), relationTo("BIRTH", f.id("mum"))))
+            .decoded<UnionDto>(HttpStatusCode.Created)
         val path = "${f.path}/unions/${solo.id}"
         val before = state(f)
 
         client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("loner"), null, "UNKNOWN", version = withMe.version)))
-            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS, "partner replaced")
-        client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("mum"), f.id("loner"), "UNKNOWN", version = withMe.version)))
-            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS, "partner added")
+            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.PARENT_RELATION_RECORDED, "partner replaced")
+        client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("loner"), f.id("dad"), "UNKNOWN", version = withMe.version)))
+            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.PARENT_RELATION_RECORDED, "partner replaced by two others")
         assertEquals(before, state(f))
 
-        // No new biological parent: saved without asking. Confirmed: saved.
-        val both = client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("dad"), f.id("mum"), "UNKNOWN", version = withMe.version)))
+        // A second partner joins with no relationship to me: nothing is copied, nothing is asked.
+        val joined = client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("loner"), f.id("mum"), "UNKNOWN", version = withMe.version)))
             .decoded<UnionDto>()
-        val confirmed = client.send(
-            HttpMethod.Put, path, Actor.OWNER,
-            encode(UpdateUnionRequest(f.id("loner"), f.id("mum"), "UNKNOWN", version = both.version, confirmBiologicalParents = true)),
-        ).decoded<UnionDto>()
-        assertEquals(f.id("loner"), confirmed.partner1Id)
+        assertEquals(listOf(ParentRelationDto(f.id("mum"), "BIRTH")), joined.children.single().parents)
+        // loner has no relationship recorded, so loner may leave again.
+        val left = client.send(HttpMethod.Put, path, Actor.OWNER, encode(UpdateUnionRequest(f.id("mum"), f.id("dad"), "UNKNOWN", version = joined.version)))
+            .decoded<UnionDto>()
+        assertEquals(f.id("dad"), left.partner2Id)
 
-        // A revert puts the earlier partners back without asking.
+        // A revert puts the earlier partners back (loner had nothing recorded).
         ActivityService.revert(f.treeId, auditId(f, "Union", solo.id), Actor.OWNER.id)
-        assertEquals(f.id("dad"), client.unions(f, Actor.OWNER).single { it.id == solo.id }.partner1Id)
+        assertEquals(f.id("loner"), client.unions(f, Actor.OWNER).single { it.id == solo.id }.partner1Id)
     }
 
     @Test
-    fun `a queued partner change asks the proposer to confirm, and the approval confirms it`() = api {
+    fun `a relationship edit waits for a partner change and never records a relationship to a partner who left`() = api {
         val f = newFamily()
-        // cousin's biological parents are aunt and uncle; an aunt-only family of cousin adds no one.
+        val solo = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("mum"), f.id("loner"), "UNKNOWN")).decoded<UnionDto>(HttpStatusCode.Created)
+        val withKid = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("kid"), NOT_SPECIFIED))
+            .decoded<UnionDto>(HttpStatusCode.Created)
+        // PR #82 review: a non-biological edit used to skip the relationships lock, so a partner
+        // removal checked under it (loner has nothing recorded) and this edit could both commit.
+        val key = UUID.fromString(f.tree).let { it.mostSignificantBits xor it.leastSignificantBits }
+        val edit = coroutineScope {
+            val blocker = dataSource.connection
+            try {
+                blocker.autoCommit = false
+                // As a partner change holds it between its check and its commit.
+                blocker.createStatement().use { it.execute("select pg_advisory_xact_lock(${(key ushr 32).toInt()}, ${key.toInt()})") }
+                val edit = async {
+                    client.send(
+                        HttpMethod.Put, "${f.path}/unions/${solo.id}/children/${f.id("kid")}", Actor.OWNER,
+                        encode(UpdateUnionChildRequest(relationTo("STEP", f.id("loner")), withKid.children.single().version)),
+                    )
+                }
+                awaitBlocked("pg_advisory_xact_lock(")
+                blocker.prepareStatement("update union_record set partner2_id = null, version = version + 1 where id = ?").use {
+                    it.setObject(1, UUID.fromString(solo.id))
+                    it.executeUpdate()
+                }
+                blocker.commit()
+                withTimeout(10_000) { edit.await() }
+            } finally {
+                runCatching { blocker.rollback() }
+                blocker.close()
+            }
+        }
+        assertEquals(HttpStatusCode.Conflict, edit.status, edit.bodyAsText())
+        assertEquals(0, count("select count(*) from union_child_parent where union_id = ?", UUID.fromString(solo.id)), "nothing recorded to loner")
+    }
+
+    private suspend fun awaitBlocked(pattern: String) = withTimeout(10_000) {
+        val sql = "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike ?"
+        while (count(sql, "%$pattern%") < 1) delay(25)
+    }
+
+    @Test
+    fun `a queued partner change is checked again when approved`() = api {
+        val f = newFamily()
         val solo = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("aunt"), null, "UNKNOWN")).decoded<UnionDto>(HttpStatusCode.Created)
-        val withCousin = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("cousin"), "BIRTH")).decoded<UnionDto>(HttpStatusCode.Created)
+        val withCousin = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("cousin"), NOT_SPECIFIED))
+            .decoded<UnionDto>(HttpStatusCode.Created)
         val path = "${f.path}/unions/${solo.id}"
-        val update = UpdateUnionRequest(f.id("aunt"), f.id("out1"), "UNKNOWN", version = withCousin.version)
-
-        client.send(HttpMethod.Put, path, Actor.CONTRIBUTOR, encode(update))
-            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS, "proposer warned")
-        val queued = client.send(HttpMethod.Put, path, Actor.CONTRIBUTOR, encode(update.copy(confirmBiologicalParents = true)))
+        // Replacing aunt is allowed while cousin's link records nothing to her; the contributor's change is queued.
+        val queued = client.send(HttpMethod.Put, path, Actor.CONTRIBUTOR, encode(UpdateUnionRequest(f.id("out1"), null, "UNKNOWN", version = withCousin.version)))
             .decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
-        assertNull(queued.fields.flatMap { it.proposed.keys }.firstOrNull { it == "confirmBiologicalParents" })
-
+        // Meanwhile the owner records cousin as aunt's foster child.
+        client.send(
+            HttpMethod.Put, "$path/children/${f.id("cousin")}", Actor.OWNER,
+            encode(UpdateUnionChildRequest(relationTo("FOSTER", f.id("aunt")), withCousin.children.single().version)),
+        ).decoded<UnionDto>()
         client.send(HttpMethod.Post, "${f.path}/proposals/${queued.id}/approve", Actor.OWNER, encode(ApproveProposalRequest(queued.version)))
-            .decoded<ChangeProposalDto>()
-        assertEquals(f.id("out1"), client.unions(f, Actor.OWNER).single { it.id == solo.id }.partner2Id)
+            .expectCode(HttpStatusCode.Conflict, ApiErrorCodes.PARENT_RELATION_RECORDED, "aunt now has a relationship recorded")
+        assertEquals(f.id("aunt"), client.unions(f, Actor.OWNER).single { it.id == solo.id }.partner1Id)
     }
 
     // --- End reasons -------------------------------------------------------------------------------

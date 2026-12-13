@@ -60,6 +60,8 @@ internal object RecordDeletion {
         "union_record_partner1_id_fkey", "union_record_partner1_same_tree_fkey",
         "union_record_partner2_id_fkey", "union_record_partner2_same_tree_fkey",
         "union_child_child_id_fkey", "union_child_child_same_tree_fkey",
+        // FT-112 (V17): a parent row names a partner, so the union already refers to them.
+        "union_child_parent_parent_same_tree_fkey",
         "event_person_id_fkey", "event_person_same_tree_fkey",
         "membership_person_id_fkey", "membership_person_same_tree_fkey",
         // FT-010: a grant's anchor is a real reference. grant_scope's person key is

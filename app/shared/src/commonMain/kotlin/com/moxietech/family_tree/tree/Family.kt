@@ -2,6 +2,8 @@ package com.moxietech.family_tree.tree
 
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.relationships.ParentRelations
+import com.moxietech.family_tree.state.RelativeLink
 
 /**
  * A partner and the type of their union. The type is shown even when the
@@ -28,8 +30,9 @@ fun familyOf(graph: TreeGraphDto, personId: String): Family {
 }
 
 /**
- * FT-015: a parent whose side the user can open from a person, and how the person is
- * linked to that parent's union ([relation] is a `ChildRelation` name as the bundle sends it).
+ * FT-015: a parent whose side the user can open from a person, and the person's relationship
+ * to that parent ([relation] is a `ChildRelation` name; FT-112: that parent's own entry, or
+ * `RelativeLink.NOT_SPECIFIED` when the link records none to them).
  */
 data class ParentSide(val parentId: String, val relation: String)
 
@@ -38,7 +41,8 @@ data class ParentSide(val parentId: String, val relation: String)
  * user picks whose side to open and nothing decides which parent is the mother or the
  * father. Partner positions and `sex` carry no meaning here.
  *
- * Birth parents come first, then adoptive, step and foster parents (any other value last);
+ * Birth parents come first, then adoptive, step and foster parents, then parents with no
+ * relationship recorded (FT-112);
  * within a relation the bundle's union order and then partner order, only so the list is
  * stable. A parent linked through several unions is listed once, under their closest
  * relation. Hidden parents are included as the bundle's placeholders: the server still
@@ -51,7 +55,8 @@ fun parentSidesOf(graph: TreeGraphDto, personId: String): List<ParentSide> {
         union.children.filter { it.childId == personId }.forEach { link ->
             union.partners().filter { it in known && it != personId }.forEach { parent ->
                 val current = best[parent]
-                if (current == null || relationRank(link.relation) < relationRank(current)) best[parent] = link.relation
+                val relation = ParentRelations.linkOf(link).relationTo(parent)?.name ?: RelativeLink.NOT_SPECIFIED
+                if (current == null || relationRank(relation) < relationRank(current)) best[parent] = relation
             }
         }
     }

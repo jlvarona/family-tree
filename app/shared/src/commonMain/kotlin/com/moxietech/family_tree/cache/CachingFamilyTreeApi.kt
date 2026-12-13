@@ -32,7 +32,9 @@ class CachingFamilyTreeApi(private val api: FamilyTreeApi, private val cache: Of
         cache.read("tree/$treeId", treeId, TreeDto.serializer(), treeRecord = true) { api.tree(treeId) }
 
     override suspend fun graph(treeId: String): TreeGraphDto =
-        cache.read("graph/$treeId", treeId, TreeGraphDto.serializer(), treeRecord = true) { api.graph(treeId) }
+        // FT-112: "-v2" since child links carry each parent's relationship; a copy saved before
+        // (family-level relations, no entries) is never read, so it can't show every child as "Not specified".
+        cache.read("graph-v2/$treeId", treeId, TreeGraphDto.serializer(), treeRecord = true) { api.graph(treeId) }
 
     override suspend fun capabilities(treeId: String): TreeCapabilitiesDto =
         cache.read("capabilities/$treeId", treeId, TreeCapabilitiesDto.serializer(), treeRecord = true) { api.capabilities(treeId) }

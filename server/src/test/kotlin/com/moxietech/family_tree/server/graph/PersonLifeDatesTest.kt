@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.toEveryParent
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -155,7 +156,7 @@ class PersonLifeDatesTest {
         }
         suspend fun union(a: String, b: String, kid: String) {
             val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id(a), f.id(b), "MARRIED"))
-            UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), "BIRTH"))
+            UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), union.toEveryParent("BIRTH")))
         }
         union("mum", "dad", "me")
         union("aunt", "uncle", "cousin")

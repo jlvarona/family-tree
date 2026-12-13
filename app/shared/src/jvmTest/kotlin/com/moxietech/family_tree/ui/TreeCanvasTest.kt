@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.ui
 
+import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.childWith
+import com.moxietech.family_tree.childOf
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
@@ -59,7 +63,7 @@ class TreeCanvasTest {
     // ana + luis -> sofia (AL), ana + luis again (AL2), elena -> sofia adopted (E).
     private val al = union("AL", "ana", "luis", "sofia")
     private val al2 = union("AL2", "ana", "luis", type = "PARTNERS")
-    private val e = union("E", "elena", null).copy(children = listOf(UnionChildDto("sofia", "ADOPTED")))
+    private val e = union("E", "elena", null).copy(children = listOf(childOf("sofia", "ADOPTED", "elena")))
     private val unions = listOf(al, al2, e)
     private val people = listOf("ana", "luis", "elena", "sofia").associateWith { person(it, given = it.replaceFirstChar(Char::uppercase)) }
     private val layout = TreeLayoutEngine.layout(GraphSlice(people.keys.toList(), unions), config)
@@ -99,14 +103,28 @@ class TreeCanvasTest {
         canvas(layout, unions, people, mutableListOf())
         onNodeWithText("Adopted").assertExists()
         onNodeWithText("Biological").assertDoesNotExist()
-        assertTrue(isDashedChildLine("ADOPTED") && isDashedChildLine("STEP") && isDashedChildLine("FOSTER"))
-        assertTrue(!isDashedChildLine("BIRTH"), "birth lines stay solid")
+        fun link(vararg relations: Pair<String, ChildRelation>) = ChildLink(relations.toMap())
+        assertTrue(listOf(ChildRelation.ADOPTED, ChildRelation.STEP, ChildRelation.FOSTER).all { isDashedChildLine(link("a" to it)) })
+        assertTrue(!isDashedChildLine(link("a" to ChildRelation.BIRTH, "b" to ChildRelation.BIRTH)), "birth lines stay solid")
+        assertTrue(!isDashedChildLine(link("a" to ChildRelation.BIRTH)), "FT-142: an unspecified parent keeps the line solid")
+        assertTrue(isDashedChildLine(link("a" to ChildRelation.BIRTH, "b" to ChildRelation.STEP)), "any non-biological parent dashes it")
+    }
+
+    @Test
+    fun aMixedLinkNamesTheParentOfEachNonBiologicalRelationship() = runComposeUiTest {
+        // FT-142: Sofía is Ana's biological child and Luis's stepchild in their family.
+        val mixed = unions.map { u ->
+            if (u.id != "AL") u else u.copy(children = u.children.map { c -> if (c.childId == "sofia") childWith("sofia", "ana" to "BIRTH", "luis" to "STEP") else c })
+        }
+        val placed = TreeLayoutEngine.layout(GraphSlice(people.keys.toList(), mixed), config)
+        canvas(placed, mixed, people, mutableListOf())
+        onNodeWithText("Step (Luis)", substring = true).assertExists()
     }
 
     @Test
     fun aChildsSeveralNonBiologicalFamiliesShareOneReadableLabel() = runComposeUiTest {
         // PR #67 review: Sofía, adopted by Elena and fostered by Carlos, gets one label naming both.
-        val foster = union("C", "carlos", null).copy(children = listOf(UnionChildDto("sofia", "FOSTER")))
+        val foster = union("C", "carlos", null).copy(children = listOf(childOf("sofia", "FOSTER", "carlos")))
         val both = unions + foster
         val cast = people + ("carlos" to person("carlos", given = "Carlos"))
         val wide = TreeLayoutEngine.layout(GraphSlice(cast.keys.toList(), both), config)

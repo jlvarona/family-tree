@@ -35,7 +35,7 @@ enum class ProposalOperation(val fields: List<ProposalField>) {
     UPDATE_UNION(listOf(ProposalField.PARTNERS, ProposalField.UNION_TYPE, ProposalField.UNION_DATES)),
     DELETE_UNION(listOf(ProposalField.RECORD)),
     ADD_CHILD(listOf(ProposalField.RECORD)),
-    UPDATE_CHILD(listOf(ProposalField.RELATION)),
+    UPDATE_CHILD(listOf(ProposalField.PARENTS)),
     DELETE_CHILD(listOf(ProposalField.RECORD)),
     CREATE_EVENT(listOf(ProposalField.RECORD)),
     UPDATE_EVENT(
@@ -81,7 +81,8 @@ enum class ProposalField(val keys: List<String>) {
 
     /** Start and end are validated as an ordered pair, so they are approved together. */
     UNION_DATES(listOf("startDate", "endDate")),
-    RELATION(listOf("relation")),
+    /** FT-112: a child link's relationships to its parents, approved as one unit (FT-111). */
+    PARENTS(listOf("parents")),
 
     /** Exactly one of person or union: the event's subject is one value. */
     EVENT_SUBJECT(listOf("personId", "unionId")),

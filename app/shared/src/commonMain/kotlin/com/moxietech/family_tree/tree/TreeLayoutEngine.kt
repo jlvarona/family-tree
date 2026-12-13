@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.tree
 
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.relationships.ParentRelations
+
 /** Card and spacing sizes in dp; the canvas draws at these coordinates. */
 data class LayoutConfig(
     val cardWidth: Float = 208f,
@@ -41,9 +44,11 @@ data class PlacedFamily(
 data class PlacedChildLink(
     val unionId: String,
     val childId: String,
-    /** The stored relation (`BIRTH`, `ADOPTED`, `STEP`, `FOSTER`). */
-    val relation: String,
+    /** The child's relationship to each partner of the family (FT-112; a partner left out is "Not specified"). */
+    val link: ChildLink,
     val line: Segment,
+    /** Every partner of the family, in recorded order, also those outside the view. */
+    val parents: List<String> = link.parents.keys.toList(),
 )
 
 data class TreeLayout(
@@ -107,10 +112,10 @@ object TreeLayoutEngine {
         val unions = slice.unions.mapNotNull { union ->
             val partners = union.partners().mapNotNull { index[it] }.distinct()
             if (partners.isEmpty()) return@mapNotNull null
-            val links = union.children.mapNotNull { link -> index[link.childId]?.let { it to link.relation } }.distinctBy { it.first }
+            val links = union.children.mapNotNull { link -> index[link.childId]?.let { it to ParentRelations.linkOf(link) } }.distinctBy { it.first }
             val kept = links.filter { it.first !in partners }
             skipped += links.size - kept.size
-            LayoutUnion(union.id, partners.toIntArray(), kept.map { it.first }.toIntArray(), kept.map { it.second })
+            LayoutUnion(union.id, partners.toIntArray(), kept.map { it.first }.toIntArray(), kept.map { it.second }, union.partners())
         }
 
         val broken = findLoopLinks(n, unions)
@@ -144,7 +149,7 @@ object TreeLayoutEngine {
         return TreeLayout(width, height, placed, segments, skipped, families)
     }
 
-    private class LayoutUnion(val id: String, val partners: IntArray, val children: IntArray, val relations: List<String>)
+    private class LayoutUnion(val id: String, val partners: IntArray, val children: IntArray, val relations: List<ChildLink>, val allPartners: List<String>)
 
     private fun linkKey(union: Int, child: Int): Long = (union.toLong() shl 32) or child.toLong()
 
@@ -407,7 +412,7 @@ object TreeLayoutEngine {
                 if (maxX > minX) lines += Segment(minX, barY, maxX, barY)
                 kept.forEach { k ->
                     val child = placed[union.children[k]]
-                    childLinks += PlacedChildLink(union.id, child.personId, union.relations[k], Segment(child.x + w / 2, barY, child.x + w / 2, child.y))
+                    childLinks += PlacedChildLink(union.id, child.personId, union.relations[k], Segment(child.x + w / 2, barY, child.x + w / 2, child.y), union.allPartners)
                 }
             }
             PlacedFamily(union.id, union.partners.map { ids[it] }, anchorX, junctionY, lines, childLinks, partnerLine)

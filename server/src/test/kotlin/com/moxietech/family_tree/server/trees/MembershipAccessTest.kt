@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.trees
 
+import com.moxietech.family_tree.server.relationTo
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
@@ -115,7 +116,7 @@ class MembershipAccessTest {
                 union = UnionService.createUnion(
                     tree.id, owner.id, CreateUnionRequest(partner1Id = parent1, partner2Id = parent2, type = "MARRIED"),
                 ).id
-                UnionService.addChild(tree.id, UnionId(union), owner.id, AddUnionChildRequest(childId = child, relation = "BIRTH"))
+                UnionService.addChild(tree.id, UnionId(union), owner.id, AddUnionChildRequest(childId = child, parents = relationTo("BIRTH", parent1, parent2)))
                 EventService.createEvent(tree.id, owner.id, CreateEventRequest(personId = child, type = "BIRTH", date = "1950"))
                 PlaceService.createPlace(tree.id, owner.id, CreatePlaceRequest("Sevilla"))
                 SourceService.createSource(tree.id, owner.id, CreateSourceRequest(title = "Parish register", type = "CHURCH_RECORD"))
@@ -172,7 +173,7 @@ class MembershipAccessTest {
             UnionService.createUnion(tree.id, caller, CreateUnionRequest(partner1Id = parent1, partner2Id = child, type = "PARTNERS"))
         },
         "add child" to {
-            UnionService.addChild(tree.id, UnionId(union), caller, AddUnionChildRequest(childId = parent1, relation = "ADOPTED"))
+            UnionService.addChild(tree.id, UnionId(union), caller, AddUnionChildRequest(childId = parent1, parents = relationTo("ADOPTED", parent2)))
         },
         "create event" to { EventService.createEvent(tree.id, caller, CreateEventRequest(personId = parent1, type = "DEATH")) },
         "create place" to { PlaceService.createPlace(tree.id, caller, CreatePlaceRequest("Lima")) },

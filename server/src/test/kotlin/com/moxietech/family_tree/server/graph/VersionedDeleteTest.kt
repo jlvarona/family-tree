@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.toEveryParent
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.ApiErrorCodes
@@ -231,7 +232,7 @@ class VersionedDeleteTest {
             val child = person("Ines")
             val created = post("$t/unions", owner, encode(CreateUnionRequest(father.id, mother.id, type = "MARRIED", startDate = "1970")))
                 .decoded<UnionDto>(HttpStatusCode.Created)
-            val union = post("$t/unions/${created.id}/children", owner, encode(AddUnionChildRequest(child.id, "BIRTH")))
+            val union = post("$t/unions/${created.id}/children", owner, encode(AddUnionChildRequest(child.id, created.toEveryParent("BIRTH"))))
                 .decoded<UnionDto>(HttpStatusCode.Created)
             val place = post("$t/places", owner, encode(CreatePlaceRequest(placeName))).decoded<PlaceDto>(HttpStatusCode.Created)
             val source = post("$t/sources", owner, encode(CreateSourceRequest(title = "Parish register", type = "CHURCH_RECORD")))
@@ -565,19 +566,19 @@ class VersionedDeleteTest {
         val f = family()
         val first = linkTarget(f)
         assertEquals(HttpStatusCode.NoContent, client.delete(first.path, Actor.OWNER, first.version.toString()).status)
-        val recreated = client.post("${path(f.tree)}/unions/${f.union.id}/children", Actor.OWNER, encode(AddUnionChildRequest(f.child.id, "STEP")))
+        val recreated = client.post("${path(f.tree)}/unions/${f.union.id}/children", Actor.OWNER, encode(AddUnionChildRequest(f.child.id, f.union.toEveryParent("STEP"))))
             .decoded<UnionDto>(HttpStatusCode.Created).children.single { it.childId == f.child.id }
         assertTrue(recreated.version > first.version, "replacement ${recreated.version} vs deleted ${first.version}")
 
         val before = fingerprint(f.tree)
         assertError(client.delete(first.path, Actor.OWNER, first.version.toString()), HttpStatusCode.Conflict, first.stale, "stale delete")
         assertError(
-            client.send(HttpMethod.Put, first.path, Actor.OWNER, encode(UpdateUnionChildRequest("FOSTER", first.version))),
+            client.send(HttpMethod.Put, first.path, Actor.OWNER, encode(UpdateUnionChildRequest(f.union.toEveryParent("FOSTER"), first.version))),
             HttpStatusCode.Conflict, first.stale, "stale update",
         )
         assertEquals(before, fingerprint(f.tree))
         val stored = dataSource.query(
-            "select relation || '|' || version from union_child where union_id = ? and child_id = ?", uuid(f.union.id), uuid(f.child.id),
+            "select (select string_agg(distinct p.relation, ',') from union_child_parent p where p.union_id = c.union_id and p.child_id = c.child_id) || '|' || c.version from union_child c where c.union_id = ? and c.child_id = ?", uuid(f.union.id), uuid(f.child.id),
         )
         assertEquals("STEP|${recreated.version}", stored)
         // The replacement's own version still works.
@@ -608,7 +609,7 @@ class VersionedDeleteTest {
             ),
             Race(
                 unionTarget(f.tree, bare),
-                "insert into union_child (tree_id, union_id, child_id, relation) values (?, ?, ?, 'STEP')",
+                "insert into union_child (tree_id, union_id, child_id) values (?, ?, ?)",
                 listOf(uuid(f.tree), uuid(bare.id), uuid(f.child.id)),
             ),
             Race(

@@ -4,9 +4,11 @@ import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.GedcomDateDto
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.valueOrNull
 import com.moxietech.family_tree.domain.EventType
+import com.moxietech.family_tree.relationships.ParentRelations
 
 /** How a person is presented: the private placeholder, or living / deceased with details. */
 enum class PersonStatus { PRIVATE, LIVING, DECEASED }
@@ -35,8 +37,9 @@ data class PersonHeader(
  *   (the server keeps type and links); [unionStart] / [unionEnd] only when both
  *   people are visible, matching the server's rule that a hidden partner's
  *   union loses its dates (FT-066).
- * - Parents and children carry the child's [relation] in that union
- *   (`BIRTH`, `ADOPTED`, `STEP`, `FOSTER`).
+ * - Parents and children carry the child's [relation] to that parent (FT-112: each parent's
+ *   own, `BIRTH`, `ADOPTED`, `STEP`, `FOSTER`, or [RelativeLink.NOT_SPECIFIED] when nothing is
+ *   recorded to them).
  */
 data class RelativeLink(
     val personId: String,
@@ -49,7 +52,12 @@ data class RelativeLink(
     val relation: String? = null,
     /** FT-113: how the union ended, shown with its dates (only when both partners are visible). */
     val unionEndReason: String? = null,
-)
+) {
+    companion object {
+        /** [relation] when the link records no relationship to this parent. */
+        const val NOT_SPECIFIED = "NOT_SPECIFIED"
+    }
+}
 
 data class FamilyLinks(
     val parents: List<RelativeLink>,
@@ -123,10 +131,12 @@ object PersonProfile {
         val personVisible = viewer.canSeeDetails(person)
         fun link(id: String) = people[id]?.takeIf { it.id != person.id }?.let { relativeOf(it, viewer) }
 
+        fun relationOf(child: UnionChildDto, parent: String) =
+            ParentRelations.linkOf(child).relationTo(parent)?.name ?: RelativeLink.NOT_SPECIFIED
+
         val parents = unions.flatMap { union ->
-            val relation = union.children.firstOrNull { it.childId == person.id }?.relation
-                ?: return@flatMap emptyList<RelativeLink>()
-            union.partnerIds().mapNotNull { id -> link(id)?.copy(relation = relation) }
+            val asChild = union.children.firstOrNull { it.childId == person.id } ?: return@flatMap emptyList<RelativeLink>()
+            union.partnerIds().mapNotNull { id -> link(id)?.copy(relation = relationOf(asChild, id)) }
         }.distinctBy { it.personId }
 
         val own = unions.filter { person.id in it.partnerIds() }
@@ -142,7 +152,7 @@ object PersonProfile {
         }
 
         val children = own.flatMap { union ->
-            union.children.mapNotNull { child -> link(child.childId)?.copy(relation = child.relation) }
+            union.children.mapNotNull { child -> link(child.childId)?.copy(relation = relationOf(child, person.id)) }
         }.distinctBy { it.personId }
 
         return FamilyLinks(parents, partners, children)

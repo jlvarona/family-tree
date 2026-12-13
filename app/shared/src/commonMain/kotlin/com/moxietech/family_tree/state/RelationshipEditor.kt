@@ -2,6 +2,7 @@ package com.moxietech.family_tree.state
 
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.GedcomDate
@@ -11,8 +12,10 @@ import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.format.DuplicatePersonScorer
 import com.moxietech.family_tree.format.IsoDates
 import com.moxietech.family_tree.format.PersonNameFormatter
+import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.Family
 import com.moxietech.family_tree.relationships.FamilyChoices
+import com.moxietech.family_tree.relationships.ParentRelations
 import com.moxietech.family_tree.relationships.RelationshipGraph
 import com.moxietech.family_tree.relationships.RelationshipProblem
 import com.moxietech.family_tree.relationships.RelationshipRules
@@ -170,7 +173,12 @@ data class RelationshipDraft(
     val otherParent: OtherParent? = null,
     /** The family the child joins when several match ([RelationshipCheck.familyOptions]). */
     val familyId: String? = null,
-    val relation: ChildRelation? = null,
+    /**
+     * FT-112/FT-142: the child's relationship to each parent answered so far, by person ID. A
+     * key is an answer; a null value is "Not specified" (no relationship recorded to that
+     * parent). Only the current parents' answers count ([RelationshipCheck.askedParents]).
+     */
+    val relations: Map<String, ChildRelation?> = emptyMap(),
     val shared: SharedParents? = null,
     val sharedParent: String? = null,
     val editing: EditTarget? = null,
@@ -206,11 +214,11 @@ data class RelationshipDraft(
     val origin: String? = null,
     /**
      * FT-121: an edited record's values as last read (the partnership fields, or the child's
-     * relation), so *Load the latest and review* keeps only what the user changed and takes
-     * everything else from the latest record instead of writing old values back.
+     * relationship to each parent), so *Load the latest and review* keeps only what the user
+     * changed and takes everything else from the latest record instead of writing old values back.
      */
     val loadedPartnership: PartnershipFields? = null,
-    val loadedRelation: ChildRelation? = null,
+    val loadedRelations: Map<String, ChildRelation?>? = null,
 )
 
 data class SentSave(val plan: SavePlan, val requestId: String)
@@ -226,13 +234,14 @@ sealed interface SavePlan {
         val endReason: UnionEndReason?,
     ) : SavePlan
 
-    data class LinkChild(val unionId: String, val child: String, val relation: ChildRelation, val confirm: Boolean) : SavePlan
+    /** [parents]: the relationship recorded to each parent, in partner order; a parent left out is "Not specified". */
+    data class LinkChild(val unionId: String, val child: String, val parents: Map<String, ChildRelation>, val confirm: Boolean) : SavePlan
 
     data class NewFamilyWithChild(
         val partner1: String,
         val partner2: String?,
         val child: String,
-        val relation: ChildRelation,
+        val parents: Map<String, ChildRelation>,
         val confirm: Boolean,
     ) : SavePlan
 
@@ -251,7 +260,7 @@ sealed interface SavePlan {
         val unionId: String,
         val child: String,
         val version: Long,
-        val relation: ChildRelation,
+        val parents: Map<String, ChildRelation>,
         val confirm: Boolean,
     ) : SavePlan
 }
@@ -290,12 +299,15 @@ enum class EditorProblem {
 sealed interface EditorSummary {
     data class NewPartnership(val partner1: String, val partner2: String, val type: UnionType) : EditorSummary
 
-    /** [parents]: the family's partners (one when the other parent is unspecified); [newFamily] when Save records it. */
-    data class Child(val child: String, val relation: ChildRelation, val parents: List<String>, val newFamily: Boolean) : EditorSummary
+    /**
+     * [parents]: the family's partners (one when the other parent is unspecified); [relations]
+     * the relationship to each of them (absent: "Not specified"); [newFamily] when Save records it.
+     */
+    data class Child(val child: String, val relations: Map<String, ChildRelation>, val parents: List<String>, val newFamily: Boolean) : EditorSummary
 
     data class PartnershipChanges(val partners: List<String>) : EditorSummary
 
-    data class RelationChange(val child: String, val relation: ChildRelation, val parents: List<String>) : EditorSummary
+    data class RelationChange(val child: String, val relations: Map<String, ChildRelation>, val parents: List<String>) : EditorSummary
 }
 
 /** [RelationshipEditor.check]'s answer for a draft and the tree as loaded. */
@@ -324,6 +336,12 @@ data class RelationshipCheck(
     val siblingParents: List<String> = emptyList(),
     /** The duplicate family, for *View relationship*. */
     val duplicateFamily: String? = null,
+    /**
+     * FT-142: the parents whose relationship to the child is asked, one question each, in
+     * partner order, once they are known. A parent hidden from the viewer is never asked: a
+     * new link records nothing to them, an edited one keeps what was recorded.
+     */
+    val askedParents: List<String> = emptyList(),
 )
 
 /** Where the editor was opened from and with what (§2). */
@@ -364,7 +382,8 @@ sealed interface EditorAction {
 
     data class SetFamily(val unionId: String) : EditorAction
 
-    data class SetRelation(val relation: ChildRelation) : EditorAction
+    /** FT-142: the child's relationship to [parent]; null is "Not specified". */
+    data class SetRelation(val parent: String, val relation: ChildRelation?) : EditorAction
 
     data class SetShared(val shared: SharedParents) : EditorAction
 
@@ -471,14 +490,14 @@ object RelationshipEditor {
             is EditorStart.EditChildLink -> {
                 val union = graph.unions.firstOrNull { it.id == start.unionId } ?: return null
                 val link = union.children.firstOrNull { it.childId == start.childId } ?: return null
-                val relation = ChildRelation.entries.firstOrNull { it.name == link.relation }
+                val relations = relationsOf(union, link)
                 RelationshipDraft(
                     id = id,
                     treeId = treeId,
                     first = link.childId,
-                    relation = relation,
+                    relations = relations,
                     editing = EditTarget.ChildLink(union.id, link.childId, link.version),
-                    loadedRelation = relation,
+                    loadedRelations = relations,
                 )
             }
         }
@@ -507,7 +526,7 @@ object RelationshipEditor {
             }
             is EditorAction.SetOtherParent -> edited(draft.copy(otherParent = action.choice, familyId = null))
             is EditorAction.SetFamily -> edited(draft.copy(familyId = action.unionId))
-            is EditorAction.SetRelation -> edited(draft.copy(relation = action.relation))
+            is EditorAction.SetRelation -> edited(draft.copy(relations = draft.relations + (action.parent to action.relation)))
             is EditorAction.SetShared -> edited(draft.copy(shared = action.shared, familyId = null))
             is EditorAction.SetSharedParent -> edited(draft.copy(sharedParent = action.personId, otherParent = null, familyId = null))
             is EditorAction.SetType -> fields { it.copy(type = action.type) }
@@ -585,11 +604,15 @@ object RelationshipEditor {
             is EditTarget.ChildLink -> graph.unions.firstOrNull { it.id == target.unionId }
                 ?.children?.firstOrNull { it.childId == target.childId }
                 ?.let { link ->
-                    val latest = ChildRelation.entries.firstOrNull { it.name == link.relation }
+                    val union = graph.unions.first { it.id == target.unionId }
+                    val latest = relationsOf(union, link)
+                    val loaded = draft.loadedRelations ?: latest
+                    // Per parent: an answer the user changed is kept, every other comes from the latest record.
+                    fun changed(parent: String) = (parent in draft.relations) && draft.relations[parent] != loaded[parent]
                     draft.copy(
                         editing = target.copy(version = link.version),
-                        relation = if (draft.relation != draft.loadedRelation) draft.relation else latest,
-                        loadedRelation = latest,
+                        relations = latest.keys.associateWith { parent -> if (changed(parent)) draft.relations[parent] else latest[parent] },
+                        loadedRelations = latest,
                     )
                 }
             null -> null
@@ -632,15 +655,36 @@ object RelationshipEditor {
 
     fun relationshipGraph(graph: TreeGraphDto): RelationshipGraph = RelationshipGraph(
         graph.unions.map { union ->
-            Family.uniform(
+            Family(
                 id = union.id,
                 partners = listOfNotNull(union.partner1Id, union.partner2Id),
-                children = union.children.associate { link ->
-                    link.childId to (ChildRelation.entries.firstOrNull { it.name == link.relation } ?: ChildRelation.BIRTH)
-                },
+                children = union.children.associate { link -> link.childId to ParentRelations.linkOf(link) },
             )
         },
     )
+
+    /** A stored link's relationship to each partner of [union] (null: "Not specified"), as the editor's answers. */
+    private fun relationsOf(union: UnionDto, link: UnionChildDto): Map<String, ChildRelation?> {
+        val stored = ParentRelations.linkOf(link)
+        return union.partners().associateWith { stored.relationTo(it) }
+    }
+
+    /**
+     * FT-142: the answers for [parents]: the parents to ask (those the viewer can see), whether
+     * any of them is still unanswered, and the link Save would record (answers that name a
+     * relationship, in partner order; for a hidden parent what the draft loaded).
+     */
+    private class Answers(val asked: List<String>, val missing: Boolean, val link: ChildLink)
+
+    private fun answers(draft: RelationshipDraft, parents: List<String>, graph: TreeGraphDto): Answers {
+        val visible = graph.people.filter { !it.redacted }.mapTo(HashSet()) { it.id }
+        val asked = parents.filter { it in visible }
+        val recorded = parents.mapNotNull { parent ->
+            val relation = if (parent in visible) draft.relations[parent] else draft.loadedRelations?.get(parent)
+            relation?.let { parent to it }
+        }.toMap()
+        return Answers(asked, asked.any { it !in draft.relations }, ChildLink(recorded))
+    }
 
     /** Everything the editor shows and would send for [draft] on [graph]. */
     fun check(draft: RelationshipDraft, graph: TreeGraphDto): RelationshipCheck {
@@ -768,14 +812,17 @@ object RelationshipEditor {
         val union = graph.unions.firstOrNull { it.id == editing.unionId }
         val family = rg.family(editing.unionId)
         if (union == null || family == null || editing.childId !in family.children) return RelationshipCheck(problem = EditorProblem.RECORD_GONE)
-        val relation = draft.relation ?: return RelationshipCheck(missing = setOf(Missing.RELATION))
-        val after = rg.with(family.withChild(editing.childId, relation))
-        val warns = relation == ChildRelation.BIRTH && RelationshipRules.tooManyBiologicalParents(rg, after, editing.childId)
+        val answers = answers(draft, family.partners, graph)
+        if (answers.missing) return RelationshipCheck(missing = setOf(Missing.RELATION), child = editing.childId, askedParents = answers.asked)
+        val link = answers.link
+        val after = rg.with(family.withChild(editing.childId, link))
+        val warns = RelationshipRules.tooManyBiologicalParents(rg, after, editing.childId)
         return RelationshipCheck(
             warnsBiologicalParents = warns,
-            plan = SavePlan.UpdateChildRelation(union.id, editing.childId, editing.version, relation, draft.confirmBiologicalParents),
-            summary = EditorSummary.RelationChange(editing.childId, relation, family.partners),
+            plan = SavePlan.UpdateChildRelation(union.id, editing.childId, editing.version, link.parents, draft.confirmBiologicalParents),
+            summary = EditorSummary.RelationChange(editing.childId, link.parents, family.partners),
             child = editing.childId,
+            askedParents = answers.asked,
         )
     }
 
@@ -806,9 +853,8 @@ object RelationshipEditor {
             addAll(extraMissing)
             if (draft.second == null) add(Missing.SECOND)
             if (parent != null && draft.otherParent == null) add(otherMissing)
-            if (draft.relation == null) add(Missing.RELATION)
         }
-        val parents = listOfNotNull(parent, other)
+        val parents = listOfNotNull(parent, other).distinct()
         val options = if (parent != null && draft.otherParent != null && other != parent) {
             FamilyChoices.familiesOf(rg, parents).mapNotNull { family -> graph.unions.firstOrNull { it.id == family.id } }
         } else {
@@ -819,7 +865,9 @@ object RelationshipEditor {
             else -> draft.familyId?.takeIf { id -> options.any { it.id == id } }
         }
         val needsFamily = options.size > 1 && chosen == null
-        val allMissing = if (needsFamily) missing + Missing.FAMILY else missing
+        // The relationship is asked of each parent known so far (the chosen family's partners are the same people).
+        val answers = answers(draft, chosen?.let { id -> rg.family(id)?.partners } ?: parents, graph)
+        val allMissing = missing + setOfNotNull(Missing.FAMILY.takeIf { needsFamily }, Missing.RELATION.takeIf { answers.missing || parent == null })
         val ownFamily = ownFamilyOf != null && parent != null && draft.otherParent != null &&
             FamilyChoices.isOwnFamily(rg, ownFamilyOf, parent, other)
         val base = RelationshipCheck(
@@ -830,6 +878,7 @@ object RelationshipEditor {
             newFamily = parent != null && draft.otherParent != null && options.isEmpty() && other != parent,
             ownFamily = ownFamily,
             siblingParents = siblingParents,
+            askedParents = answers.asked,
         )
         if (parent == null || child == null) return base
         // Problems are reported as soon as the people involved are known, before every choice is made.
@@ -843,17 +892,17 @@ object RelationshipEditor {
                 null -> null
             }
         }
-        val relation = draft.relation
+        val link = answers.link
         val familyKnown = draft.otherParent != null && !needsFamily
-        val warns = problem == null && familyKnown && relation == ChildRelation.BIRTH && run {
+        val warns = problem == null && familyKnown && link.biologicalParents.isNotEmpty() && run {
             val family = chosen?.let(rg::family) ?: Family(NEW_FAMILY, parents, emptyMap())
-            RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, ChildRelation.BIRTH)), child)
+            RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, link)), child)
         }
-        val plan = if (allMissing.isEmpty() && problem == null && relation != null) {
+        val plan = if (allMissing.isEmpty() && problem == null) {
             if (chosen != null) {
-                SavePlan.LinkChild(chosen, child, relation, draft.confirmBiologicalParents)
+                SavePlan.LinkChild(chosen, child, link.parents, draft.confirmBiologicalParents)
             } else {
-                SavePlan.NewFamilyWithChild(parent, other, child, relation, draft.confirmBiologicalParents)
+                SavePlan.NewFamilyWithChild(parent, other, child, link.parents, draft.confirmBiologicalParents)
             }
         } else {
             null
@@ -862,8 +911,8 @@ object RelationshipEditor {
             problem = problem,
             warnsBiologicalParents = warns,
             plan = plan,
-            summary = if (relation != null && familyKnown) {
-                EditorSummary.Child(child, relation, chosen?.let { id -> rg.family(id)?.partners } ?: parents, newFamily = chosen == null)
+            summary = if (!answers.missing && familyKnown) {
+                EditorSummary.Child(child, link.parents, chosen?.let { id -> rg.family(id)?.partners } ?: parents, newFamily = chosen == null)
             } else {
                 null
             },
@@ -879,20 +928,27 @@ object RelationshipEditor {
         if (siblingParents.isEmpty()) return RelationshipCheck(problem = EditorProblem.NO_PARENTS)
         return when (draft.shared) {
             null -> RelationshipCheck(
-                missing = setOfNotNull(Missing.SHARED, Missing.SECOND.takeIf { child == null }, Missing.RELATION.takeIf { draft.relation == null }),
+                missing = setOfNotNull(Missing.SHARED, Missing.SECOND.takeIf { child == null }, Missing.RELATION),
                 siblingParents = siblingParents,
             )
             SharedParents.BOTH -> {
                 val families = FamilyChoices.familiesOfChild(rg, sibling)
                 val options = families.mapNotNull { family -> graph.unions.firstOrNull { it.id == family.id } }
                 val chosen = options.singleOrNull()?.id ?: draft.familyId?.takeIf { id -> options.any { it.id == id } }
+                val family = chosen?.let(rg::family)
+                val answers = answers(draft, family?.partners.orEmpty(), graph)
                 val missing = setOfNotNull(
                     Missing.SECOND.takeIf { child == null },
                     Missing.FAMILY.takeIf { chosen == null },
-                    Missing.RELATION.takeIf { draft.relation == null },
+                    Missing.RELATION.takeIf { family == null || answers.missing },
                 )
-                val family = chosen?.let(rg::family)
-                val base = RelationshipCheck(missing = missing, child = child, familyOptions = options, siblingParents = siblingParents)
+                val base = RelationshipCheck(
+                    missing = missing,
+                    child = child,
+                    familyOptions = options,
+                    siblingParents = siblingParents,
+                    askedParents = answers.asked,
+                )
                 if (child == null || family == null) return base
                 val problem = when {
                     child == sibling -> EditorProblem.SAME_PERSON
@@ -903,18 +959,18 @@ object RelationshipEditor {
                         null -> null
                     }
                 }
-                val relation = draft.relation
-                val warns = problem == null && relation == ChildRelation.BIRTH &&
-                    RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, ChildRelation.BIRTH)), child)
+                val link = answers.link
+                val warns = problem == null && link.biologicalParents.isNotEmpty() &&
+                    RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, link)), child)
                 base.copy(
                     problem = problem,
                     warnsBiologicalParents = warns,
-                    plan = if (missing.isEmpty() && problem == null && relation != null) {
-                        SavePlan.LinkChild(family.id, child, relation, draft.confirmBiologicalParents)
+                    plan = if (missing.isEmpty() && problem == null) {
+                        SavePlan.LinkChild(family.id, child, link.parents, draft.confirmBiologicalParents)
                     } else {
                         null
                     },
-                    summary = relation?.let { EditorSummary.Child(child, it, family.partners, newFamily = false) },
+                    summary = if (answers.missing) null else EditorSummary.Child(child, link.parents, family.partners, newFamily = false),
                     parent = family.partners.firstOrNull(),
                     duplicateFamily = family.id.takeIf { problem == EditorProblem.DUPLICATE_LINK },
                 )

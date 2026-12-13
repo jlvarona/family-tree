@@ -152,7 +152,8 @@ object ActivityService {
             ActivityRules.photoChanged(snapshot(record.beforeJson), snapshot(record.afterJson))
         // FT-140: an update or delete whose snapshot date can't be read can't be written back.
         val unreadableDate = record.action != AuditAction.CREATE && ActivityRules.unreadableDate(snapshot(record.beforeJson))
-        return ActivityRules.status(record.entityType, record.action, isLatest, photoChanged, mergedAway, unreadableDate)
+        val legacyChildLink = ActivityRules.legacyChildLink(record.entityType, record.entityId, snapshot(record.beforeJson), snapshot(record.afterJson))
+        return ActivityRules.status(record.entityType, record.action, isLatest, photoChanged, mergedAway, unreadableDate, legacyChildLink)
     }
 
     private fun snapshot(text: String?): JsonObject? =

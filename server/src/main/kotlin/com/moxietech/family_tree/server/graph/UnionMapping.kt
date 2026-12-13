@@ -5,6 +5,7 @@ import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.toDto
 import com.moxietech.family_tree.domain.Union
 import com.moxietech.family_tree.domain.UnionChild
+import com.moxietech.family_tree.relationships.ParentRelations
 
 fun Union.toDto(children: List<UnionChild>) = UnionDto(
     id = id.value,
@@ -14,7 +15,10 @@ fun Union.toDto(children: List<UnionChild>) = UnionDto(
     type = type.name,
     startDate = startDate?.toDto(),
     endDate = endDate?.toDto(),
-    children = children.map { UnionChildDto(childId = it.childId.value, relation = it.relation.name, version = it.version) },
+    children = children.map {
+        val partners = listOfNotNull(partner1Id.value, partner2Id?.value)
+        UnionChildDto(childId = it.childId.value, parents = ParentRelations.toDtos(partners, ParentRelations.linkOf(it)), version = it.version)
+    },
     version = version,
     endReason = endReason?.name,
 )

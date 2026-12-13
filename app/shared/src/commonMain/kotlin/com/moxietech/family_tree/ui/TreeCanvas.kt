@@ -124,6 +124,9 @@ import family_tree.app.shared.generated.resources.zoom_out
 import family_tree.app.shared.generated.resources.zoom_reset
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.relationships.ParentRelations
+import family_tree.app.shared.generated.resources.relation_to_parent
 
 private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
 
@@ -337,7 +340,7 @@ internal fun TreeCanvas(
                             }
                         }
                         family.children.forEach { link ->
-                            line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.relation) })
+                            line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.link) })
                         }
                     }
                     // FT-147 (PR #80 review): a selected or targeted ended partnership keeps its dots,
@@ -420,7 +423,7 @@ internal fun TreeCanvas(
                         }
                     }
                 }
-                remember(layout) { childLineLabels(layout) }.forEach { ChildLineLabel(it) }
+                remember(layout) { childLineLabels(layout) }.forEach { ChildLineLabel(it, nameOf) }
                 layout.families.forEach { family ->
                     family.children.forEach { link ->
                         ChildLinkTarget(link, familyLabels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
@@ -622,7 +625,7 @@ private fun ChildLinkTarget(
     selected: Boolean,
     onTarget: (CanvasTarget?) -> Unit,
 ) {
-    val description = childLinkLabel(link.unionId, link.childId, link.relation, labels, nameOf)
+    val description = childLinkLabel(link.unionId, link.childId, link.link, labels, nameOf)
     val s = link.line
     val height = minOf(TreeHitIndex.TARGET_DP, kotlin.math.abs(s.y2 - s.y1))
     if (height <= 0f) return
@@ -672,8 +675,19 @@ private fun FocusRing() {
     Box(Modifier.fillMaxSize().border(BorderStroke(2.dp, Palette.accent), RoundedCornerShape(50)))
 }
 
-/** FT-121 (contract §4): adopted, step and foster children's lines are dashed and labelled; birth lines stay solid. */
-internal fun isDashedChildLine(relation: String): Boolean = relation != ChildRelation.BIRTH.name
+/**
+ * FT-121 (contract §4): adopted, step and foster children's lines are dashed and labelled; birth
+ * lines stay solid. FT-112/FT-142: a line is dashed when any parent's recorded relationship is
+ * not biological; a line with only biological or unspecified relationships stays solid.
+ */
+internal fun isDashedChildLine(link: ChildLink): Boolean = link.parents.values.any { it != ChildRelation.BIRTH }
+
+/**
+ * One non-biological relationship in a child's line label: [parent] is named when the parents
+ * of that family have different relationships recorded ("Step (Luis)"), and null when they all
+ * share it ("Adopted").
+ */
+internal data class LineRelation(val relation: ChildRelation, val parent: String? = null)
 
 /**
  * One label per child with non-biological lines: every line into a child ends at the same point
@@ -681,14 +695,22 @@ internal fun isDashedChildLine(relation: String): Boolean = relation != ChildRel
  * order of the families) instead of one label per line painting over another (PR #67 review).
  * [x], [y]: the lines' end (the top centre of the child's card), in layout units.
  */
-internal data class ChildLineLabelSpec(val childId: String, val x: Float, val y: Float, val relations: List<ChildRelation>)
+internal data class ChildLineLabelSpec(val childId: String, val x: Float, val y: Float, val relations: List<LineRelation>)
 
 internal fun childLineLabels(layout: TreeLayout): List<ChildLineLabelSpec> =
     layout.families.flatMap { it.children }
-        .filter { isDashedChildLine(it.relation) }
+        .filter { isDashedChildLine(it.link) }
         .groupBy { it.childId }
         .mapNotNull { (childId, links) ->
-            val relations = links.mapNotNull { link -> ChildRelation.entries.firstOrNull { it.name == link.relation } }.distinct()
+            val relations = links.flatMap { placed ->
+                val link = placed.link
+                val shared = link.sharedRelation?.takeIf { relation -> placed.parents.all { link.relationTo(it) == relation } }
+                if (shared != null) {
+                    listOf(LineRelation(shared))
+                } else {
+                    placed.parents.mapNotNull { parent -> link.relationTo(parent)?.takeIf { it != ChildRelation.BIRTH }?.let { LineRelation(it, parent) } }
+                }
+            }.distinct()
             val end = links.first().line
             relations.takeIf { it.isNotEmpty() }?.let { ChildLineLabelSpec(childId, end.x2, maxOf(end.y1, end.y2), it) }
         }
@@ -698,8 +720,11 @@ internal fun childLineLabels(layout: TreeLayout): List<ChildLineLabelSpec> =
  * the dashes don't carry them alone. Screen readers already hear each in its line's own name.
  */
 @Composable
-private fun ChildLineLabel(label: ChildLineLabelSpec) {
-    val names = label.relations.map { stringResource(relationName(it)) }
+private fun ChildLineLabel(label: ChildLineLabelSpec, nameOf: (String) -> String) {
+    val names = label.relations.map { part ->
+        val relation = stringResource(relationName(part.relation))
+        part.parent?.let { stringResource(Res.string.relation_to_parent, relation, nameOf(it)) } ?: relation
+    }
     Text(
         names.joinToString(" · "),
         fontSize = 11.sp,
@@ -762,10 +787,11 @@ private fun familyLabel(unionId: String, partnerIds: List<String>, labels: Famil
  * adoptive and a birth family is never described as having one type for both parents.
  */
 @Composable
-private fun childLinkLabel(unionId: String, childId: String, relation: String, labels: FamilyLabels, nameOf: (String) -> String): String {
+private fun childLinkLabel(unionId: String, childId: String, link: ChildLink, labels: FamilyLabels, nameOf: (String) -> String): String {
     val union = labels.unions[unionId]
-    val parents = namesOf(listOfNotNull(union?.partner1Id, union?.partner2Id)) { id -> id?.let(nameOf).orEmpty() }
-    val kind = ChildRelation.entries.firstOrNull { it.name == relation }?.let { stringResource(relationName(it)) } ?: relation
+    val partners = listOfNotNull(union?.partner1Id, union?.partner2Id)
+    val parents = namesOf(partners) { id -> id?.let(nameOf).orEmpty() }
+    val kind = parentRelationsLabel(partners, link) { id -> id?.let(nameOf).orEmpty() }
     return stringResource(Res.string.child_link_label, nameOf(childId), kind, parents)
 }
 
@@ -776,7 +802,7 @@ private fun targetLabel(target: CanvasTarget, labels: FamilyLabels, nameOf: (Str
     is CanvasTarget.ChildLink -> childLinkLabel(
         target.unionId,
         target.childId,
-        labels.unions[target.unionId]?.children?.firstOrNull { it.childId == target.childId }?.relation.orEmpty(),
+        labels.unions[target.unionId]?.children?.firstOrNull { it.childId == target.childId }?.let(ParentRelations::linkOf) ?: ChildLink(),
         labels,
         nameOf,
     )

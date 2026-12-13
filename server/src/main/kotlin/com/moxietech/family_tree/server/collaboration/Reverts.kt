@@ -37,6 +37,9 @@ import com.moxietech.family_tree.server.sources.SourceService
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlin.uuid.Uuid
 
 /**
@@ -133,6 +136,10 @@ internal object Reverts {
         val childUuid = entityUuid(parts[1])
         fun UnionDto.link(): UnionChildDto =
             children.firstOrNull { runCatching { Uuid.parse(it.childId) }.getOrNull() == childUuid } ?: throw unreadable()
+        // FT-112: a snapshot written before per-parent relationships holds one family-level
+        // relation and no entries; it is never turned into entries (V17 discarded those links).
+        requirePerParent(entry.beforeJson, childUuid)
+        requirePerParent(entry.afterJson, childUuid)
         when (entry.action) {
             AuditAction.CREATE -> {
                 val version = after<UnionDto>(entry).link().version
@@ -140,7 +147,7 @@ internal object Reverts {
             }
             AuditAction.UPDATE -> {
                 val request = UpdateUnionChildRequest(
-                    relation = before<UnionDto>(entry).link().relation,
+                    parents = before<UnionDto>(entry).link().parents,
                     version = after<UnionDto>(entry).link().version,
                     // FT-113: a revert restores what was there, confirmed when it was saved.
                     confirmBiologicalParents = true,
@@ -150,7 +157,7 @@ internal object Reverts {
             AuditAction.DELETE -> {
                 val request = AddUnionChildRequest(
                     childId = childUuid.toString(),
-                    relation = before<UnionDto>(entry).link().relation,
+                    parents = before<UnionDto>(entry).link().parents,
                     confirmBiologicalParents = true,
                 )
                 UnionService.addChildIn(scope, treeUuid, unionUuid, request).applied()
@@ -272,6 +279,16 @@ internal object Reverts {
             }
             AuditAction.UPDATE -> throw notRevertible()
         }
+    }
+
+    /** FT-112: [childUuid]'s link in a union-shaped snapshot (when there is one) carries per-parent entries. */
+    private fun requirePerParent(text: String?, childUuid: Uuid) {
+        if (text == null) return
+        val children = runCatching { snapshots.parseToJsonElement(text).jsonObject["children"]?.jsonArray }.getOrNull() ?: throw unreadable()
+        val link = children.firstOrNull { child ->
+            runCatching { Uuid.parse(child.jsonObject.getValue("childId").jsonPrimitive.content) }.getOrNull() == childUuid
+        } ?: return
+        if ("parents" !in link.jsonObject) throw unreadable()
     }
 
     private inline fun <reified T> before(entry: AuditRecord): T = decode(entry.beforeJson)

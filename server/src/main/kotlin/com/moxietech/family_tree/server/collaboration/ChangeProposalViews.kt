@@ -16,6 +16,9 @@ import com.moxietech.family_tree.server.graph.partnerUuids
 import com.moxietech.family_tree.api.ProposalReferenceDto
 import com.moxietech.family_tree.server.graph.PlaceRepository
 import com.moxietech.family_tree.server.sources.SourceRepository
+import com.moxietech.family_tree.api.ParentRelationDto
+import com.moxietech.family_tree.relationships.ParentRelations
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -83,7 +86,10 @@ internal object ProposalTargets {
         val union = UnionRepository.findById(treeUuid, unionUuid) ?: return null
         val link = UnionRepository.findChild(treeUuid, unionUuid, childUuid) ?: return null
         val people = peopleOf(treeUuid, union.partnerUuids() + childUuid) ?: return null
-        return CurrentRecord(JsonObject(mapOf("relation" to JsonPrimitive(link.relation.name))), link.version, people)
+        // FT-112: the link's relationships, in partner order, as an UPDATE_CHILD proposal carries them.
+        val parents = ParentRelations.toDtos(union.partnerUuids().map { it.toString() }, ParentRelations.linkOf(link))
+        val values = JsonObject(mapOf("parents" to ProposalPayloads.json.encodeToJsonElement(ListSerializer(ParentRelationDto.serializer()), parents)))
+        return CurrentRecord(values, link.version, people)
     }
 
     private fun event(treeUuid: Uuid, id: Uuid): CurrentRecord? {

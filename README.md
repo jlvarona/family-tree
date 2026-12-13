@@ -107,6 +107,11 @@ whatever Postgres `DB_URL`/`DB_USER`/`DB_PASSWORD` point at (see below). It's sa
 restart the server repeatedly — already-applied migrations are a no-op. **Never edit an
 applied migration file** — add a new `V<n>__description.sql` instead.
 
+`V17__per_parent_relationships.sql` (FT-112) **deletes every existing child link** (who is
+whose child), with the change proposals and retry records of child-link writes, because the
+data so far is test data and the family-level relationship can't be split per parent. People
+and families stay; re-link the children in the app after upgrading.
+
 Keycloak comes up with a seeded `family-tree` realm
 ([`ops/keycloak/realm-export.json`](./ops/keycloak/realm-export.json)):
 

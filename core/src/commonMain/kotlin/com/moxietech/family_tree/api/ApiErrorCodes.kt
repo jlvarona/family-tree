@@ -69,13 +69,13 @@ object ApiErrorCodes {
     const val DEATH_RECORDED = "DEATH_RECORDED"
 
     /**
-     * FT-111 contract (returned from FT-112): `400`: a child link records a relationship to
+     * FT-111/FT-112: `400`: a child link records a relationship to
      * someone who isn't a partner of the family, or names a parent twice. Nothing was written.
      */
     const val PARENT_OUTSIDE_FAMILY = "PARENT_OUTSIDE_FAMILY"
 
     /**
-     * FT-111 contract (returned from FT-112): `409` on a family update that replaces or removes a
+     * FT-111/FT-112: `409` on a family update that replaces or removes a
      * partner while a child of the family has a relationship recorded to them (user decision,
      * 2026-12-12): no assertion moves to another person or disappears. Nothing was written.
      */

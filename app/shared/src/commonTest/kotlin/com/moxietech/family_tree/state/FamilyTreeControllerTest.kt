@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.EVERY_PARENT
+import com.moxietech.family_tree.everyParent
+import com.moxietech.family_tree.childOf
+import com.moxietech.family_tree.childWith
 import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.FakeBridge
 import com.moxietech.family_tree.FakeTransfer
@@ -8,6 +12,7 @@ import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.ActivityEntryDto
 import com.moxietech.family_tree.api.ActivityPageDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.ApproveProposalRequest
 import com.moxietech.family_tree.api.ProposalFieldDto
@@ -306,7 +311,7 @@ class FamilyTreeControllerTest {
         }
 
         override suspend fun updateChild(treeId: String, unionId: String, childId: String, request: UpdateUnionChildRequest): WriteResult<UnionDto> {
-            calls += "updateChild:$unionId:$childId:${request.relation}"
+            calls += "updateChild:$unionId:$childId:${relationText(request.parents)}"
             updateChildRequests += request
             updateErrors.removeFirstOrNull()?.let { throw it }
             return WriteResult.Applied(graph.unions.single { it.id == unionId })
@@ -352,18 +357,18 @@ class FamilyTreeControllerTest {
         val withChildErrors = ArrayDeque<Throwable>()
 
         override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto {
-            calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${request.relation}"
+            calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${relationText(request.parents)}"
             withChildRequests += request
             withChildGate?.await()
             withChildErrors.removeFirstOrNull()?.let { throw it }
             val created = unionOf("u-new-${++unionCount}", request.partner1Id, request.partner2Id, type = request.type)
-                .copy(children = listOf(UnionChildDto(request.childId, request.relation)))
+                .copy(children = listOf(UnionChildDto(request.childId, request.parents)))
             graph = graph.copy(unions = graph.unions + created)
             return created
         }
 
         override suspend fun addChild(treeId: String, unionId: String, request: AddUnionChildRequest): WriteResult<UnionDto> {
-            calls += "addChild:$unionId:${request.childId}:${request.relation}"
+            calls += "addChild:$unionId:${request.childId}:${relationText(request.parents)}"
             addChildRequests += request
             addChildFailures.removeFirstOrNull()?.let { throw ApiException(it) }
             addChildErrors.removeFirstOrNull()?.let { throw it }
@@ -654,7 +659,15 @@ class FamilyTreeControllerTest {
 
     // --- FT-114: the relationship editor ----------------------------------------------------------
 
-    private fun FamilyTreeController.edit(vararg actions: EditorAction) = actions.forEach { editRelationship(it) }
+    private fun FamilyTreeController.edit(vararg actions: EditorAction) = actions.forEach { action ->
+        if (action is EditorAction.SetRelation && action.parent == EVERY_PARENT) {
+            val draft = state.value.editor ?: return@forEach
+            val graph = (state.value.treeScreen?.graph ?: state.value.personScreen?.graph)?.valueOrNull ?: return@forEach
+            RelationshipEditor.check(draft, graph).askedParents.forEach { editRelationship(EditorAction.SetRelation(it, action.relation)) }
+        } else {
+            editRelationship(action)
+        }
+    }
 
     /** Opens *Add child* for mum with kid as the child, an unspecified other parent and [relation]. */
     private fun TestScope.childOfMum(controller: FamilyTreeController, relation: ChildRelation = ChildRelation.BIRTH) {
@@ -662,7 +675,7 @@ class FamilyTreeControllerTest {
         controller.edit(
             EditorAction.ChoosePerson(PersonSlot.SECOND, "kid"),
             EditorAction.SetOtherParent(OtherParent.Unspecified),
-            EditorAction.SetRelation(relation),
+            everyParent(relation),
         )
         runCurrent()
     }
@@ -674,7 +687,7 @@ class FamilyTreeControllerTest {
         controller.edit(
             EditorAction.ChoosePerson(PersonSlot.SECOND, "kid"),
             EditorAction.SetOtherParent(OtherParent.Person("dad")),
-            EditorAction.SetRelation(ChildRelation.ADOPTED),
+            everyParent(ChildRelation.ADOPTED),
         )
         controller.saveRelationship()
         runCurrent()
@@ -754,7 +767,7 @@ class FamilyTreeControllerTest {
         controller.edit(
             EditorAction.ChoosePerson(PersonSlot.SECOND, "kid"),
             EditorAction.SetOtherParent(OtherParent.Unspecified),
-            EditorAction.SetRelation(ChildRelation.STEP),
+            everyParent(ChildRelation.STEP),
         )
         controller.saveRelationship()
         runCurrent()
@@ -897,7 +910,7 @@ class FamilyTreeControllerTest {
         api.graph = graphOf(listOf("mum", "dad", "kid", "other"), unionOf("u1", "mum", "dad"))
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
-        controller.edit(EditorAction.SetRelation(ChildRelation.BIRTH), EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+        controller.edit(everyParent(ChildRelation.BIRTH), EditorAction.OpenPickOnTree(PersonSlot.SECOND))
 
         // PR #41 review: Merge, the proposals and the activity can't open while picking on the tree.
         controller.startMerge("kid", "other")
@@ -1088,7 +1101,7 @@ class FamilyTreeControllerTest {
         assertEquals(EditorView.Form, draft.view)
         assertEquals("kid", draft.second)
 
-        controller.edit(EditorAction.SetOtherParent(OtherParent.Unspecified), EditorAction.SetRelation(ChildRelation.ADOPTED))
+        controller.edit(EditorAction.SetOtherParent(OtherParent.Unspecified), everyParent(ChildRelation.ADOPTED))
         controller.saveRelationship()
         runCurrent()
         assertTrue("withChild:mum+null:UNKNOWN:kid:ADOPTED" in api.calls)
@@ -1199,7 +1212,7 @@ class FamilyTreeControllerTest {
         assertEquals("kid", draft.second)
         assertEquals(OtherParent.Person("dad"), draft.otherParent)
 
-        controller.edit(EditorAction.SetRelation(ChildRelation.BIRTH))
+        controller.edit(everyParent(ChildRelation.BIRTH))
         controller.saveRelationship()
         runCurrent()
         assertTrue("addChild:u1:kid:BIRTH" in api.calls)
@@ -1472,7 +1485,7 @@ class FamilyTreeControllerTest {
         assertNull(controller.removal())
         assertEquals(EditTarget.ChildLink("u1", "kid", 1), controller.state.value.editor?.editing)
 
-        controller.edit(EditorAction.SetRelation(ChildRelation.ADOPTED))
+        controller.edit(everyParent(ChildRelation.ADOPTED))
         controller.saveRelationship()
         runCurrent()
         assertTrue("updateChild:u1:kid:ADOPTED" in api.calls)
@@ -4067,3 +4080,10 @@ private fun activityEntry(id: String, revert: String = "AVAILABLE") = ActivityEn
     action = "UPDATE",
     revert = revert,
 )
+
+/** A sent link's relationships in call logs: one name when every entry shares it, "NONE" when none is recorded. */
+private fun relationText(parents: List<ParentRelationDto>): String = when {
+    parents.isEmpty() -> "NONE"
+    parents.map { it.relation }.toSet().size == 1 -> parents.first().relation
+    else -> parents.joinToString(",") { "${it.parentId}=${it.relation}" }
+}

@@ -143,8 +143,8 @@ class TreeSlicerTest {
         // kid: birth parents mum + dad, adopted into the union of carer + spouse, step through second's union.
         val g = graph(
             listOf("mum", "dad", "carer", "other", "second", "kid"),
-            union("adoptive", "carer", "other", "kid").let { u -> u.copy(children = u.children.map { it.copy(relation = "ADOPTED") }) },
-            union("step", "second", null, "kid").let { u -> u.copy(children = u.children.map { it.copy(relation = "STEP") }) },
+            union("adoptive", "carer", "other", "kid").let { u -> u.copy(children = u.children.map { c -> c.copy(parents = c.parents.map { it.copy(relation = "ADOPTED") }) }) },
+            union("step", "second", null, "kid").let { u -> u.copy(children = u.children.map { c -> c.copy(parents = c.parents.map { it.copy(relation = "STEP") }) }) },
             union("birth", "dad", "mum", "kid"),
         )
 
@@ -164,7 +164,7 @@ class TreeSlicerTest {
     fun aParentLinkedTwiceIsListedOnceUnderTheClosestRelation() {
         val g = graph(
             listOf("mum", "dad", "kid"),
-            union("foster", "mum", null, "kid").let { u -> u.copy(children = u.children.map { it.copy(relation = "FOSTER") }) },
+            union("foster", "mum", null, "kid").let { u -> u.copy(children = u.children.map { c -> c.copy(parents = c.parents.map { it.copy(relation = "FOSTER") }) }) },
             union("birth", "mum", "dad", "kid"),
         )
 

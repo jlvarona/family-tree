@@ -43,7 +43,7 @@ class HomeBranchTest {
 
     private fun union(id: String, a: String, b: String?, vararg kids: String, relation: ChildRelation = ChildRelation.BIRTH) {
         unions += Union(UnionId(id), tree, p(a), b?.let(::p), UnionType.MARRIED, null, null, 1)
-        kids.forEach { children += UnionChild(UnionId(id), p(it), relation, 1) }
+        kids.forEach { children += UnionChild(UnionId(id), p(it), listOfNotNull(p(a), b?.let(::p)).associateWith { relation }, 1) }
     }
 
     init {

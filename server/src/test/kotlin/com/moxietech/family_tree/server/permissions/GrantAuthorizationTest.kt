@@ -1,5 +1,9 @@
 package com.moxietech.family_tree.server.permissions
 
+import com.moxietech.family_tree.server.forgetRelationsTo
+import com.moxietech.family_tree.server.NOT_SPECIFIED
+import com.moxietech.family_tree.server.relationTo
+import com.moxietech.family_tree.server.toEveryParent
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -218,7 +222,7 @@ class GrantAuthorizationTest {
         suspend fun union(label: String, a: String, b: String, start: String?, vararg kids: String) {
             val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id(a), f.id(b), "MARRIED", startDate = start))
             f.unions[label] = union.id
-            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), "BIRTH"))
+            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), union.toEveryParent("BIRTH")))
         }
         union("G", "gp1", "gp2", "1940", "mum", "aunt")
         union("P", "mum", "dad", "1975", "me", "sib")
@@ -526,10 +530,12 @@ class GrantAuthorizationTest {
     @Test
     fun `a contributor can't pull existing people into their branch by reparenting or retargeting`() = api {
         val f = newFamily()
+        // FT-112: mum may leave P only while nothing is recorded to her.
+        forgetRelationsTo(f.treeId, Actor.OWNER.id, f.union("P"), f.id("mum"))
         val before = fingerprint(f)
         val unionsBefore = client.unionsAsOwner(f)
         // out1 (and their descendants) under the contributor's parents.
-        client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(f.id("out1"), "ADOPTED")))
+        client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(f.id("out1"), relationTo("ADOPTED", f.id("mum"), f.id("dad")))))
             .expectError(HttpStatusCode.Forbidden, widens(f), "adopt out1")
         // out2 as the partner of someone in the home branch (partners are included).
         client.send(HttpMethod.Post, "${f.path}/unions", Actor.CONTRIBUTOR, encode(CreateUnionRequest(f.id("me"), f.id("out2"), "PARTNERS")))
@@ -568,7 +574,7 @@ class GrantAuthorizationTest {
         // Someone else can't edit it while it is unattached.
         client.renamePerson(f, created.id, Actor.BRANCH_OWNER, "no").expectError(HttpStatusCode.Forbidden, outside(f), "branch owner")
 
-        val linked = client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(created.id, "BIRTH")))
+        val linked = client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(created.id, relationTo("BIRTH", f.id("mum"), f.id("dad")))))
             .decoded<UnionDto>(HttpStatusCode.Created)
         assertNotNull(linked.children.singleOrNull { it.childId == created.id })
         // dad is living and hidden from the contributor (FT-066): the union keeps its links, not its date.
@@ -582,7 +588,7 @@ class GrantAuthorizationTest {
             .decoded<CreatePersonResponse>(HttpStatusCode.Created).person
         assertEquals(
             HttpStatusCode.Created,
-            client.send(HttpMethod.Post, "${f.path}/unions/${f.union("O")}/children", Actor.OWNER, encode(AddUnionChildRequest(draft.id, "BIRTH"))).status,
+            client.send(HttpMethod.Post, "${f.path}/unions/${f.union("O")}/children", Actor.OWNER, encode(AddUnionChildRequest(draft.id, relationTo("BIRTH", f.id("out1"), f.id("out2"))))).status,
         )
         client.renamePerson(f, draft.id, Actor.CONTRIBUTOR, "mine?").expectError(HttpStatusCode.Forbidden, outside(f), "attached elsewhere")
     }
@@ -593,7 +599,7 @@ class GrantAuthorizationTest {
         val o = client.unionsAsOwner(f).single { it.id == f.union("O") }
         val outKid = o.children.single()
         val before = fingerprint(f)
-        client.send(HttpMethod.Put, "${f.path}/unions/${o.id}/children/${outKid.childId}", Actor.CONTRIBUTOR, encode(UpdateUnionChildRequest("ADOPTED", outKid.version)))
+        client.send(HttpMethod.Put, "${f.path}/unions/${o.id}/children/${outKid.childId}", Actor.CONTRIBUTOR, encode(UpdateUnionChildRequest(o.toEveryParent("ADOPTED"), outKid.version)))
             .expectError(HttpStatusCode.Forbidden, outside(f), "relation in O")
         client.send(HttpMethod.Delete, "${f.path}/unions/${o.id}/children/${outKid.childId}?version=${outKid.version}", Actor.CONTRIBUTOR)
             .expectError(HttpStatusCode.Forbidden, outside(f), "unlink in O")
@@ -615,7 +621,7 @@ class GrantAuthorizationTest {
         val sib = p.children.single { it.childId == f.id("sib") }
         assertEquals(
             HttpStatusCode.OK,
-            client.send(HttpMethod.Put, "${f.path}/unions/${p.id}/children/${sib.childId}", Actor.CONTRIBUTOR, encode(UpdateUnionChildRequest("ADOPTED", sib.version))).status,
+            client.send(HttpMethod.Put, "${f.path}/unions/${p.id}/children/${sib.childId}", Actor.CONTRIBUTOR, encode(UpdateUnionChildRequest(p.toEveryParent("ADOPTED"), sib.version))).status,
         )
         assertEquals(HttpStatusCode.NoContent, client.send(HttpMethod.Delete, "${f.path}/unions/${union.id}?version=${union.version}", Actor.BRANCH_OWNER).status)
     }
@@ -690,7 +696,7 @@ class GrantAuthorizationTest {
             HttpMethod.Put, "${f.path}/people/$foreign", Actor.CONTRIBUTOR,
             encode(UpdatePersonRequest(givenNames = "x", sex = "UNKNOWN", isLiving = false, version = 1)),
         ).expectError(HttpStatusCode.NotFound, "No person with id $foreign", "foreign person")
-        client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(foreign, "BIRTH")))
+        client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(foreign, NOT_SPECIFIED)))
             .expectError(HttpStatusCode.NotFound, "No person with id $foreign", "foreign child")
         client.send(HttpMethod.Post, "${f.path}/unions", Actor.ADMIN, encode(CreateUnionRequest(f.id("me"), foreign, "PARTNERS")))
             .expectError(HttpStatusCode.NotFound, "No person with id $foreign", "foreign partner")
@@ -857,7 +863,7 @@ class GrantAuthorizationTest {
                 .expectError(HttpStatusCode.Forbidden, noEdit(f), "$actor create")
             client.send(HttpMethod.Post, "${f.path}/events", actor, encode(CreateEventRequest(personId = f.id(own), type = "BAPTISM")))
                 .expectError(HttpStatusCode.Forbidden, noEdit(f), "$actor event")
-            client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", actor, encode(AddUnionChildRequest(f.id("loner"), "ADOPTED")))
+            client.send(HttpMethod.Post, "${f.path}/unions/${f.union("P")}/children", actor, encode(AddUnionChildRequest(f.id("loner"), relationTo("ADOPTED", f.id("mum"), f.id("dad")))))
                 .expectError(HttpStatusCode.Forbidden, noEdit(f), "$actor child link")
             client.send(HttpMethod.Post, "${f.path}/unions", actor, encode(CreateUnionRequest(f.id(own), f.id("loner"), "PARTNERS")))
                 .expectError(HttpStatusCode.Forbidden, noEdit(f), "$actor union")
@@ -883,7 +889,7 @@ class GrantAuthorizationTest {
             Triple(HttpMethod.Put, "${f.path}/people/${f.id("out1")}/profile-photo", """{"mediaId":"not-a-uuid","version":1}"""),
             Triple(HttpMethod.Put, "${f.path}/unions/${o.id}", encode(UpdateUnionRequest(f.id("out1"), f.id("out2"), "ROBOT", startDate = "2000", endDate = "1990", version = 1))),
             Triple(HttpMethod.Delete, "${f.path}/unions/${o.id}?version=0", null),
-            Triple(HttpMethod.Put, "${f.path}/unions/${o.id}/children/${outKid.childId}", encode(UpdateUnionChildRequest("ROBOT", outKid.version))),
+            Triple(HttpMethod.Put, "${f.path}/unions/${o.id}/children/${outKid.childId}", encode(UpdateUnionChildRequest(o.toEveryParent("ROBOT"), outKid.version))),
             Triple(HttpMethod.Delete, "${f.path}/unions/${o.id}/children/${outKid.childId}", null),
             Triple(HttpMethod.Put, "${f.path}/events/${gp1Event.id}", encode(UpdateEventRequest(type = "ROBOT", version = 1))),
             Triple(HttpMethod.Delete, "${f.path}/events/${gp1Event.id}?version=-1", null),

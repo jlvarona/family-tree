@@ -5,7 +5,8 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
-import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.relationships.ParentRelations
 import com.moxietech.family_tree.tree.CanvasTarget
 
 /**
@@ -60,8 +61,8 @@ data class RemovalState(
         get() = !sending && (error == null || error == RemovalError.OFFLINE || error == RemovalError.SERVER)
 }
 
-/** One child as the family details list it. [relation] is null for a value this client doesn't know. */
-data class FamilyChildRow(val childId: String, val relation: ChildRelation?, val version: Long, val marked: Boolean)
+/** One child as the family details list it, with their relationship to each parent ([link]; FT-112). */
+data class FamilyChildRow(val childId: String, val link: ChildLink, val version: Long, val marked: Boolean)
 
 /**
  * FT-120: a family as its details show it: the record as the server sent it (types, and dates
@@ -72,7 +73,8 @@ data class FamilyDetailsView(val union: UnionDto, val partners: List<String>, va
 }
 
 /** FT-120: a family listed beside a person, the non-line way into its details. */
-data class PersonFamilyLink(val target: CanvasTarget, val union: UnionDto, val otherPartners: List<String>, val asChild: ChildRelation?)
+/** [asChild]: the person's link to a family they are a child of (their relationship to each parent); null for a partnership. */
+data class PersonFamilyLink(val target: CanvasTarget, val union: UnionDto, val otherPartners: List<String>, val asChild: ChildLink?)
 
 object FamilyDetails {
     /** The details for a selected family or child's line; null when the record is no longer in [graph]. */
@@ -88,7 +90,7 @@ object FamilyDetails {
             union = union,
             partners = listOfNotNull(union.partner1Id, union.partner2Id),
             children = union.children.map { link ->
-                FamilyChildRow(link.childId, ChildRelation.entries.firstOrNull { it.name == link.relation }, link.version, link.childId == marked)
+                FamilyChildRow(link.childId, ParentRelations.linkOf(link), link.version, link.childId == marked)
             },
         )
     }
@@ -111,7 +113,7 @@ object FamilyDetails {
                 CanvasTarget.ChildLink(union.id, personId),
                 union,
                 listOfNotNull(union.partner1Id, union.partner2Id),
-                asChild = ChildRelation.entries.firstOrNull { it.name == link.relation } ?: ChildRelation.BIRTH,
+                asChild = ParentRelations.linkOf(link),
             )
         }
         return asPartner + asChild

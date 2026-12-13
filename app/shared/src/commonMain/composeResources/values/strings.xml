@@ -368,8 +368,8 @@
     <string name="editor_unspecified">Unspecified (only %1$s is known)</string>
     <string name="editor_which_family">Which family?</string>
     <string name="editor_new_family_note">A new family will be recorded for %1$s. Its relationship type stays unknown until you add it.</string>
-    <string name="editor_relation">Relationship to this family</string>
-    <string name="editor_relation_hint">Applies to both parents in this family.</string>
+    <string name="editor_relation">Relationship to %1$s</string>
+    <string name="editor_relation_hint">Each parent has their own answer. Not specified records no relationship to that parent; the child still belongs to the family.</string>
     <string name="editor_shared_question">Which parents do %1$s and %2$s share?</string>
     <string name="editor_shared_both">Both parents</string>
     <string name="editor_shared_one">One parent (half-siblings)</string>
@@ -379,14 +379,18 @@
     <string name="editor_person_created">%1$s was added to the tree. Creating the person saves them now. Cancelling the relationship keeps them in the tree.</string>
     <string name="editor_possible_duplicates">They may already be in the tree: %1$s</string>
     <string name="editor_summary_partnership">You are saving: %1$s as partners (%2$s).</string>
-    <string name="editor_summary_child_new">You are saving: %1$s as the %2$s child of a new family of %3$s.</string>
-    <string name="editor_summary_child_existing">You are saving: %1$s as the %2$s child of the family of %3$s.</string>
+    <string name="editor_summary_child_new">You are saving: %1$s as a child of a new family of %2$s (%3$s).</string>
+    <string name="editor_summary_child_existing">You are saving: %1$s as a child of the family of %2$s (%3$s).</string>
     <string name="editor_summary_partnership_changes">You are saving: changes to the partnership of %1$s.</string>
-    <string name="editor_summary_relation_change">You are saving: %1$s as the %2$s child of the family of %3$s.</string>
+    <string name="editor_summary_relation_change">You are saving: %1$s's relationships in the family of %2$s (%3$s).</string>
     <string name="summary_relation_birth">biological</string>
     <string name="summary_relation_adopted">adopted</string>
     <string name="summary_relation_step">step</string>
     <string name="summary_relation_foster">foster</string>
+    <string name="summary_relation_not_specified">not specified</string>
+    <string name="summary_parent_relation">%1$s: %2$s</string>
+    <string name="relation_not_specified">Not specified</string>
+    <string name="editor_relation_hidden">The relationship to a parent you can't see is kept as recorded.</string>
     <string name="names_pair">%1$s and %2$s</string>
     <string name="editor_problem_same_person">Choose two different people.</string>
     <string name="editor_problem_parent_twice">%1$s is already chosen as a parent.</string>
@@ -431,6 +435,8 @@
     <!-- FT-147: a partnership's status in the family line's name. -->
     <string name="partnership_current">Current</string>
     <string name="partnership_withheld">Ending not shown</string>
+    <!-- FT-142: a non-biological relationship to one parent beside a child's line, "Step (Luis)". -->
+    <string name="relation_to_parent">%1$s (%2$s)</string>
     <string name="child_link_label">%1$s: %2$s, family of %3$s</string>
     <string name="which_family">Which one did you mean?</string>
     <string name="drop_menu_title">Add a new person connected to %1$s</string>

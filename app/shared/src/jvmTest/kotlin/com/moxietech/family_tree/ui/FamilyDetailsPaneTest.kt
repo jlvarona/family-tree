@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.ui
 
+import com.moxietech.family_tree.childOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
@@ -38,7 +39,7 @@ class FamilyDetailsPaneTest {
         listOf(person("ana", "Ana"), person("luis", "Luis"), person("sofia", "Sofía"), placeholder("hidden")),
         listOf(
             union("AL", "ana", "luis").copy(
-                children = listOf(UnionChildDto("sofia", "ADOPTED"), UnionChildDto("hidden", "BIRTH")),
+                children = listOf(childOf("sofia", "ADOPTED", "ana", "luis"), childOf("hidden", "BIRTH", "ana", "luis")),
                 startDate = null,
             ),
         ),

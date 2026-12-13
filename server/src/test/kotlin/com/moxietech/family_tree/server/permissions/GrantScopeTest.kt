@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.permissions
 
+import com.moxietech.family_tree.server.toEveryParent
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateGrantRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
@@ -165,7 +166,7 @@ class GrantScopeTest {
 
     private suspend fun Family.union(a: String, b: String?, vararg kids: String, relation: String = "BIRTH"): UnionDto {
         var union = UnionService.createUnion(tree, owner, CreateUnionRequest(id(a), b?.let(::id), type = "MARRIED"))
-        for (kid in kids) union = UnionService.addChild(tree, UnionId(union.id), owner, AddUnionChildRequest(id(kid), relation))
+        for (kid in kids) union = UnionService.addChild(tree, UnionId(union.id), owner, AddUnionChildRequest(id(kid), union.toEveryParent(relation)))
         return union
     }
 
@@ -186,7 +187,7 @@ class GrantScopeTest {
         person("aunt")
         person("cousin")
         person("spouseMum")
-        UnionService.addChild(tree, UnionId(unionOf("gp1", "gp2").id), owner, AddUnionChildRequest(id("aunt"), "BIRTH"))
+        unionOf("gp1", "gp2").let { gp -> UnionService.addChild(tree, UnionId(gp.id), owner, AddUnionChildRequest(id("aunt"), gp.toEveryParent("BIRTH"))) }
         union("aunt", null, "cousin")
         union("spouseMum", null, "spouse")
     }
@@ -378,7 +379,7 @@ class GrantScopeTest {
         // FT-113 refuses a cycle on every write; this one stands for data saved before that check.
         val closing = f.union("b", null)
         transaction {
-            UnionRepository.addChild(f.treeUuid, Uuid.parse(closing.id), Uuid.parse(f.id("a")), ChildRelation.BIRTH)
+            UnionRepository.addChild(f.treeUuid, Uuid.parse(closing.id), Uuid.parse(f.id("a")), mapOf(Uuid.parse(f.id("b")) to ChildRelation.BIRTH))
             GraphGeneration.advance(f.treeUuid)
         }
         for (direction in listOf("ANCESTORS", "DESCENDANTS", "SIDE")) {
@@ -420,7 +421,7 @@ class GrantScopeTest {
         // Bypasses the API (a merge refuses ancestor loops): grandkid recorded as gg1's parent.
         val loop = Uuid.random().toString()
         execute("insert into union_record (id, tree_id, partner1_id, type) values ('$loop', '${f.tree.value}', '${f.id("grandkid")}', 'UNKNOWN')")
-        execute("insert into union_child (union_id, child_id, relation, tree_id) values ('$loop', '${f.id("gg1")}', 'BIRTH', '${f.tree.value}')")
+        execute("insert into union_child (union_id, child_id, tree_id) values ('$loop', '${f.id("gg1")}', '${f.tree.value}')")
         for (direction in listOf("ANCESTORS", "DESCENDANTS", "SIDE")) {
             for (depth in listOf(1, 3, 50, Int.MAX_VALUE, null)) {
                 for (partners in listOf(false, true)) {
@@ -607,7 +608,7 @@ class GrantScopeTest {
             val before = GrantScopeService.scopesInSnapshot(f.treeUuid, Uuid.parse(member.value)).keys
             // Committed by other connections while this snapshot is open.
             runBlocking {
-                UnionService.addChild(f.tree, UnionId(unionOfLate.id), owner, AddUnionChildRequest(f.id("later"), "BIRTH"))
+                UnionService.addChild(f.tree, UnionId(unionOfLate.id), owner, AddUnionChildRequest(f.id("later"), unionOfLate.toEveryParent("BIRTH")))
                 f.grant("stranger", "DESCENDANTS")
             }
             GrantScopeService.scopeInSnapshot(f.treeUuid, Uuid.parse(grant.id)) to
@@ -734,7 +735,7 @@ class GrantScopeTest {
 
         // The child link parks on its union's row (its foreign-key check) inside its transaction.
         val read = whileLocked("select 1 from union_record where id = ? for update", parents.id) { release ->
-            val add = async { UnionService.addChild(f.tree, UnionId(parents.id), owner, AddUnionChildRequest(f.id("late"), "BIRTH")) }
+            val add = async { UnionService.addChild(f.tree, UnionId(parents.id), owner, AddUnionChildRequest(f.id("late"), parents.toEveryParent("BIRTH"))) }
             awaitBlocked("insert into%union_child")
             val pending = async { f.scope(grant) }
             awaitBlocked("pg_advisory_xact_lock(")
@@ -758,7 +759,7 @@ class GrantScopeTest {
 
         coroutineScope {
             val writes = newcomers.map { id ->
-                async { UnionService.addChild(f.tree, UnionId(parents.id), owner, AddUnionChildRequest(id, "BIRTH")) }
+                async { UnionService.addChild(f.tree, UnionId(parents.id), owner, AddUnionChildRequest(id, parents.toEveryParent("BIRTH"))) }
             }
             val deletes = doomed.map { id -> async { PersonService.deletePerson(f.tree, PersonId(id), owner, listOf("1")) } }
             val reads = (1..6).map { i -> async { if (i % 2 == 0) f.scope(grant) else f.scope(whole) } }

@@ -85,10 +85,23 @@ object UnionChildTable : Table("union_child") {
     val treeId = uuid("tree_id") references TreeTable.id
     val unionId = uuid("union_id") references UnionTable.id
     val childId = uuid("child_id") references PersonTable.id
-    val relation = text("relation")
-    /** Optimistic-concurrency version (V4); existing rows start at 1. */
+    /** Optimistic-concurrency version (V4); existing rows start at 1. Covers the link's parent rows too (FT-112). */
     val version = long("version")
     override val primaryKey = PrimaryKey(unionId, childId)
+}
+
+/**
+ * FT-112 (V17): a child link's relationship to one parent, a partner of the family. A partner
+ * with no row is "Not specified". Part of the link: no version of its own, deleted and
+ * retargeted with it through the foreign key's cascades.
+ */
+object UnionChildParentTable : Table("union_child_parent") {
+    val treeId = uuid("tree_id") references TreeTable.id
+    val unionId = uuid("union_id")
+    val childId = uuid("child_id")
+    val parentId = uuid("parent_id") references PersonTable.id
+    val relation = text("relation")
+    override val primaryKey = PrimaryKey(unionId, childId, parentId)
 }
 
 object EventTable : Table("event") {

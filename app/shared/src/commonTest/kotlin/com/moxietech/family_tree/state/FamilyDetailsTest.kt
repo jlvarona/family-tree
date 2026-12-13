@@ -1,5 +1,7 @@
 package com.moxietech.family_tree.state
 
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.childOf
 import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.client.ApiException
@@ -17,7 +19,7 @@ import kotlin.test.assertTrue
 
 /** FT-120: family details as listed, removal confirmations and how refusals read. */
 class FamilyDetailsTest {
-    private val adopted = union("u2", "mum", "pedro").copy(children = listOf(UnionChildDto("kid", "ADOPTED", version = 7)))
+    private val adopted = union("u2", "mum", "pedro").copy(children = listOf(childOf("kid", "ADOPTED", "mum", "pedro", version = 7)))
     private val tree = graph(
         listOf("mum", "dad", "pedro", "kid", "sib"),
         union("u1", "mum", "dad", "kid", "sib"),
@@ -29,7 +31,7 @@ class FamilyDetailsTest {
     fun detailsListPartnersAndChildrenWithTheirRelationAndTheMarkedOne() {
         val details = FamilyDetails.of(tree, CanvasTarget.ChildLink("u2", "kid"))!!
         assertEquals(listOf("mum", "pedro"), details.partners)
-        assertEquals(listOf(FamilyChildRow("kid", ChildRelation.ADOPTED, 7, marked = true)), details.children)
+        assertEquals(listOf(FamilyChildRow("kid", ChildLink.uniform(listOf("mum", "pedro"), ChildRelation.ADOPTED), 7, marked = true)), details.children)
         assertEquals(listOf("mum"), FamilyDetails.of(tree, CanvasTarget.Family("u3"))!!.partners, "a one-parent family")
     }
 
@@ -47,7 +49,7 @@ class FamilyDetailsTest {
         assertEquals(listOf(listOf("dad"), listOf("pedro"), emptyList()), mum.map { it.otherPartners })
         val kid = FamilyDetails.familiesOf(tree, "kid")
         assertEquals(listOf(CanvasTarget.ChildLink("u1", "kid"), CanvasTarget.ChildLink("u2", "kid")), kid.map { it.target })
-        assertEquals(listOf(ChildRelation.BIRTH, ChildRelation.ADOPTED), kid.map { it.asChild })
+        assertEquals(listOf(ChildRelation.BIRTH, ChildRelation.ADOPTED), kid.map { it.asChild?.sharedRelation })
     }
 
     @Test

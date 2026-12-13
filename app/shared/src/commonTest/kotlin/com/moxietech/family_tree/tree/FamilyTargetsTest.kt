@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.tree
 
+import com.moxietech.family_tree.domain.ChildRelation
+import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.childOf
 import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.union
@@ -24,7 +27,7 @@ class FamilyTargetsTest {
 
     private val al = union("AL", "ana", "luis", "sofia")
     private val al2 = union("AL2", "ana", "luis")
-    private val e = union("E", "elena", null).copy(children = listOf(UnionChildDto("sofia", "ADOPTED")))
+    private val e = union("E", "elena", null).copy(children = listOf(childOf("sofia", "ADOPTED", "elena")))
     private val layout = TreeLayoutEngine.layout(GraphSlice(listOf("ana", "luis", "elena", "sofia", "pedro"), listOf(al, al2, e)), config)
     private val index = TreeHitIndex(layout, config)
 
@@ -39,7 +42,7 @@ class FamilyTargetsTest {
         // The couple's dot is the middle of the partner line.
         val partnerLine = couple.lines.first()
         assertEquals((partnerLine.x1 + partnerLine.x2) / 2, couple.junctionX)
-        assertEquals(listOf(PlacedChildLink("AL", "sofia", "BIRTH", couple.children.single().line)), couple.children)
+        assertEquals(listOf(PlacedChildLink("AL", "sofia", ChildLink.uniform(listOf("ana", "luis"), ChildRelation.BIRTH), couple.children.single().line, listOf("ana", "luis"))), couple.children)
 
         // One parent: the dot is below their card; the child's line keeps its own relation.
         val single = family("E")
@@ -47,7 +50,7 @@ class FamilyTargetsTest {
         assertEquals(card("elena").y + config.cardHeight + TreeLayoutEngine.SINGLE_PARENT_DOT_GAP, single.junctionY)
         // A tap low on Elena's card is still Elena, even at the smallest zoom.
         assertEquals(CanvasHit.Single(CanvasTarget.Person("elena")), index.at(single.junctionX, card("elena").y + config.cardHeight - 1, 0.5f))
-        assertEquals("ADOPTED", single.children.single().relation)
+        assertEquals(ChildRelation.ADOPTED, single.children.single().link.relationTo("elena"))
 
         // The repeated partnership shares the couple's line and dot, with no children's lines.
         assertEquals(couple.junctionX, family("AL2").junctionX)

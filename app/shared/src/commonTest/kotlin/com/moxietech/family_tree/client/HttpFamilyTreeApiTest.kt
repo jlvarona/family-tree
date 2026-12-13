@@ -94,7 +94,7 @@ class HttpFamilyTreeApiTest {
 
         val created = api.createUnion("t1", com.moxietech.family_tree.api.CreateUnionRequest("a", "b", "MARRIED"))
         assertEquals("u1", (created as WriteResult.Applied).value.id)
-        val queued = api.addChild("t1", "u1", com.moxietech.family_tree.api.AddUnionChildRequest("c", "BIRTH"))
+        val queued = api.addChild("t1", "u1", com.moxietech.family_tree.api.AddUnionChildRequest("c", listOf(com.moxietech.family_tree.api.ParentRelationDto("a", "BIRTH"))))
         assertEquals("p1", (queued as WriteResult.Queued).proposal.id)
         assertEquals("http://localhost:3000/api/v1/trees/t1/unions/u1/children", seen.last().first)
     }
@@ -102,10 +102,10 @@ class HttpFamilyTreeApiTest {
     @Test
     fun theOneStepSavePostsToItsRouteAndErrorsKeepOnlyTheirCode() = runTest {
         val union = """{"id":"u1","treeId":"t1","partner1Id":"a","partner2Id":null,"type":"UNKNOWN","startDate":null,"endDate":null,""" +
-            """"children":[{"childId":"c","relation":"BIRTH","version":7}],"version":1}"""
+            """"children":[{"childId":"c","parents":[{"parentId":"a","relation":"BIRTH"}],"version":7}],"version":1}"""
         val refused = """{"message":"A new family with a child needs approval in tree t1","code":"NEEDS_APPROVAL_COMBINED"}"""
         val api = api(Tokens(), HttpStatusCode.Created to union, HttpStatusCode.Forbidden to refused, HttpStatusCode.Conflict to "not json")
-        val request = com.moxietech.family_tree.api.CreateUnionWithChildRequest("a", null, "UNKNOWN", childId = "c", relation = "BIRTH", requestId = "r1")
+        val request = com.moxietech.family_tree.api.CreateUnionWithChildRequest("a", null, "UNKNOWN", childId = "c", parents = listOf(com.moxietech.family_tree.api.ParentRelationDto("a", "BIRTH")), requestId = "r1")
 
         assertEquals("u1", api.createUnionWithChild("t1", request).id)
         assertEquals("http://localhost:3000/api/v1/trees/t1/unions/with-child", seen.last().first)

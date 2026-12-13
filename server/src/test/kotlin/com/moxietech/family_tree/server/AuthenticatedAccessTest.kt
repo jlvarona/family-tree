@@ -177,8 +177,8 @@ class AuthenticatedAccessTest {
                 client.write("$tree/people", owner, encode(request)).decoded<CreatePersonResponse>(HttpStatusCode.Created).person.id
             suspend fun createUnion(tree: String, owner: Actor, request: CreateUnionRequest): String =
                 client.write("$tree/unions", owner, encode(request)).decoded<UnionDto>(HttpStatusCode.Created).id
-            suspend fun addChild(tree: String, owner: Actor, union: String, child: String) {
-                client.write("$tree/unions/$union/children", owner, encode(AddUnionChildRequest(child, "BIRTH")))
+            suspend fun addChild(tree: String, owner: Actor, union: String, child: String, vararg parents: String) {
+                client.write("$tree/unions/$union/children", owner, encode(AddUnionChildRequest(child, relationTo("BIRTH", *parents))))
                     .decoded<UnionDto>(HttpStatusCode.Created)
             }
 
@@ -188,11 +188,11 @@ class AuthenticatedAccessTest {
             luis = createPerson(a, Actor.OWNER_A, person("Luis", "Ortega", living = false, sex = "MALE"))
             sofia = createPerson(a, Actor.OWNER_A, person("Sofia", "Ortega", living = true))
             grandparentsUnion = createUnion(a, Actor.OWNER_A, CreateUnionRequest(antonio, rosa, type = "MARRIED", startDate = "1950"))
-            addChild(a, Actor.OWNER_A, grandparentsUnion, carmen)
+            addChild(a, Actor.OWNER_A, grandparentsUnion, carmen, antonio, rosa)
             parentsUnion = createUnion(
                 a, Actor.OWNER_A, CreateUnionRequest(carmen, luis, type = "MARRIED", startDate = "1980", endDate = "2010"),
             )
-            addChild(a, Actor.OWNER_A, parentsUnion, sofia)
+            addChild(a, Actor.OWNER_A, parentsUnion, sofia, carmen, luis)
             val madrid = client.write("$a/places", Actor.OWNER_A, encode(CreatePlaceRequest("Madrid")))
                 .decoded<PlaceDto>(HttpStatusCode.Created).id
             client.write(
@@ -268,7 +268,7 @@ class AuthenticatedAccessTest {
         return listOf(
             "$t/people" to encode(CreatePersonRequest(givenNames = "Pablo", sex = "UNKNOWN", isLiving = false)),
             "$t/unions" to encode(CreateUnionRequest(partner1, partner2, type = "PARTNERS")),
-            "$t/unions/$union/children" to encode(AddUnionChildRequest(partner1, "ADOPTED")),
+            "$t/unions/$union/children" to encode(AddUnionChildRequest(partner1, NOT_SPECIFIED)),
             "$t/events" to encode(CreateEventRequest(personId = partner1, type = "BURIAL")),
             "$t/places" to encode(CreatePlaceRequest("Cusco")),
             "$t/sources" to encode(CreateSourceRequest(title = "Census", type = "CENSUS")),
@@ -391,10 +391,10 @@ class AuthenticatedAccessTest {
             Case("first union partner", pedro) { id -> "$a/unions" to encode(CreateUnionRequest(id, type = "UNKNOWN")) },
             Case("second union partner", pedro) { id -> "$a/unions" to encode(CreateUnionRequest(antonio, id, type = "MARRIED")) },
             Case("union of a child link", unionB) { id ->
-                "$a/unions/$id/children" to encode(AddUnionChildRequest(luis, "ADOPTED"))
+                "$a/unions/$id/children" to encode(AddUnionChildRequest(luis, NOT_SPECIFIED))
             },
             Case("child of a child link", pedro) { id ->
-                "$a/unions/$grandparentsUnion/children" to encode(AddUnionChildRequest(id, "BIRTH"))
+                "$a/unions/$grandparentsUnion/children" to encode(AddUnionChildRequest(id, NOT_SPECIFIED))
             },
             Case("event person", pedro) { id -> "$a/events" to encode(CreateEventRequest(personId = id, type = "DEATH")) },
             Case("event union", unionB) { id -> "$a/events" to encode(CreateEventRequest(unionId = id, type = "MARRIAGE")) },
@@ -585,7 +585,7 @@ class AuthenticatedAccessTest {
         assertEquals("MARRIED", parents.type)
         assertEquals("1980", parents.startDate?.value)
         assertEquals("2010", parents.endDate?.value)
-        assertEquals(listOf(sofia to "BIRTH"), parents.children.map { it.childId to it.relation })
+        assertEquals(listOf(sofia to relationTo("BIRTH", carmen, luis)), parents.children.map { it.childId to it.parents })
         assertEquals(listOf(carmen), graphUnions.getValue(grandparentsUnion).children.map { it.childId })
         // FT-133: everyone's BIRTH and DEATH dates for the cards, without places or notes.
         assertEquals(
@@ -796,7 +796,7 @@ class AuthenticatedAccessTest {
             refused("union update endDate", put("$t/unions/${union.id}", encode(UpdateUnionRequest(union.partner1Id, union.partner2Id, union.type, endDate = bad, version = union.version))))
             refused(
                 "one-step save startDate",
-                client.write("$t/unions/with-child", Actor.OWNER_B, encode(CreateUnionWithChildRequest(f.father, null, "UNKNOWN", startDate = bad, childId = f.child, relation = "ADOPTED"))),
+                client.write("$t/unions/with-child", Actor.OWNER_B, encode(CreateUnionWithChildRequest(f.father, null, "UNKNOWN", startDate = bad, childId = f.child, parents = relationTo("ADOPTED", f.father)))),
             )
             refused("event create date", client.write("$t/events", Actor.OWNER_B, encode(CreateEventRequest(personId = f.father, type = "BIRTH", date = bad))))
             refused("event update date", put("$t/events/${event.id}", encode(UpdateEventRequest(personId = f.father, type = "RESIDENCE", date = bad, version = event.version))))
@@ -880,11 +880,11 @@ class AuthenticatedAccessTest {
             Case("ancestors anchor", "$t/people/$bad/ancestors", null, id("personId"), bad),
             Case("descendants anchor", "$t/people/$bad/descendants", null, id("personId"), bad),
             Case("events subject", "$t/people/$bad/events", null, id("personId"), bad),
-            Case("union of a child link", "$t/unions/$bad/children", encode(AddUnionChildRequest(f.child, "BIRTH")), id("unionId"), bad),
+            Case("union of a child link", "$t/unions/$bad/children", encode(AddUnionChildRequest(f.child, NOT_SPECIFIED)), id("unionId"), bad),
             // Body IDs.
             Case("first partner", "$t/unions", encode(CreateUnionRequest(bad, type = "MARRIED")), id("partner1Id"), bad),
             Case("second partner", "$t/unions", encode(CreateUnionRequest(f.father, bad, type = "MARRIED")), id("partner2Id"), bad),
-            Case("child", "$t/unions/${f.union}/children", encode(AddUnionChildRequest(bad, "BIRTH")), id("childId"), bad),
+            Case("child", "$t/unions/${f.union}/children", encode(AddUnionChildRequest(bad, NOT_SPECIFIED)), id("childId"), bad),
             Case("event person", "$t/events", encode(CreateEventRequest(personId = bad, type = "BIRTH")), id("personId"), bad),
             Case("event union", "$t/events", encode(CreateEventRequest(unionId = bad, type = "MARRIAGE")), id("unionId"), bad),
             Case(
@@ -898,7 +898,7 @@ class AuthenticatedAccessTest {
             ),
             Case("union type", "$t/unions", encode(CreateUnionRequest(f.father, f.mother, type = "ROBOT")), "Unknown union type 'ROBOT'"),
             Case(
-                "child relation", "$t/unions/${f.union}/children", encode(AddUnionChildRequest(f.child, "ROBOT")),
+                "child relation", "$t/unions/${f.union}/children", encode(AddUnionChildRequest(f.child, relationTo("ROBOT", f.father))),
                 "Unknown child relation 'ROBOT'",
             ),
             Case("event type", "$t/events", encode(CreateEventRequest(personId = f.father, type = "ROBOT")), "Unknown event type 'ROBOT'"),
@@ -942,16 +942,16 @@ class AuthenticatedAccessTest {
         val before = countsFor(f.tree)
         assertError(client.read("$t/people/$missing", Actor.OWNER_B), HttpStatusCode.NotFound, "No person with id $missing", "person")
         assertError(
-            client.write("$t/unions/$missing/children", Actor.OWNER_B, encode(AddUnionChildRequest(f.child, "BIRTH"))),
+            client.write("$t/unions/$missing/children", Actor.OWNER_B, encode(AddUnionChildRequest(f.child, NOT_SPECIFIED))),
             HttpStatusCode.NotFound, "No union with id $missing", "union",
         )
         // PR #3: the union is resolved before the body's child ID is parsed.
         assertError(
-            client.write("$t/unions/$missing/children", Actor.OWNER_B, encode(AddUnionChildRequest("not-a-uuid", "BIRTH"))),
+            client.write("$t/unions/$missing/children", Actor.OWNER_B, encode(AddUnionChildRequest("not-a-uuid", NOT_SPECIFIED))),
             HttpStatusCode.NotFound, "No union with id $missing", "missing union, malformed child",
         )
         assertError(
-            client.write("$t/unions/${f.union}/children", Actor.OWNER_B, encode(AddUnionChildRequest(missing, "BIRTH"))),
+            client.write("$t/unions/${f.union}/children", Actor.OWNER_B, encode(AddUnionChildRequest(missing, NOT_SPECIFIED))),
             HttpStatusCode.NotFound, "No person with id $missing", "child",
         )
         assertError(
@@ -967,7 +967,7 @@ class AuthenticatedAccessTest {
         val noEditAccess = "Your access to tree ${treeA.id} doesn't allow changes"
         val before = rowCounts()
         assertError(
-            client.write("$a/unions/not-a-uuid/children", Actor.RELATIVE, encode(AddUnionChildRequest(antonio, "BIRTH"))),
+            client.write("$a/unions/not-a-uuid/children", Actor.RELATIVE, encode(AddUnionChildRequest(antonio, NOT_SPECIFIED))),
             HttpStatusCode.Forbidden, noEditAccess, "malformed union",
         )
         assertError(
@@ -992,15 +992,15 @@ class AuthenticatedAccessTest {
     fun `repeating a child link is a 409 whatever the ID spelling, leaving one link and one audit row`() = api {
         val f = newFamily()
         val t = path(f.tree)
-        client.write("$t/unions/${f.union}/children", Actor.OWNER_B, encode(AddUnionChildRequest(f.child, "BIRTH")))
+        client.write("$t/unions/${f.union}/children", Actor.OWNER_B, encode(AddUnionChildRequest(f.child, relationTo("BIRTH", f.father, f.mother))))
             .decoded<UnionDto>(HttpStatusCode.Created)
         val before = countsFor(f.tree)
         val conflict = "This person is already a child of union ${f.union}"
         val repeats = listOf(
-            "same spelling" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child, "BIRTH")),
-            "other relation" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child, "ADOPTED")),
-            "upper-case child" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child.uppercase(), "BIRTH")),
-            "upper-case union" to ("$t/unions/${f.union.uppercase()}/children" to AddUnionChildRequest(f.child, "BIRTH")),
+            "same spelling" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child, relationTo("BIRTH", f.father, f.mother))),
+            "other relation" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child, relationTo("ADOPTED", f.father))),
+            "upper-case child" to ("$t/unions/${f.union}/children" to AddUnionChildRequest(f.child.uppercase(), NOT_SPECIFIED)),
+            "upper-case union" to ("$t/unions/${f.union.uppercase()}/children" to AddUnionChildRequest(f.child, NOT_SPECIFIED)),
         )
         for ((name, request) in repeats) {
             val response = client.write(request.first, Actor.OWNER_B, encode(request.second))
@@ -1016,7 +1016,7 @@ class AuthenticatedAccessTest {
     fun `concurrent duplicate child links create one link and one audit row`() = api {
         val f = newFamily()
         val linkPath = "${path(f.tree)}/unions/${f.union}/children"
-        val body = encode(AddUnionChildRequest(f.child, "BIRTH"))
+        val body = encode(AddUnionChildRequest(f.child, relationTo("BIRTH", f.father, f.mother)))
         val responses = coroutineScope {
             List(8) { async { client.write(linkPath, Actor.OWNER_B, body) } }.awaitAll()
         }

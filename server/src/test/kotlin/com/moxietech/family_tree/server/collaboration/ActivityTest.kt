@@ -1,11 +1,16 @@
 package com.moxietech.family_tree.server.collaboration
 
+import com.moxietech.family_tree.server.relationTo
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.activity.RevertStatus
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.jsonArray
+import com.moxietech.family_tree.api.ParentRelationDto
+import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.ActivityEntryDto
 import com.moxietech.family_tree.api.ActivityPageDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -161,7 +166,7 @@ class ActivityTest {
             ).first.id.value
         }
         f.union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id("mum"), f.id("dad"), "MARRIED", startDate = "1975")).id
-        UnionService.addChild(f.treeId, UnionId(f.union), owner, AddUnionChildRequest(f.id("kid"), "BIRTH"))
+        UnionService.addChild(f.treeId, UnionId(f.union), owner, AddUnionChildRequest(f.id("kid"), relationTo("BIRTH", f.id("mum"), f.id("dad"))))
         for ((actor, role) in listOf(Actor.ADMIN to "ADMIN", Actor.CONTRIBUTOR to "CONTRIBUTOR", Actor.VIEWER to "VIEWER")) {
             MembershipRepository.insert(f.treeUuid, actor.uuid, null, MembershipStatus.ACTIVE)
             GrantService.createGrant(f.treeId, owner, CreateGrantRequest(actor.id.value, role, f.id("mum"), "WHOLE_TREE"))
@@ -485,7 +490,7 @@ class ActivityTest {
         val unlink = client.revert(f, client.latest(f, link, "CREATE")).decoded<ActivityEntryDto>()
         assertEquals(0, count("select count(*) from union_child where union_id = ?", UUID.fromString(f.union)))
         client.revert(f, unlink).decoded<ActivityEntryDto>()
-        assertEquals("BIRTH", UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().relation)
+        assertEquals(relationTo("BIRTH", f.id("mum"), f.id("dad")), UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().parents)
 
         // The union's creation is superseded by its updates; once deleted, it is restored with its ID.
         assertEquals(RevertStatus.SUPERSEDED.name, client.latest(f, f.union, "CREATE").revert)
@@ -496,7 +501,7 @@ class ActivityTest {
         removeKid()
         assertEquals(2, count("select count(*) from person where id in (?, ?)", UUID.fromString(f.id("kid")), UUID.fromString(f.id("mum"))))
         client.revert(f, client.latest(f, link, "DELETE")).decoded<ActivityEntryDto>()
-        assertEquals("BIRTH", UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().relation)
+        assertEquals(relationTo("BIRTH", f.id("mum"), f.id("dad")), UnionService.listUnions(f.treeId, Actor.OWNER.id).single().children.single().parents)
         removeKid()
         val current = UnionService.listUnions(f.treeId, Actor.OWNER.id).single()
         UnionService.deleteUnion(f.treeId, UnionId(current.id), Actor.OWNER.id, listOf(current.version.toString()))
@@ -543,6 +548,39 @@ class ActivityTest {
         client.revert(f, unreadable).expectError(HttpStatusCode.Conflict, "This change can't be reverted", "unreadable snapshot date")
         assertEquals("1982", EventService.listEventsForPerson(f.treeId, PersonId(f.id("kid")), owner).single().date?.value, "nothing changed")
         assertEquals(updated.id, event.id)
+    }
+
+    @Test
+    fun `a child-link entry written before per-parent relationships isn't offered and its revert is refused`() = api {
+        val f = newFamily()
+        val owner = Actor.OWNER.id
+        val link = "${f.union}:${f.id("kid")}"
+        val kid = UnionService.listUnions(f.treeId, owner).single().children.single()
+        UnionService.updateChild(
+            f.treeId, UnionId(f.union), PersonId(f.id("kid")), owner,
+            UpdateUnionChildRequest(relationTo("ADOPTED", f.id("mum")), kid.version),
+        )
+        val update = client.latest(f, link, "UPDATE")
+        assertEquals(RevertStatus.AVAILABLE.name, update.revert)
+        // The same entry as FT-111's family-level shape wrote it: a relation and no entries.
+        val id = UUID.fromString(update.id)
+        fun legacy(column: String) {
+            val snapshot = json.parseToJsonElement(dataSource.query("select $column from audit_log where id = ?", id)!!).jsonObject
+            val children = snapshot.getValue("children").jsonArray.map { child ->
+                JsonObject(child.jsonObject - "parents" + ("relation" to JsonPrimitive("BIRTH")))
+            }
+            dataSource.query("update audit_log set $column = ? where id = ? returning id", JsonObject(snapshot + ("children" to JsonArray(children))).toString(), id)
+        }
+        legacy("before_json")
+        legacy("after_json")
+        val old = client.latest(f, link, "UPDATE")
+        assertEquals(RevertStatus.UNSUPPORTED.name, old.revert, "no Revert offered")
+        client.revert(f, old).expectError(HttpStatusCode.Conflict, "This change can't be reverted", "family-level snapshot")
+        assertEquals(
+            listOf(ParentRelationDto(f.id("mum"), "ADOPTED")),
+            UnionService.listUnions(f.treeId, owner).single().children.single().parents,
+            "nothing changed",
+        )
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.relationTo
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
@@ -97,11 +98,11 @@ class LivingPrivacyTest {
                 grandparentsUnion = UnionService.createUnion(
                     tree.id, owner.id, CreateUnionRequest(abuelo, abuela, type = "MARRIED", startDate = "1950"),
                 ).id
-                UnionService.addChild(tree.id, UnionId(grandparentsUnion), owner.id, AddUnionChildRequest(carmen, "BIRTH"))
+                UnionService.addChild(tree.id, UnionId(grandparentsUnion), owner.id, AddUnionChildRequest(carmen, relationTo("BIRTH", abuelo, abuela)))
                 parentsUnion = UnionService.createUnion(
                     tree.id, owner.id, CreateUnionRequest(carmen, luis, type = "MARRIED", startDate = "1980", endDate = "2010"),
                 ).id
-                UnionService.addChild(tree.id, UnionId(parentsUnion), owner.id, AddUnionChildRequest(sofia, "BIRTH"))
+                UnionService.addChild(tree.id, UnionId(parentsUnion), owner.id, AddUnionChildRequest(sofia, relationTo("BIRTH", carmen, luis)))
 
                 val madrid = PlaceService.createPlace(tree.id, owner.id, CreatePlaceRequest("Madrid")).id
                 EventService.createEvent(

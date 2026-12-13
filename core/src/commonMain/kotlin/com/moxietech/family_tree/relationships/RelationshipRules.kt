@@ -18,12 +18,11 @@ data class Family(
      */
     val children: Map<String, ChildLink>,
 ) {
-    /**
-     * This family with [child] linked as [relation] to every partner: Milestone A's
-     * family-level relation, which the server and the editor still send until FT-112/FT-142.
-     */
-    fun withChild(child: String, relation: ChildRelation): Family =
-        copy(children = children + (child to ChildLink.uniform(partners, relation)))
+    /** This family with [child] linked with [link]'s relationship to each partner (FT-112). */
+    fun withChild(child: String, link: ChildLink): Family = copy(children = children + (child to link))
+
+    /** This family with [child] linked as [relation] to every partner (the same relationship to each). */
+    fun withChild(child: String, relation: ChildRelation): Family = withChild(child, ChildLink.uniform(partners, relation))
 
     /**
      * This family with [partners] instead (FT-111): every child keeps exactly the
@@ -36,7 +35,7 @@ data class Family(
         copy(partners = partners, children = children.mapValues { (_, link) -> ChildLink(link.parents.filterKeys { it in partners }) })
 
     companion object {
-        /** A family whose children each have one family-level relation to every partner (Milestone A records). */
+        /** A family whose children each have the same relationship to every partner. */
         fun uniform(id: String, partners: List<String>, children: Map<String, ChildRelation>): Family =
             Family(id, partners, children.mapValues { (_, relation) -> ChildLink.uniform(partners, relation) })
     }
@@ -131,9 +130,8 @@ object RelationshipRules {
      * [partners] is refused because a partner who leaves (replaced or removed) still has a
      * relationship recorded to a child of the family, which would otherwise move to nobody or
      * disappear (`409`, `ApiErrorCodes.PARENT_RELATION_RECORDED`). Partners whose children's link to them is "Not specified" may leave,
-     * and a newcomer starts with no relationship to anyone ([Family.withPartners]). Wired into
-     * union updates with the per-parent records (FT-112): on today's family-level records every
-     * partner has one, so it would refuse every partner change of a family with children.
+     * and a newcomer starts with no relationship to anyone ([Family.withPartners]). Union
+     * updates check it since FT-112 stores the relationships per parent.
      */
     fun departingPartnerHasRelations(graph: RelationshipGraph, familyId: String, partners: List<String>): Boolean {
         val family = graph.family(familyId) ?: return false
