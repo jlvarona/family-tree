@@ -7,6 +7,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.click
+import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -178,5 +181,117 @@ class TreeCanvasTest {
         assertTrue(viewport.horizontal.value > 0 && viewport.vertical.value > 0, "scrolled on both axes: ${viewport.horizontal.value}, ${viewport.vertical.value}")
         assertTrue(visible(viewport.horizontal, far.junctionX), "the family is in view horizontally")
         assertTrue(visible(viewport.vertical, far.junctionY), "the family is in view vertically")
+    }
+
+    // FT-147: Ana and Pedro divorced, Ana and Luis married since; Elena's partnership with a
+    // hidden person; and Ana and Luis's earlier partnership recorded only by its end date.
+    private val ended = union("AP", "ana", "pedro", "sofia").copy(endReason = "DIVORCE")
+    private val current = union("AL", "ana", "luis", "sofia")
+    private val dated = union("AL0", "ana", "luis", type = "PARTNERS").copy(endDate = com.moxietech.family_tree.api.GedcomDateDto("1990", null, null))
+    private val withheld = union("EX", "elena", "xavier")
+    private val statusUnions = listOf(ended, current, dated, withheld)
+    private val statusPeople = listOf("ana", "pedro", "luis", "elena", "sofia").associateWith { person(it, given = it.replaceFirstChar(Char::uppercase)) } +
+        ("xavier" to person("xavier", given = "Private").copy(redacted = true))
+    private val statusLayout = TreeLayoutEngine.layout(GraphSlice(statusPeople.keys.toList(), statusUnions), config)
+
+    @Test
+    fun eachPartnershipNamesItsStatusInWords() = runComposeUiTest {
+        canvas(statusLayout, statusUnions, statusPeople, mutableListOf())
+        onAllNodesWithContentDescription("Family of Ana and Pedro: Marriage · Ended: divorce").assertCountEquals(1)
+        onAllNodesWithContentDescription("Family of Ana and Luis: Marriage · Current").assertCountEquals(1)
+        // An end date alone says "Ended"; a reason already does.
+        onAllNodesWithContentDescription("Family of Ana and Luis: Partnership · ?–1990 · Ended").assertCountEquals(1)
+        // A hidden partner's ending is never claimed either way.
+        onAllNodesWithContentDescription("Family of Elena and Private: Marriage · Ending not shown").assertCountEquals(1)
+        onAllNodesWithContentDescription("Ended: divorce · Ended", substring = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun theStatusIsNamedInSpanishToo() {
+        val previous = java.util.Locale.getDefault()
+        java.util.Locale.setDefault(java.util.Locale.forLanguageTag("es"))
+        try {
+            runComposeUiTest {
+                canvas(statusLayout, statusUnions, statusPeople, mutableListOf())
+                onAllNodesWithContentDescription("Actual", substring = true).assertCountEquals(1)
+                onAllNodesWithContentDescription("Fin no visible", substring = true).assertCountEquals(1)
+                onAllNodesWithContentDescription("Terminó", substring = true).assertCountEquals(2)
+            }
+        } finally {
+            java.util.Locale.setDefault(previous)
+        }
+    }
+
+    @Test
+    fun anEndedPartnershipIsDottedAndItsChildLinesStaySolid() = runComposeUiTest {
+        canvas(statusLayout, statusUnions, statusPeople, mutableListOf())
+        val image = onRoot().captureToImage().toPixelMap()
+        fun samples(s: com.moxietech.family_tree.tree.Segment, along: (Float) -> Pair<Float, Float>) =
+            (0 until 40).map { i -> along(i / 40f) }.map { (x, y) -> image[(x * density.density).toInt(), (y * density.density).toInt()] }
+        fun partnerLine(id: String) = statusLayout.families.single { it.unionId == id }.partnerLine!!
+        // Each partner line on both sides of the couple's dot in the middle, clear of it.
+        fun leftOf(s: com.moxietech.family_tree.tree.Segment): List<androidx.compose.ui.graphics.Color> {
+            val half = (s.x2 - s.x1) / 2 - 9
+            return samples(s) { t -> (s.x1 + 1 + t * half) to s.y1 } + samples(s) { t -> (s.x2 - 1 - t * half) to s.y1 }
+        }
+        // The canvas is drawn over white: a gap reads near white, a line in the connector grey.
+        fun gap(c: androidx.compose.ui.graphics.Color) = c.red > 0.95f && c.green > 0.95f && c.blue > 0.95f
+        val dottedLine = leftOf(partnerLine("AP"))
+        val solidLine = leftOf(partnerLine("AL"))
+        assertTrue(dottedLine.any(::gap), "an ended partnership has gaps between its dots")
+        assertTrue(dottedLine.any { it.red < 0.7f }, "and dots")
+        assertTrue(solidLine.none(::gap), "a current partnership is solid")
+        val withheldLine = leftOf(partnerLine("EX"))
+        assertTrue(withheldLine.none(::gap), "a withheld partnership is solid")
+        assertTrue(withheldLine.first().red > solidLine.first().red, "but lighter than a current one")
+        // The ended family's line to Sofía is descent, never dotted.
+        val child = statusLayout.families.single { it.unionId == "AP" }.children.single().line
+        val childLine = samples(child) { t -> child.x1 to (child.y1 + 2 + t * (child.y2 - child.y1 - 4)) }
+        assertTrue(childLine.none(::gap), "the ended family's child line stays solid")
+    }
+
+    /** FT-147: colours along [s] on both sides of its middle (clear of the couple's dot), as drawn. */
+    private fun androidx.compose.ui.test.ComposeUiTest.alongPartnerLine(s: com.moxietech.family_tree.tree.Segment): List<androidx.compose.ui.graphics.Color> {
+        val image = onRoot().captureToImage().toPixelMap()
+        val half = (s.x2 - s.x1) / 2 - 9
+        return (0 until 40).flatMap { i ->
+            val t = i / 40f
+            listOf(s.x1 + 1 + t * half, s.x2 - 1 - t * half)
+        }.map { x -> image[(x * density.density).toInt(), (s.y1 * density.density).toInt()] }
+    }
+
+    private fun isGap(c: androidx.compose.ui.graphics.Color) = c.red > 0.95f && c.green > 0.95f && c.blue > 0.95f
+
+    @Test
+    fun aCouplesDivorceAndRemarriageAreDrawnApartInEitherOrder() {
+        // PR #80 review: the same two people, ended then married again, must not share one line.
+        val divorced = union("D", "ana", "luis").copy(endReason = "DIVORCE")
+        val remarried = union("R", "ana", "luis")
+        val couple = listOf("ana", "luis").associateWith { person(it, given = it.replaceFirstChar(Char::uppercase)) }
+        val alone = TreeLayoutEngine.layout(GraphSlice(couple.keys.toList(), listOf(remarried)), config)
+        for (order in listOf(listOf(divorced, remarried), listOf(remarried, divorced))) {
+            val layout = TreeLayoutEngine.layout(GraphSlice(couple.keys.toList(), order), config)
+            assertEquals(alone.people, layout.people, "cards stay where they are")
+            val ended = layout.families.single { it.unionId == "D" }.partnerLine!!
+            val current = layout.families.single { it.unionId == "R" }.partnerLine!!
+            assertTrue(kotlin.math.abs(ended.y1 - current.y1) >= TreeLayoutEngine.REPEATED_PARTNER_GAP, "separate lines: $ended $current")
+            runComposeUiTest {
+                canvas(layout, order, couple, mutableListOf())
+                assertTrue(alongPartnerLine(ended).any(::isGap), "the divorce keeps its gaps (${order.map { it.id }})")
+                assertTrue(alongPartnerLine(current).none(::isGap), "the remarriage is solid (${order.map { it.id }})")
+            }
+        }
+    }
+
+    @Test
+    fun aSelectedEndedPartnershipKeepsItsDots() = runComposeUiTest {
+        // PR #80 review: the selection highlight never paints an ended line solid.
+        canvas(statusLayout, statusUnions, statusPeople, mutableListOf(), selectedFamily = CanvasTarget.Family("AP"))
+        val ended = alongPartnerLine(statusLayout.families.single { it.unionId == "AP" }.partnerLine!!)
+        assertTrue(ended.any(::isGap), "gaps remain while selected")
+        assertTrue(ended.any { it.green > it.red + 0.1f }, "and the dots are in the accent colour")
+        // A selected current partnership is still the solid accent bar.
+        val current = alongPartnerLine(statusLayout.families.single { it.unionId == "AL" }.partnerLine!!)
+        assertTrue(current.none(::isGap))
     }
 }

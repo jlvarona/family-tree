@@ -80,6 +80,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.onClick
@@ -98,6 +99,8 @@ import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.tree.CanvasHit
 import com.moxietech.family_tree.tree.CanvasTarget
+import com.moxietech.family_tree.tree.PartnershipStatus
+import com.moxietech.family_tree.tree.PartnershipStatuses
 import com.moxietech.family_tree.tree.DraftDrawing
 import com.moxietech.family_tree.tree.PlacedChildLink
 import com.moxietech.family_tree.tree.PlacedFamily
@@ -107,6 +110,9 @@ import com.moxietech.family_tree.tree.TreeLayout
 import family_tree.app.shared.generated.resources.child_link_label
 import family_tree.app.shared.generated.resources.draft_tag
 import family_tree.app.shared.generated.resources.family_target_label
+import family_tree.app.shared.generated.resources.partnership_current
+import family_tree.app.shared.generated.resources.partnership_withheld
+import family_tree.app.shared.generated.resources.union_ended
 import family_tree.app.shared.generated.resources.which_family
 import family_tree.app.shared.generated.resources.Res
 import family_tree.app.shared.generated.resources.deceased
@@ -120,6 +126,17 @@ import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToInt
 
 private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
+
+/** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at the smallest zoom. */
+private const val ENDED_DOT_SIZE = 3f
+private const val ENDED_DOT_GAP = 6f
+
+/** FT-147: the same dots when the partnership is selected or a drop target: 5 dp, 8 dp apart. */
+private const val ENDED_HIGHLIGHT_DOT_SIZE = 5f
+private const val ENDED_HIGHLIGHT_DOT_GAP = 8f
+
+/** FT-147: a partnership whose ending is withheld from the viewer is drawn lighter. */
+private const val WITHHELD_ALPHA = 0.45f
 
 /**
  * FT-115: the tree's zoom and scroll position, kept by the screen rather than the canvas, so
@@ -188,7 +205,11 @@ internal class ConnectHandles(val open: (String) -> Unit, val drop: (String, Can
 private data class Drag(val source: String, val fromX: Float, val fromY: Float, val toX: Float, val toY: Float)
 
 /** What the canvas needs to name families and child lines for screen readers. */
-internal class FamilyLabels(val unions: Map<String, UnionDto>)
+internal class FamilyLabels(
+    val unions: Map<String, UnionDto>,
+    /** FT-147: each partnership's status for this viewer, filled by [TreeCanvas] from its people. */
+    val statuses: Map<String, PartnershipStatus> = emptyMap(),
+)
 
 /**
  * Draws a [TreeLayout]: connectors on a Canvas, people as clickable cards on
@@ -238,6 +259,10 @@ internal fun TreeCanvas(
         viewport.returnFocusTo = null
     }
     val privateLabel = stringResource(Res.string.private_person)
+    // FT-147: every partnership's status from what this viewer sees (hidden partners withhold it).
+    val familyLabels = remember(labels, people) {
+        FamilyLabels(labels.unions, labels.unions.mapValues { PartnershipStatuses.of(it.value, people) })
+    }
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
     // FT-129 (PR #48 review): a wider canvas (the side panel hidden) clamps the scroll offset;
@@ -287,13 +312,53 @@ internal fun TreeCanvas(
                     )
                     // FT-121 (contract §4): a non-biological child's line is dashed, and labelled below.
                     val dotted = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                    // FT-147: an ended partnership's line is round dots (unlike the 4/4 child dashes and the
+                    // accent 8/6 draft dashes); a withheld one is a lighter solid line. Only the line
+                    // between the partners: the drop and the children's bar are descent, never ended.
+                    val dots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_DOT_GAP.dp.toPx()))
                     layout.families.forEach { family ->
-                        family.lines.forEach { line(it, Palette.connector, stroke) }
+                        val status = familyLabels.statuses[family.unionId]
+                        family.lines.forEach { segment ->
+                            if (segment === family.partnerLine) {
+                                when (status) {
+                                    PartnershipStatus.ENDED -> drawLine(
+                                        color = Palette.connector,
+                                        start = Offset(segment.x1.dp.toPx(), segment.y1.dp.toPx()),
+                                        end = Offset(segment.x2.dp.toPx(), segment.y2.dp.toPx()),
+                                        strokeWidth = ENDED_DOT_SIZE.dp.toPx(),
+                                        cap = StrokeCap.Round,
+                                        pathEffect = dots,
+                                    )
+                                    PartnershipStatus.WITHHELD -> line(segment, Palette.connector.copy(alpha = WITHHELD_ALPHA), stroke)
+                                    else -> line(segment, Palette.connector, stroke)
+                                }
+                            } else {
+                                line(segment, Palette.connector, stroke)
+                            }
+                        }
                         family.children.forEach { link ->
                             line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.relation) })
                         }
                     }
-                    highlighted.forEach { line(it, Palette.accent, 4.dp.toPx()) }
+                    // FT-147 (PR #80 review): a selected or targeted ended partnership keeps its dots,
+                    // larger and in the accent colour, so selection never makes it look current.
+                    val endedLines = layout.families.filter { familyLabels.statuses[it.unionId] == PartnershipStatus.ENDED }
+                        .mapNotNullTo(HashSet()) { it.partnerLine }
+                    val highlightDots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_HIGHLIGHT_DOT_GAP.dp.toPx()))
+                    highlighted.forEach { segment ->
+                        if (segment in endedLines) {
+                            drawLine(
+                                color = Palette.accent,
+                                start = Offset(segment.x1.dp.toPx(), segment.y1.dp.toPx()),
+                                end = Offset(segment.x2.dp.toPx(), segment.y2.dp.toPx()),
+                                strokeWidth = ENDED_HIGHLIGHT_DOT_SIZE.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = highlightDots,
+                            )
+                        } else {
+                            line(segment, Palette.accent, 4.dp.toPx())
+                        }
+                    }
                     val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                     draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
                     drag?.let { d -> line(Segment(d.fromX, d.fromY, d.toX, d.toY), Palette.accent, 2.5.dp.toPx(), dashes) }
@@ -358,9 +423,9 @@ internal fun TreeCanvas(
                 remember(layout) { childLineLabels(layout) }.forEach { ChildLineLabel(it) }
                 layout.families.forEach { family ->
                     family.children.forEach { link ->
-                        ChildLinkTarget(link, labels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
+                        ChildLinkTarget(link, familyLabels, nameOf, selected = selectedFamily == CanvasTarget.ChildLink(link.unionId, link.childId), onTarget)
                     }
-                    FamilyDot(family, labels, nameOf, selected = selectedFamily == CanvasTarget.Family(family.unionId), onTarget)
+                    FamilyDot(family, familyLabels, nameOf, selected = selectedFamily == CanvasTarget.Family(family.unionId), onTarget)
                 }
                 draft?.takeIf { it.segments.isNotEmpty() }?.let { DraftTag(it) }
                 choices?.let { open ->
@@ -374,7 +439,7 @@ internal fun TreeCanvas(
                             )
                             open.targets.forEach { target ->
                                 DropdownMenuItem(
-                                    text = { Text(targetLabel(target, labels, nameOf)) },
+                                    text = { Text(targetLabel(target, familyLabels, nameOf)) },
                                     onClick = {
                                         choices = null
                                         open.onPick(target)
@@ -679,8 +744,17 @@ private fun DraftTag(drawing: DraftDrawing) {
 @Composable
 private fun familyLabel(unionId: String, partnerIds: List<String>, labels: FamilyLabels, nameOf: (String) -> String): String {
     val names = namesOf(partnerIds) { id -> id?.let(nameOf).orEmpty() }
-    val union = labels.unions[unionId]
-    return if (union != null) stringResource(Res.string.family_target_label, names, familyDetail(union)) else names
+    val union = labels.unions[unionId] ?: return names
+    // FT-147: the status in words too, so it never relies on the line alone. An ending reason
+    // already says "Ended: …"; an end date alone adds "Ended".
+    val status = when (labels.statuses[unionId]) {
+        PartnershipStatus.CURRENT -> stringResource(Res.string.partnership_current)
+        PartnershipStatus.ENDED -> if (unionEndLabel(union.type, union.endReason) == null) stringResource(Res.string.union_ended) else null
+        PartnershipStatus.WITHHELD -> stringResource(Res.string.partnership_withheld)
+        null -> null
+    }
+    val detail = listOfNotNull(familyDetail(union), status).joinToString(" · ")
+    return stringResource(Res.string.family_target_label, names, detail)
 }
 
 /**
