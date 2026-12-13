@@ -9,6 +9,59 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — FT-112 and FT-142 Per-parent relationships, stored, edited and shown
+
+Status: **Done** on `claude/FT-112-per-parent-relationships` (FT-142 built in the same change).
+
+- **Problem.** FT-111 modelled a relationship per parent, but the database, API and apps still
+  held one family-level relation, so Sofía still couldn't be Ana's biological child and Luis's
+  stepchild in their family.
+- **User decisions (2026-12-12).** Pull FT-142 (editor and display) into this change instead
+  of an interim UI; **discard** existing child links rather than convert them (test data).
+- **Schema (V17).** Deletes every `union_child` row, the change proposals that create, change
+  or remove a child link and the retry records of child-link writes, and advances the graph
+  generation of trees that had links; drops `union_child.relation`; adds `union_child_parent`
+  (one row per recorded parent, cascading with its link, the parent a same-tree person).
+- **Server.** Links, requests and proposals carry `parents: [{parentId, relation}]`.
+  `RelationshipChecks.readParents` refuses a parent outside the family or listed twice (`400`
+  `PARENT_OUTSIDE_FAMILY`); a union update removing or replacing a partner with a recorded
+  relationship is a `409` `PARENT_RELATION_RECORDED`, checked after the branch checks on the
+  stored partners. The biological-parent warning counts per parent and only for newly
+  biological parents. Merges move the retired parent's rows to the survivor and merge two links
+  of one family entry by entry (a contradiction is the usual `409`). A child-link audit entry
+  from before V17 is not revertible (`ActivityRules.legacyChildLink`, `UNSUPPORTED`, `409` if
+  forced). Privacy unchanged: entries go wherever the relation went.
+- **Apps (FT-142).** The editor asks "Relationship to Ana" and "Relationship to Luis"
+  separately (Biological, Adopted, Step, Foster, Not specified; none pre-selected), never asks
+  about a parent hidden from the viewer (a new link records nothing to them, an edit keeps
+  what was recorded), names each answer in the summary, and *Load the latest and review* keeps
+  only the parents the user changed. Family details, *Families* lists, the person page, "Side of
+  [parent]" (Not specified last), proposals and the tree show each parent's relationship; a
+  child's line is dashed when any recorded relationship isn't biological and its label names the
+  parent for a mixed link ("Step (Luis)"). EN/ES strings. The mobile offline bundle moved to the
+  key `graph-v2/{tree}` so an older copy is never read.
+- **Docs.** Decisions table row "Per-parent storage, migration and editor (FT-112, FT-142)";
+  [relationship editing §10](design/relationship-editing.md#10-a-relationship-for-each-parent-ft-111-contract-milestone-b)
+  (storage, editor, display); ARCHITECTURE; README (V17 deletes child links); database design.
+- **Tests.** Server: `PerParentRelationshipsMigrationTest` (V17 on synthetic data: links,
+  child-link proposals and retry records gone, people, families and other proposals kept,
+  generation advanced, the new constraints), a blended family's mixed types, entries outside the
+  family, a partner with recorded relationships refused and one without allowed, a queued
+  partner change re-checked on approval, one parent's entry edited alone, merges moving and
+  merging entries, a pre-V17 audit entry not revertible, and two new tenant foreign keys. Core:
+  `ActivityRulesTest` (legacy child-link entries). Apps: editor tests for each parent asked
+  separately, Not specified, hidden parents, per-parent rebase and a stepparent adding no
+  biological parent; a rendered test of the "Step (Luis)" label and the dashed-line rule. Existing
+  tests moved to the per-parent API.
+- **Verification.** `gradlew :core:jvmTest :app:shared:jvmTest :app:shared:wasmJsTest
+  :app:shared:testAndroidHostTest :server:test --continue`: core 153 (JVM), server 314
+  (Testcontainers), shared JVM 505, Wasm browser 401, Android host 413; none failed or skipped.
+  No live browser walkthrough of the editor was done; the rendered JVM UI tests cover the
+  labels.
+- **Not done here.** Whether an entry about a parent hidden from the viewer should be withheld
+  stays open (today's exposure kept). Replacing a partner who has recorded relationships stays
+  refused; the apps never change partners (no reparenting in Milestone A).
+
 ## 2026-12-12 — FT-111 Model each parent's relationship to a child
 
 Status: **Done** on `claude/FT-111-per-parent-model` (the model and contract; persistence is FT-112).
@@ -4563,7 +4616,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (65)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (8)**
+**Done (67)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
 before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4641,9 +4694,9 @@ assigned and the optional partnership-link choice still open.
 | — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
 | — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Done |
 | — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
+| — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
+| — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
-| 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
-| 23 | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | To do |
 | 24 | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | To do |
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
@@ -5514,7 +5567,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111 is Done (the per-parent model and contract, 2026-12-12); FT-112 #22 is scheduled before FT-142 #23. The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
+**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111, FT-112 and FT-142 are Done (per-parent relationships modelled, stored, edited and shown, 2026-12-12). The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
 Existing architecture and the database reference later in this document continue
@@ -5788,7 +5841,9 @@ all test data and can be discarded if incompatible or erroneous. This supersedes
 the earlier preservation/unconfirmed policy. No legacy-value backfill or review
 workflow is required; FT-111 defines the parent-specific model and API contract.
 
-`To do · P2 · #22 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
+`Done · P2 · E8 (Milestone B)` · **Depends on:** FT-111; test-data discard policy confirmed.
+
+**Outcome (2026-12-12):** built together with FT-142 (user decision). V17 discards every child link and the proposals and retry records of child-link writes, and stores each parent's relationship in `union_child_parent`; the API carries `parents` on links and requests; union updates refuse a departing partner with a recorded relationship; merges and reverts work per parent. See the session entry "FT-112 and FT-142 Per-parent relationships, stored, edited and shown".
 
 **User story.** As a tree owner, I can persist independent parent-specific
 relationships reliably; obsolete test data need not be carried into the new model.
@@ -6686,7 +6741,7 @@ stories are reused, with six new stories completing the scope.
 
 | Report | Delivery stories | Verification so far |
 | --- | --- | --- |
-| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | **Modelled (2026-12-12, FT-111):** `:core` records a relationship per parent and keeps Sofía's biological parents in a blended family; the server and apps still store one family-level relation until FT-112 and FT-142 |
+| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | **Fixed (2026-12-12, FT-112/FT-142):** each parent's relationship is stored, edited and shown separately; a blended family keeps the child's biological parents (modelled in FT-111) |
 | Selecting something should reopen the hidden side panel | FT-143 | **Fixed (2026-12-12):** selecting a person, family or child line shows the hidden panel; deselecting and Back don't |
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | **Fixed (2026-12-12):** the calendar opens from an icon inside the field, and an empty field shows a gray example in the effective format |
@@ -6724,7 +6779,9 @@ FT-149 #20, FT-111 #21, FT-112 #22, FT-142 #23.
 
 #### FT-142 — Edit and show biological and step relationships per parent
 
-`To do · P1 · #23 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
+`Done · P1 · E11` · **Depends on:** FT-111 → FT-112; shared relationship editor and family details.
+
+**Outcome (2026-12-12):** built in the FT-112 change: one question per visible parent (Not specified an explicit answer), per-parent summaries, details, person-page labels, side shortcuts, dashed lines and "Step (Luis)" labels, proposals; see the session entry "FT-112 and FT-142 Per-parent relationships, stored, edited and shown".
 
 As a user building a blended family, I can describe and see each child's relationship to each adult independently.
 
@@ -6912,7 +6969,8 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 [`V14__IsoDates.kt`](../server/src/main/kotlin/db/migration/V14__IsoDates.kt) (FT-140, a Kotlin
 migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath),
 [`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141),
-[`V16__person_save_requests.sql`](../server/src/main/resources/db/migration/V16__person_save_requests.sql) (FT-132).
+[`V16__person_save_requests.sql`](../server/src/main/resources/db/migration/V16__person_save_requests.sql) (FT-132),
+[`V17__per_parent_relationships.sql`](../server/src/main/resources/db/migration/V17__per_parent_relationships.sql) (FT-112).
 
 ### Entity-relationship diagram
 
@@ -6987,8 +7045,14 @@ erDiagram
         uuid tree_id FK
         uuid union_id PK
         uuid child_id PK
-        text relation
         bigint version
+    }
+    UNION_CHILD_PARENT {
+        uuid tree_id FK
+        uuid union_id PK
+        uuid child_id PK
+        uuid parent_id PK
+        text relation
     }
     EVENT {
         uuid id PK
@@ -7125,6 +7189,8 @@ erDiagram
     PERSON ||--o{ UNION_RECORD : partners_in
     UNION_RECORD ||--o{ UNION_CHILD : has
     PERSON ||--o{ UNION_CHILD : child_in
+    UNION_CHILD ||--o{ UNION_CHILD_PARENT : records
+    PERSON ||--o{ UNION_CHILD_PARENT : parent_in
     PERSON ||--o{ EVENT : subject_of
     UNION_RECORD ||--o{ EVENT : subject_of
     PLACE ||--o{ EVENT : located_at
@@ -7233,10 +7299,20 @@ person save (not foreign keys: a removed record makes a retry a `409`; deleting 
 a person clears its `person_id`). Written in the write's transaction; rows older than 7 days
 are deleted by the next claim in the tree (index `(tree_id, created_at)`).
 
-**`union_child`** — the join table that actually encodes parent/child relationships;
-composite PK `(union_id, child_id)`. `relation` constrained to
-`BIRTH`/`ADOPTED`/`STEP`/`FOSTER`. `tree_id` (V2) is copied from the union; same-tree
-foreign keys require the union and the child to be in that tree.
+**`union_child`** — the child's membership of a family; composite PK `(union_id, child_id)`.
+`tree_id` (V2) is copied from the union; same-tree foreign keys require the union and the
+child to be in that tree. V17 (FT-112) dropped its family-level `relation` and deleted every
+existing link (user decision: test data; the proposals and retry records of child-link writes
+went too, and the graph generation of trees with links advanced), and added the unique key
+`(union_id, child_id, tree_id)` for its parent rows.
+
+**`union_child_parent`** (V17, FT-112) — the child's relationship to one parent of the family:
+PK `(union_id, child_id, parent_id)`, `relation` in `BIRTH`/`ADOPTED`/`STEP`/`FOSTER`
+(Biological is `BIRTH`). A partner with no row is "Not specified". `(union_id, child_id,
+tree_id)` references its link (`on delete cascade on update cascade`, so the rows go and move
+with it), `(parent_id, tree_id)` a person of the same tree (`union_child_parent_parent_same_tree_fkey`,
+a `409` `RECORD_REFERENCED` on deleting that person), and `parent_id <> child_id`. The service
+keeps every parent a partner of the family; the rows change only with the link's version.
 
 **`event`** — belongs to *exactly one* of `person_id` or `union_id` (enforced by a
 `check` constraint, mirrored by `Event`'s `init` block in `:core`). `type` is one of 11

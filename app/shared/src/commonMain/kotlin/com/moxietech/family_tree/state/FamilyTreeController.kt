@@ -11,8 +11,10 @@ import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.ApiErrorCodes
 import com.moxietech.family_tree.api.CreateUnionRequest
 import com.moxietech.family_tree.api.CreateUnionWithChildRequest
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
+import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.api.MergePeopleRequest
 import com.moxietech.family_tree.api.MergePeopleResponse
@@ -863,7 +865,7 @@ class FamilyTreeController(
         is SavePlan.LinkChild -> api.addChild(
             treeId,
             plan.unionId,
-            AddUnionChildRequest(plan.child, plan.relation.name, requestId, plan.confirm),
+            AddUnionChildRequest(plan.child, parentDtos(plan.parents), requestId, plan.confirm),
         )
         // §3.3: a family recorded from parenthood has an unknown type; never queued (FT-113).
         is SavePlan.NewFamilyWithChild -> WriteResult.Applied(
@@ -874,7 +876,7 @@ class FamilyTreeController(
                     partner2Id = plan.partner2,
                     type = UnionType.UNKNOWN.name,
                     childId = plan.child,
-                    relation = plan.relation.name,
+                    parents = parentDtos(plan.parents),
                     requestId = requestId,
                     confirmBiologicalParents = plan.confirm,
                 ),
@@ -897,9 +899,12 @@ class FamilyTreeController(
             treeId,
             plan.unionId,
             plan.child,
-            UpdateUnionChildRequest(plan.relation.name, plan.version, plan.confirm),
+            UpdateUnionChildRequest(parentDtos(plan.parents), plan.version, plan.confirm),
         )
     }
+
+    private fun parentDtos(parents: Map<String, ChildRelation>): List<ParentRelationDto> =
+        parents.map { (parent, relation) -> ParentRelationDto(parent, relation.name) }
 
     private fun failedSave(draft: RelationshipDraft, e: ApiException): RelationshipDraft {
         val done = draft.copy(saving = false)
@@ -2665,6 +2670,8 @@ class FamilyTreeController(
             ApiErrorCodes.DUPLICATE_CHILD_LINK -> EditorError.DUPLICATE_LINK
             ApiErrorCodes.LIFE_DATES_OUT_OF_ORDER -> EditorError.NEW_PERSON_DATES_OUT_OF_ORDER
             ApiErrorCodes.INVALID_DATE, ApiErrorCodes.DEATH_RECORDED -> EditorError.NEW_PERSON_DATE_INVALID
+            // FT-112: the family's partners changed since it was read, so the relationships name someone else now.
+            ApiErrorCodes.PARENT_OUTSIDE_FAMILY, ApiErrorCodes.PARENT_RELATION_RECORDED -> EditorError.CHANGED
             else -> when (e.failure) {
                 ApiFailure.CONFLICT -> EditorError.CHANGED
                 ApiFailure.FORBIDDEN -> EditorError.FORBIDDEN

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.trees
 
+import com.moxietech.family_tree.server.toEveryParent
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateInvitationRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
@@ -200,7 +201,7 @@ class InvitationTest {
 
     private suspend fun Family.union(a: String, b: String, vararg kids: String) {
         val union = UnionService.createUnion(tree, owner.id, CreateUnionRequest(id(a), id(b), type = "MARRIED"))
-        for (kid in kids) UnionService.addChild(tree, UnionId(union.id), owner.id, AddUnionChildRequest(id(kid), "BIRTH"))
+        for (kid in kids) UnionService.addChild(tree, UnionId(union.id), owner.id, AddUnionChildRequest(id(kid), union.toEveryParent("BIRTH")))
     }
 
     private fun Family.addMember(actor: Actor, status: MembershipStatus = MembershipStatus.ACTIVE, person: String? = null) =

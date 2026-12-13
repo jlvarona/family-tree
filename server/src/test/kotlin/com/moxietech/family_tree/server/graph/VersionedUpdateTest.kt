@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.toEveryParent
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateEventRequest
@@ -238,7 +239,7 @@ class VersionedUpdateTest {
             val child = person("Ines", "FEMALE")
             val created = post("$t/unions", owner, encode(CreateUnionRequest(father.id, mother.id, type = "MARRIED", startDate = "1970")))
                 .decoded<UnionDto>(HttpStatusCode.Created)
-            val union = post("$t/unions/${created.id}/children", owner, encode(AddUnionChildRequest(child.id, "BIRTH")))
+            val union = post("$t/unions/${created.id}/children", owner, encode(AddUnionChildRequest(child.id, created.toEveryParent("BIRTH"))))
                 .decoded<UnionDto>(HttpStatusCode.Created)
             val place = post("$t/places", owner, encode(CreatePlaceRequest(placeName))).decoded<PlaceDto>(HttpStatusCode.Created)
             val source = post("$t/sources", owner, encode(CreateSourceRequest(title = "Parish register", type = "CHURCH_RECORD")))
@@ -296,7 +297,7 @@ class VersionedUpdateTest {
             Update(
                 name = "child link", entityType = "UnionChild", entityId = "${f.union.id}:${f.child.id}", conflictLabel = "Child link",
                 path = "$t/unions/${f.union.id}/children/${f.child.id}",
-                body = { v -> encode(UpdateUnionChildRequest(relation = "ADOPTED", version = v)) },
+                body = { v -> encode(UpdateUnionChildRequest(parents = f.union.toEveryParent("ADOPTED"), version = v)) },
                 version = f.childLink.version, before = AuditJson.encodeToJsonElement(f.union),
                 versionIn = { childIn(it, f.child.id).version() },
                 table = "union_child", keyWhere = "union_id = ? and child_id = ?", keyArgs = listOf(uuid(f.union.id), uuid(f.child.id)),
@@ -420,7 +421,7 @@ class VersionedUpdateTest {
         assertEquals("DIVORCE", union.endReason)
         assertEquals(2, union.version)
         val link = union.children.single { it.childId == f.child.id }
-        assertEquals("ADOPTED", link.relation)
+        assertEquals(f.union.toEveryParent("ADOPTED"), link.parents)
         assertEquals(storedVersion(updates(f).single { it.name == "child link" }), link.version)
         assertTrue(link.version > f.childLink.version)
         val events = client.request("$t/people/${f.mother.id}/events") { bearerAuth(token(Actor.OWNER)) }.decoded<List<EventDto>>()
@@ -450,7 +451,7 @@ class VersionedUpdateTest {
         assertEquals(1, huelva.version)
         val sibling = client.post("$t/people", Actor.OWNER, """{"givenNames":"Pablo","sex":"MALE","isLiving":false}""")
             .decoded<CreatePersonResponse>(HttpStatusCode.Created).person
-        val link = client.post("$t/unions/${f.union.id}/children", Actor.OWNER, """{"childId":"${sibling.id}","relation":"STEP"}""")
+        val link = client.post("$t/unions/${f.union.id}/children", Actor.OWNER, """{"childId":"${sibling.id}","parents":[]}""")
             .decoded<UnionDto>(HttpStatusCode.Created)
         // Child-link versions are sequence values (V5): read them, don't assume 1.
         val versions = link.children.map { it.version }
@@ -563,7 +564,7 @@ class VersionedUpdateTest {
         val t = path(f.tree)
         val sibling = client.post("$t/people", Actor.OWNER, encode(CreatePersonRequest(givenNames = "Pablo", sex = "MALE", isLiving = false)))
             .decoded<CreatePersonResponse>(HttpStatusCode.Created).person
-        val siblingVersion = client.post("$t/unions/${f.union.id}/children", Actor.OWNER, encode(AddUnionChildRequest(sibling.id, "BIRTH")))
+        val siblingVersion = client.post("$t/unions/${f.union.id}/children", Actor.OWNER, encode(AddUnionChildRequest(sibling.id, f.union.toEveryParent("BIRTH"))))
             .decoded<UnionDto>(HttpStatusCode.Created).children.single { it.childId == sibling.id }.version
         val first = updates(f).single { it.name == "child link" }
 
@@ -572,7 +573,7 @@ class VersionedUpdateTest {
             blocked = { client.put(first.path, Actor.OWNER, first.body(first.version)) },
             whileBlocked = {
                 client.put(
-                    "$t/unions/${f.union.id}/children/${sibling.id}", Actor.OWNER, encode(UpdateUnionChildRequest("FOSTER", siblingVersion)),
+                    "$t/unions/${f.union.id}/children/${sibling.id}", Actor.OWNER, encode(UpdateUnionChildRequest(f.union.toEveryParent("FOSTER"), siblingVersion)),
                 ).bodyWithStatus(HttpStatusCode.OK)
             },
         )
@@ -585,9 +586,9 @@ class VersionedUpdateTest {
         val before = json.parseToJsonElement(beforeJson!!)
         val after = json.parseToJsonElement(afterJson!!)
         assertEquals(childIn(before, sibling.id), childIn(after, sibling.id), "sibling must be unchanged within child 1's entry")
-        assertEquals("BIRTH", childIn(before, f.child.id).jsonObject.getValue("relation").jsonPrimitive.content)
+        assertEquals(setOf("BIRTH"), childIn(before, f.child.id).jsonObject.getValue("parents").jsonArray.map { it.jsonObject.getValue("relation").jsonPrimitive.content }.toSet())
         assertEquals(first.version, childIn(before, f.child.id).version())
-        assertEquals("ADOPTED", childIn(after, f.child.id).jsonObject.getValue("relation").jsonPrimitive.content)
+        assertEquals(setOf("ADOPTED"), childIn(after, f.child.id).jsonObject.getValue("parents").jsonArray.map { it.jsonObject.getValue("relation").jsonPrimitive.content }.toSet())
         assertEquals(newVersion, childIn(after, f.child.id).version())
         assertEquals(body, after)
     }
@@ -657,7 +658,7 @@ class VersionedUpdateTest {
             },
             call("child link") {
                 UnionService.updateChild(
-                    tree, UnionId(f.union.id), PersonId(f.child.id), owner, UpdateUnionChildRequest("FOSTER", f.childLink.version),
+                    tree, UnionId(f.union.id), PersonId(f.child.id), owner, UpdateUnionChildRequest(f.union.toEveryParent("FOSTER"), f.childLink.version),
                 )
             },
             call("event") {
@@ -832,7 +833,7 @@ class VersionedUpdateTest {
                 encode(UpdateUnionRequest(f.father.id, f.mother.id, type = "MARRIED", startDate = "1990", endDate = "1970", version = 1)),
                 badRequest, "Start date must not be after end date",
             ),
-            Case("child relation", own[2].path, encode(UpdateUnionChildRequest("ROBOT", 1)), badRequest, "Unknown child relation 'ROBOT'"),
+            Case("child relation", own[2].path, encode(UpdateUnionChildRequest(f.union.toEveryParent("ROBOT"), 1)), badRequest, "Unknown child relation 'ROBOT'"),
             Case(
                 "event type", own[3].path, encode(UpdateEventRequest(personId = f.father.id, type = "ROBOT", version = 1)),
                 badRequest, "Unknown event type 'ROBOT'",
@@ -858,7 +859,7 @@ class VersionedUpdateTest {
             // Bodies that can't be decoded, including a missing version.
             Case("person without version", own[0].path, """{"givenNames":"Ana","sex":"FEMALE","isLiving":false}""", badRequest, MALFORMED_BODY_MESSAGE),
             Case("place without version", own[4].path, """{"name":"Sevilla"}""", badRequest, MALFORMED_BODY_MESSAGE),
-            Case("child link without version", own[2].path, """{"relation":"STEP"}""", badRequest, MALFORMED_BODY_MESSAGE),
+            Case("child link without version", own[2].path, """{"parents":[]}""", badRequest, MALFORMED_BODY_MESSAGE),
             Case("union syntax", own[1].path, "{ not json", badRequest, MALFORMED_BODY_MESSAGE),
             // Well-formed references that don't exist.
             Case(

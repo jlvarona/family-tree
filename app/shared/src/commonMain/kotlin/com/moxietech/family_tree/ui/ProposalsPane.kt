@@ -112,10 +112,6 @@ import family_tree.app.shared.generated.resources.proposals_empty
 import family_tree.app.shared.generated.resources.proposals_intro
 import family_tree.app.shared.generated.resources.proposals_refresh
 import family_tree.app.shared.generated.resources.proposals_title
-import family_tree.app.shared.generated.resources.relation_adopted
-import family_tree.app.shared.generated.resources.relation_birth
-import family_tree.app.shared.generated.resources.relation_foster
-import family_tree.app.shared.generated.resources.relation_step
 import family_tree.app.shared.generated.resources.retry
 import family_tree.app.shared.generated.resources.sex
 import family_tree.app.shared.generated.resources.sex_female
@@ -130,6 +126,9 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
+import kotlinx.serialization.json.JsonArray
+import family_tree.app.shared.generated.resources.relation_not_specified
+import family_tree.app.shared.generated.resources.summary_parent_relation
 
 /**
  * FT-014: the change-proposal panel on the tree screen. It renders what the server sent
@@ -328,6 +327,21 @@ private fun valuesText(values: JsonObject, proposal: ChangeProposalDto, graph: T
 @Composable
 private fun valueText(key: String, value: JsonElement, proposal: ChangeProposalDto, graph: TreeGraphDto, label: (PersonDto) -> String): String {
     val operation = proposal.operation
+    // FT-112: a child link's relationship to each parent, "Ana: Biological · Luis: Step"; none recorded is "Not specified".
+    if (key == "parents" && value is JsonArray) {
+        val entries = value.mapNotNull { it as? JsonObject }
+        if (entries.isEmpty()) return stringResource(Res.string.relation_not_specified)
+        val parts = entries.map { entry ->
+            val parent = (entry["parentId"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+            val relation = ChildRelation.entries.firstOrNull { it.name == (entry["relation"] as? JsonPrimitive)?.contentOrNull }
+            stringResource(
+                Res.string.summary_parent_relation,
+                describe(ProposalContext.reference(parent, proposal, graph), label),
+                stringResource(relation?.let(::relationName) ?: Res.string.relation_not_specified),
+            )
+        }
+        return parts.joinToString(", ")
+    }
     val raw = (value as? JsonPrimitive)?.takeUnless { it is JsonNull }?.contentOrNull
     if (raw.isNullOrEmpty()) return stringResource(Res.string.proposal_blank)
     return when {
@@ -344,14 +358,6 @@ private fun valueText(key: String, value: JsonElement, proposal: ChangeProposalD
         // FT-140: a proposed date is shown in words, never as stored.
         key == "startDate" || key == "endDate" || key == "date" -> shownDate(raw) ?: raw
         key == "type" && "EVENT" in operation -> stringResource(eventLabel(raw))
-        key == "relation" -> stringResource(
-            when (raw) {
-                ChildRelation.ADOPTED.name -> Res.string.relation_adopted
-                ChildRelation.STEP.name -> Res.string.relation_step
-                ChildRelation.FOSTER.name -> Res.string.relation_foster
-                else -> Res.string.relation_birth
-            },
-        )
         // People and unions from the tree; places, sources and events from the server's
         // redacted references; never a raw ID on screen.
         key.endsWith("Id") -> describe(ProposalContext.reference(raw, proposal, graph), label)

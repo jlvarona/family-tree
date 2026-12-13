@@ -1,7 +1,10 @@
 package com.moxietech.family_tree
 
 import com.moxietech.family_tree.api.EventDto
+import com.moxietech.family_tree.state.EditorAction
+import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.api.GedcomDateDto
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.PersonDto
 import com.moxietech.family_tree.api.PlaceDto
 import com.moxietech.family_tree.api.TreeGraphDto
@@ -215,9 +218,25 @@ fun union(id: String, partner1: String, partner2: String?, vararg children: Stri
     type = type,
     startDate = null,
     endDate = null,
-    children = children.map { UnionChildDto(it, "BIRTH") },
+    children = children.map { childOf(it, "BIRTH", *listOfNotNull(partner1, partner2).toTypedArray()) },
     version = 0,
 )
+
+/**
+ * FT-142, tests only: answer [relation] for every parent the editor asks at that point (the test
+ * editors expand it with [RelationshipEditor.check]'s `askedParents`).
+ */
+fun everyParent(relation: ChildRelation?) = EditorAction.SetRelation(EVERY_PARENT, relation)
+
+const val EVERY_PARENT = "*every-parent*"
+
+/** FT-112: a child's link with the same [relation] to each of [parents] (none: every relationship "Not specified"). */
+fun childOf(childId: String, relation: String, vararg parents: String, version: Long = 1) =
+    UnionChildDto(childId, parents.map { ParentRelationDto(it, relation) }, version)
+
+/** FT-112: a child's link with its relationship to each parent, `"ana" to "BIRTH"`. */
+fun childWith(childId: String, vararg relations: Pair<String, String>, version: Long = 1) =
+    UnionChildDto(childId, relations.map { (parent, relation) -> ParentRelationDto(parent, relation) }, version)
 
 /** A person event; [date] is the display text, with [earliestIso] as its sortable bound. */
 fun event(

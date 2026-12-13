@@ -32,14 +32,14 @@ class VersionedDtoTest {
     fun versionIsEncodedEvenWhenItIsTheDefault() {
         val place = lenient.encodeToJsonElement(PlaceDto.serializer(), PlaceDto("p", "Sevilla", null, null, null)).jsonObject
         assertEquals(1, place.getValue("version").jsonPrimitive.long)
-        val child = lenient.encodeToJsonElement(UnionChildDto.serializer(), UnionChildDto("c", "BIRTH")).jsonObject
+        val child = lenient.encodeToJsonElement(UnionChildDto.serializer(), UnionChildDto("c")).jsonObject
         assertEquals(1, child.getValue("version").jsonPrimitive.long)
     }
 
     @Test
     fun updateRequestsRequireAVersion() {
         assertFailsWith<IllegalArgumentException> { lenient.decodeFromString<UpdatePlaceRequest>("""{"name":"Sevilla"}""") }
-        assertFailsWith<IllegalArgumentException> { lenient.decodeFromString<UpdateUnionChildRequest>("""{"relation":"BIRTH"}""") }
+        assertFailsWith<IllegalArgumentException> { lenient.decodeFromString<UpdateUnionChildRequest>("""{"parents":[]}""") }
         assertFailsWith<IllegalArgumentException> {
             lenient.decodeFromString<UpdatePersonRequest>("""{"givenNames":"Ana","sex":"FEMALE","isLiving":false}""")
         }

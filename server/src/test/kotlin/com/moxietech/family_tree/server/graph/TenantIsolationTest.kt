@@ -1,5 +1,7 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.NOT_SPECIFIED
+import com.moxietech.family_tree.server.relationTo
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreatePersonRequest
@@ -162,7 +164,7 @@ class TenantIsolationTest {
             UnionService.createUnion(treeA.id, ownerA.id, CreateUnionRequest(partner1Id = personB1, type = "UNKNOWN"))
         }
         assertNotFound {
-            UnionService.addChild(treeA.id, UnionId(unionB), ownerA.id, AddUnionChildRequest(childId = childA, relation = "BIRTH"))
+            UnionService.addChild(treeA.id, UnionId(unionB), ownerA.id, AddUnionChildRequest(childId = childA, parents = NOT_SPECIFIED))
         }
         assertNotFound {
             EventService.createEvent(treeA.id, ownerA.id, CreateEventRequest(personId = personB1, type = "DEATH"))
@@ -184,7 +186,7 @@ class TenantIsolationTest {
         )
         val before = rowCounts()
         assertNotFound {
-            UnionService.addChild(treeA.id, UnionId(unionA.id), ownerA.id, AddUnionChildRequest(childId = personB1, relation = "BIRTH"))
+            UnionService.addChild(treeA.id, UnionId(unionA.id), ownerA.id, AddUnionChildRequest(childId = personB1, parents = relationTo("BIRTH", parentA1, parentA2)))
         }
         assertEquals(before, rowCounts())
     }
@@ -194,7 +196,7 @@ class TenantIsolationTest {
         val missingUnion = UUID.randomUUID().toString()
         assertNotFound {
             UnionService.addChild(
-                treeA.id, UnionId(missingUnion), ownerA.id, AddUnionChildRequest(childId = "not-a-uuid", relation = "BIRTH"),
+                treeA.id, UnionId(missingUnion), ownerA.id, AddUnionChildRequest(childId = "not-a-uuid", parents = NOT_SPECIFIED),
             )
         }
     }
@@ -208,7 +210,7 @@ class TenantIsolationTest {
             treeA.id, ownerA.id, CreateUnionRequest(partner1Id = father, partner2Id = mother, type = "MARRIED"),
         )
         val withChild = UnionService.addChild(
-            treeA.id, UnionId(union.id), ownerA.id, AddUnionChildRequest(childId = kid, relation = "BIRTH"),
+            treeA.id, UnionId(union.id), ownerA.id, AddUnionChildRequest(childId = kid, parents = relationTo("BIRTH", father, mother)),
         )
         assertEquals(listOf(kid), withChild.children.map { it.childId })
 
@@ -245,11 +247,23 @@ class TenantIsolationTest {
             ),
             Case(
                 "child link to another tree's union", "union_child_union_same_tree_fkey",
-                "insert into union_child (tree_id, union_id, child_id, relation) values ('$a', '$unionB', '$childA', 'BIRTH')",
+                "insert into union_child (tree_id, union_id, child_id) values ('$a', '$unionB', '$childA')",
             ),
             Case(
                 "child from another tree in a same-tree union", "union_child_child_same_tree_fkey",
-                "insert into union_child (tree_id, union_id, child_id, relation) values ('$a', '$unionA', '$personB1', 'BIRTH')",
+                "insert into union_child (tree_id, union_id, child_id) values ('$a', '$unionA', '$personB1')",
+            ),
+            // FT-112 (V17): a parent row belongs to a link of its own tree and names a person of it.
+            Case(
+                "relationship on another tree's link", "union_child_parent_link_fkey",
+                "insert into union_child_parent (tree_id, union_id, child_id, parent_id, relation) " +
+                    "values ('$a', '$unionB', '$childA', '$parentA1', 'BIRTH')",
+            ),
+            Case(
+                "relationship to a parent from another tree", "union_child_parent_parent_same_tree_fkey",
+                "with link as (insert into union_child (tree_id, union_id, child_id) values ('$a', '$unionA', '$childA') returning *) " +
+                    "insert into union_child_parent (tree_id, union_id, child_id, parent_id, relation) " +
+                    "select tree_id, union_id, child_id, '$personB1', 'BIRTH' from link",
             ),
             Case(
                 "event subject from another tree", "event_person_same_tree_fkey",
@@ -287,7 +301,7 @@ class TenantIsolationTest {
 
     /** Row counts of every graph table and the audit log, per tree, to prove a rejected write changed nothing. */
     private fun rowCounts(): Map<String, Long> {
-        val tables = listOf("person", "union_record", "union_child", "event", "place", "source", "audit_log")
+        val tables = listOf("person", "union_record", "union_child", "union_child_parent", "event", "place", "source", "audit_log")
         return buildMap {
             dataSource.connection.use { connection ->
                 for (table in tables) for (tree in listOf(treeA.id, treeB.id)) {

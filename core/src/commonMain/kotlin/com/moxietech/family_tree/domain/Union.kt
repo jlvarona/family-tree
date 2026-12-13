@@ -41,10 +41,15 @@ enum class UnionEndReason {
     DEATH,
 }
 
+/**
+ * A child's membership of a union. FT-112: [parents] holds the child's relationship to each
+ * parent (a partner of the union) that has one recorded; a partner missing from it is
+ * "Not specified" (FT-111).
+ */
 data class UnionChild(
     val unionId: UnionId,
     val childId: PersonId,
-    val relation: ChildRelation,
+    val parents: Map<PersonId, ChildRelation>,
     val version: Long,
 )
 

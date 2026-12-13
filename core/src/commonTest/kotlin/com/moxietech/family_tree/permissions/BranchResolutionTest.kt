@@ -46,7 +46,7 @@ class BranchResolutionTest {
 
     private fun union(id: String, a: String, b: String?, vararg kids: String, relation: ChildRelation = ChildRelation.BIRTH) {
         unions += Union(UnionId(id), tree, p(a), b?.let(::p), UnionType.MARRIED, null, null, 1)
-        kids.forEach { children += UnionChild(UnionId(id), p(it), relation, 1) }
+        kids.forEach { children += UnionChild(UnionId(id), p(it), listOfNotNull(p(a), b?.let(::p)).associateWith { relation }, 1) }
     }
 
     init {
@@ -62,7 +62,7 @@ class BranchResolutionTest {
 
     private fun addSideRelatives() {
         people += listOf("aunt", "cousin", "spouseMum").map(::p)
-        children += UnionChild(UnionId("u-gp"), p("aunt"), ChildRelation.BIRTH, 1)
+        children += UnionChild(UnionId("u-gp"), p("aunt"), listOf(p("gp1"), p("gp2")).associateWith { ChildRelation.BIRTH }, 1)
         union("u-aunt", "aunt", null, "cousin")
         union("u-spouseMum", "spouseMum", null, "spouse")
     }

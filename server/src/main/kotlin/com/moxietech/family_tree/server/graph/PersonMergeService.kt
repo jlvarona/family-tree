@@ -10,6 +10,7 @@ import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.Union
 import com.moxietech.family_tree.domain.UnionChild
+import com.moxietech.family_tree.relationships.ParentRelations
 import com.moxietech.family_tree.merge.MergeConflict
 import com.moxietech.family_tree.merge.MergeField
 import com.moxietech.family_tree.merge.MergeSide
@@ -198,7 +199,7 @@ object PersonMergeService {
             unions.filter { it.partner1Id == retiredKey || it.partner2Id == retiredKey }.forEach(::movePartner)
             links.filter { it.childId == retiredKey }.forEach { link ->
                 val survivorLink = links.firstOrNull { it.unionId == link.unionId && it.childId == survivorKey }
-                if (survivorLink == null) moveChildLink(link) else dropDuplicateChildLink(link)
+                if (survivorLink == null) moveChildLink(link) else dropDuplicateChildLink(link, survivorLink)
             }
             events.forEach(::moveEvent)
             memberships.filter { it.personId == retiredKey }.forEach(::moveMembership)
@@ -267,7 +268,13 @@ object PersonMergeService {
             val children = UnionRepository.childrenOf(treeId, unionId)
             val after = UnionRepository.replacePartner(treeId, union, retiredId, survivorId)
                 ?: throw staleVersion("Union", union.id.value)
-            audit("Union", union.id.value, AuditAction.UPDATE, AuditJson.encodeToString(union.toDto(children)), AuditJson.encodeToString(after.toDto(children)))
+            // FT-112: the relationships recorded to the retired person are recorded to the survivor
+            // (the same person; both partners of one union is a conflict above). The links are
+            // locked: the children's links were locked in step 3 when they are the two people's,
+            // and otherwise only change under GraphWriteLock, which this merge holds exclusively.
+            UnionRepository.replaceParent(treeId, unionId, retiredId, survivorId)
+            val childrenAfter = UnionRepository.childrenOf(treeId, unionId)
+            audit("Union", union.id.value, AuditAction.UPDATE, AuditJson.encodeToString(union.toDto(children)), AuditJson.encodeToString(after.toDto(childrenAfter)))
         }
 
         /**
@@ -288,19 +295,31 @@ object PersonMergeService {
         }
 
         /**
-         * Both people are children of this union with the same relation (a different one
-         * is a conflict above): the survivor's link already says everything, so the
-         * retired person's link is removed, audited like a child-link delete.
+         * Both people are children of this union with no parent recorded differently in their
+         * links (a difference is a conflict above). FT-112: the survivor's link takes any
+         * relationship only the retired person's link recorded (`PersonMerge.mergedChildLink`),
+         * audited as an update of the survivor's link; then the retired person's link is removed,
+         * audited like a child-link delete.
          */
-        private fun dropDuplicateChildLink(link: UnionChild) {
+        private fun dropDuplicateChildLink(link: UnionChild, survivorLink: UnionChild) {
             val unionId = Uuid.parse(link.unionId.value)
             val entityId = "$unionId:$retiredId"
             val union = TreeScopedLookups.requireUnion(treeId, unionId)
-            if (UnionRepository.deleteChild(treeId, unionId, retiredId, link.version) == 0) {
+            val merged = PersonMerge.mergedChildLink(ParentRelations.linkOf(survivorLink), ParentRelations.linkOf(link))
+            if (merged != ParentRelations.linkOf(survivorLink)) {
+                val before = UnionRepository.childrenOf(treeId, unionId)
+                if (!UnionRepository.updateChild(treeId, unionId, survivorId, survivorLink.version, merged.parents.mapKeys { Uuid.parse(it.key) })) {
+                    throw staleVersion("Child link", "$unionId:$survivorId")
+                }
+                val after = UnionRepository.childrenOf(treeId, unionId)
+                audit("UnionChild", "$unionId:$survivorId", AuditAction.UPDATE, AuditJson.encodeToString(union.toDto(before)), AuditJson.encodeToString(union.toDto(after)))
+            }
+            val current = UnionRepository.childrenOf(treeId, unionId).first { it.childId == retiredKey }
+            if (UnionRepository.deleteChild(treeId, unionId, retiredId, current.version) == 0) {
                 throw staleVersion("Child link", entityId)
             }
             val remaining = UnionRepository.childrenOf(treeId, unionId)
-            audit("UnionChild", entityId, AuditAction.DELETE, AuditJson.encodeToString(union.toDto(remaining + link)), null)
+            audit("UnionChild", entityId, AuditAction.DELETE, AuditJson.encodeToString(union.toDto(remaining + current)), null)
         }
 
         private fun moveEvent(event: Event) {
@@ -346,7 +365,7 @@ object PersonMergeService {
         MergeConflict.ANCESTOR_AND_DESCENDANT ->
             "One of these people is an ancestor of the other; the merged person would be their own ancestor"
         MergeConflict.CHILD_LINK_RELATION_DIFFERS ->
-            "Both people are children of the same union with different relations; make them match first"
+            "Both people are children of the same union with different relationships to the same parent; make them match first"
     }
 }
 

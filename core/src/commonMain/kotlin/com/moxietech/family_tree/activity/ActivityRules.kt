@@ -2,6 +2,7 @@ package com.moxietech.family_tree.activity
 
 import com.moxietech.family_tree.domain.AuditAction
 import com.moxietech.family_tree.format.DateText
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -60,8 +61,9 @@ object ActivityRules {
         photoChanged: Boolean = false,
         mergedAway: Boolean = false,
         unreadableDate: Boolean = false,
+        legacyChildLink: Boolean = false,
     ): RevertStatus = when {
-        !isRevertibleKind(entityType, action) || photoChanged || mergedAway || unreadableDate -> RevertStatus.UNSUPPORTED
+        !isRevertibleKind(entityType, action) || photoChanged || mergedAway || unreadableDate || legacyChildLink -> RevertStatus.UNSUPPORTED
         !isLatest -> RevertStatus.SUPERSEDED
         else -> RevertStatus.AVAILABLE
     }
@@ -82,6 +84,22 @@ object ActivityRules {
     }
 
     private val DATE_KEYS = listOf("startDate", "endDate", "date")
+
+    /**
+     * FT-112: whether a child-link entry ([entityId] `{unionId}:{childId}`) was written before
+     * per-parent relationships: the link in either union-shaped snapshot has no `parents`, only
+     * the former family-level `relation`. Its links were discarded (V17) and its relation is never
+     * turned into per-parent entries, so its revert is unavailable.
+     */
+    fun legacyChildLink(entityType: String, entityId: String, before: JsonObject?, after: JsonObject?): Boolean {
+        if (entityType != UNION_CHILD) return false
+        val childId = entityId.substringAfter(':', "").ifEmpty { return false }
+        return listOfNotNull(before, after).any { snapshot ->
+            val children = snapshot["children"] as? JsonArray ?: return@any false
+            val link = children.firstOrNull { ((it as? JsonObject)?.get("childId") as? JsonPrimitive)?.contentOrNull.equals(childId, ignoreCase = true) }
+            link is JsonObject && "parents" !in link
+        }
+    }
 
     /** Whether a person update's snapshots differ in their profile photo. */
     fun photoChanged(before: JsonObject?, after: JsonObject?): Boolean =

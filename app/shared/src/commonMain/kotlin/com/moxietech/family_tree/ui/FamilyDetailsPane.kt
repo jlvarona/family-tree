@@ -189,7 +189,7 @@ private fun ChildrenList(
             // The relation is always written out (never colour or a dash alone); the marked child says so in words.
             val parts = buildList {
                 add(child)
-                add(stringResource(relationName(row.relation ?: ChildRelation.BIRTH)))
+                add(parentRelationsLabel(view.partners, row.link, name))
                 if (row.marked) add(stringResource(Res.string.family_details_marked))
             }
             Column(
@@ -296,7 +296,7 @@ private fun PersonFamilyRow(family: PersonFamilyLink, name: (String?) -> String,
         family.asChild != null -> stringResource(
             Res.string.family_details_child_of,
             others,
-            stringResource(relationName(family.asChild)),
+            parentRelationsLabel(family.otherPartners, family.asChild, name),
         )
         family.otherPartners.isEmpty() -> stringResource(Res.string.family_details_alone, detail)
         else -> stringResource(Res.string.family_details_with, others, detail)

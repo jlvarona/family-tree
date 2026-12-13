@@ -1,5 +1,8 @@
 package com.moxietech.family_tree.server.collaboration
 
+import com.moxietech.family_tree.server.forgetRelationsTo
+import com.moxietech.family_tree.server.relationTo
+import com.moxietech.family_tree.server.toEveryParent
 import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
@@ -193,7 +196,7 @@ class ChangeProposalTest {
         suspend fun union(label: String, a: String, b: String, start: String?, vararg kids: String) {
             val union = UnionService.createUnion(f.treeId, owner, CreateUnionRequest(f.id(a), f.id(b), "MARRIED", startDate = start))
             f.unions[label] = union.id
-            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), "BIRTH"))
+            for (kid in kids) UnionService.addChild(f.treeId, UnionId(union.id), owner, AddUnionChildRequest(f.id(kid), union.toEveryParent("BIRTH")))
         }
         union("G", "gp1", "gp2", "1940", "mum", "aunt")
         union("P", "mum", "dad", "1975", "me", "sib")
@@ -453,7 +456,7 @@ class ChangeProposalTest {
         // A child link between the aunt's union (inside the branch) and loner (outside):
         // the contributor edits uncle live, but it would pull loner into their reach.
         val adopt = client.send(
-            HttpMethod.Post, "${f.path}/unions/${f.union("A")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(f.id("loner"), "ADOPTED")),
+            HttpMethod.Post, "${f.path}/unions/${f.union("A")}/children", Actor.CONTRIBUTOR, encode(AddUnionChildRequest(f.id("loner"), relationTo("ADOPTED", f.id("aunt"), f.id("uncle")))),
         ).decoded<ChangeProposalDto>(HttpStatusCode.Accepted)
         assertEquals("WIDENS_REACH", adopt.reason)
         assertEquals(0L, count("select count(*) from union_child where tree_id = ? and child_id = ?", UUID.fromString(f.tree), UUID.fromString(f.id("loner"))))
@@ -677,6 +680,7 @@ class ChangeProposalTest {
     @Test
     fun `a branch owner can't approve moving facts off a person hidden from the proposer onto people they see`() = api {
         val f = newFamily()
+        forgetRelationsTo(f.treeId, Actor.OWNER.id, f.union("P"), f.id("dad"))
         val p = client.send(HttpMethod.Get, "${f.path}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == f.union("P") }
         // Dropping dad (living, hidden from the contributor) from P: its dates and citations
         // would become readable through mum alone.

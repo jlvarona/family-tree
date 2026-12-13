@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.merge
 
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.Sex
@@ -96,7 +97,7 @@ class PersonMergeTest {
     @Test
     fun siblingsWithTheSameRelationCanMergeButDifferentRelationsConflict() {
         assertEquals(emptySet(), PersonMerge.relationshipConflicts("s", "r", listOf(union("u", "m", "d", "s", "r"))))
-        val mixed = union("u", "m", "d").copy(children = listOf(UnionChildDto("s", "BIRTH"), UnionChildDto("r", "ADOPTED")))
+        val mixed = union("u", "m", "d").copy(children = listOf(UnionChildDto("s", listOf(ParentRelationDto("m", "BIRTH"))), UnionChildDto("r", listOf(ParentRelationDto("m", "ADOPTED")))))
         assertEquals(setOf(MergeConflict.CHILD_LINK_RELATION_DIFFERS), PersonMerge.relationshipConflicts("s", "r", listOf(mixed)))
     }
 
@@ -122,7 +123,7 @@ class PersonMergeTest {
         type = "MARRIED",
         startDate = null,
         endDate = null,
-        children = children.map { UnionChildDto(it, "BIRTH") },
+        children = children.map { child -> UnionChildDto(child, listOfNotNull(partner1, partner2).map { ParentRelationDto(it, "BIRTH") }) },
         version = 1,
     )
 }

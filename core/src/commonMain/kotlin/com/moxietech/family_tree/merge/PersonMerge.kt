@@ -4,6 +4,7 @@ import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.Person
 import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.relationships.ChildLink
+import com.moxietech.family_tree.relationships.ParentRelations
 
 /**
  * The profile fields an owner reconciles when merging two records of one person
@@ -58,7 +59,7 @@ enum class MergeConflict {
     /** One descends from the other through several generations: merging would close an ancestry loop. */
     ANCESTOR_AND_DESCENDANT,
 
-    /** Both are children of the same union with different relations (e.g. birth and adopted). */
+    /** Both are children of the same union with different relationships to the same parent (e.g. birth and adopted). */
     CHILD_LINK_RELATION_DIFFERS,
 }
 
@@ -143,14 +144,15 @@ object PersonMerge {
         val conflicts = LinkedHashSet<MergeConflict>()
         for (union in unions) {
             val partners = listOfNotNull(union.partner1Id, union.partner2Id)
-            val children = union.children.associate { it.childId to it.relation }
+            val children = union.children.associate { it.childId to ParentRelations.linkOf(it) }
             if (survivorId in partners && retiredId in partners) conflicts += MergeConflict.PARTNERS_OF_EACH_OTHER
             if ((survivorId in partners && retiredId in children) || (retiredId in partners && survivorId in children)) {
                 conflicts += MergeConflict.PARENT_AND_CHILD
             }
-            val survivorRelation = children[survivorId]
-            val retiredRelation = children[retiredId]
-            if (survivorRelation != null && retiredRelation != null && survivorRelation != retiredRelation) {
+            val survivorLink = children[survivorId]
+            val retiredLink = children[retiredId]
+            // FT-112: per parent (FT-111); a parent recorded in only one link is kept.
+            if (survivorLink != null && retiredLink != null && childLinksConflict(survivorLink, retiredLink)) {
                 conflicts += MergeConflict.CHILD_LINK_RELATION_DIFFERS
             }
         }

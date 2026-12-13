@@ -1,7 +1,10 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.server.toEveryParent
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.AddUnionChildRequest
+import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.CreateCitationRequest
 import com.moxietech.family_tree.api.CreateEventRequest
@@ -216,8 +219,11 @@ class PersonMergeTest {
         ): UnionDto = post("${path(tree)}/unions", owner, encode(CreateUnionRequest(partner1, partner2, type = "MARRIED", startDate = startDate)))
             .decoded(HttpStatusCode.Created)
 
-        private suspend fun HttpClient.child(tree: String, owner: Actor, unionId: String, childId: String, relation: String = "BIRTH"): UnionDto =
-            post("${path(tree)}/unions/$unionId/children", owner, encode(AddUnionChildRequest(childId, relation))).decoded(HttpStatusCode.Created)
+        private suspend fun HttpClient.child(tree: String, owner: Actor, unionId: String, childId: String, relation: String = "BIRTH"): UnionDto {
+            val union = get("${path(tree)}/unions", owner).decoded<List<UnionDto>>().single { it.id == unionId }
+            return post("${path(tree)}/unions/$unionId/children", owner, encode(AddUnionChildRequest(childId, union.toEveryParent(relation))))
+                .decoded(HttpStatusCode.Created)
+        }
 
         private suspend fun HttpClient.newFamily(tree: String, owner: Actor): Family {
             val mum = person(tree, owner, "Carmen")
@@ -357,7 +363,11 @@ class PersonMergeTest {
         assertEquals(f.parents.version, parents.version, "the union row itself is unchanged")
         // Her marriage keeps its ID, type, dates and child, with the survivor as partner and a new version.
         val marriage = unions.getValue(f.marriage.id)
-        assertEquals(f.marriage.copy(partner1Id = f.ana.id, version = f.marriage.version + 1), marriage)
+        // FT-112: the child's relationship to her is now recorded to the survivor.
+        val retargeted = f.marriage.children.map { child ->
+            child.copy(parents = child.parents.map { if (it.parentId == f.anaDup.id) it.copy(parentId = f.ana.id) else it })
+        }
+        assertEquals(f.marriage.copy(partner1Id = f.ana.id, version = f.marriage.version + 1, children = retargeted), marriage)
 
         // Her event, citation and member link point at the survivor, with the same IDs.
         val events = client.get("${path(f.tree)}/people/${f.ana.id}/events", Actor.OWNER).decoded<List<EventDto>>()
@@ -421,7 +431,7 @@ class PersonMergeTest {
         val after = client.get("${path(f.tree)}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == adoptive.id }
         val moved = after.children.single()
         assertEquals(f.ana.id, moved.childId)
-        assertEquals("ADOPTED", moved.relation)
+        assertEquals(listOf(ParentRelationDto(guardian.id, "ADOPTED")), moved.parents, "the relationship moves with the link")
         assertTrue(moved.version > oldVersion, "child-link versions come from the V5 sequence")
         assertEquals(1, count(
             "select count(*) from audit_log where tree_id = ? and entity_type = 'UnionChild' and entity_id = ? and action = 'UPDATE'",
@@ -431,6 +441,61 @@ class PersonMergeTest {
         assertError(
             client.send(HttpMethod.Delete, "${path(f.tree)}/unions/${adoptive.id}/children/${f.anaDup.id}?version=$oldVersion", Actor.OWNER),
             HttpStatusCode.NotFound, context = "old link key",
+        )
+    }
+
+    @Test
+    fun `relationships recorded to a merged parent move to the survivor, and a shared family keeps every entry`() = api {
+        val f = family()
+        // grandchild is the biological child of anaDup and spouse; after the merge, of ana and spouse.
+        client.post(mergePath(f.tree), Actor.OWNER, encode(f.request())).decoded<MergePeopleResponse>()
+        val unions = client.get("${path(f.tree)}/unions", Actor.OWNER).decoded<List<UnionDto>>()
+        val marriage = unions.single { it.id == f.marriage.id }
+        assertEquals(f.ana.id, marriage.partner1Id)
+        assertEquals(
+            listOf(ParentRelationDto(f.ana.id, "BIRTH"), ParentRelationDto(f.spouse.id, "BIRTH")),
+            marriage.children.single().parents,
+            "no relationship lands on anyone else or disappears",
+        )
+    }
+
+    @Test
+    fun `two children of one family merge their relationships, and a contradiction is a 409`() = api {
+        val f = family()
+        val guardian = client.person(f.tree, Actor.OWNER, "Rosa")
+        val other = client.person(f.tree, Actor.OWNER, "Tomás")
+        val family = client.union(f.tree, Actor.OWNER, guardian.id, other.id)
+        // ana: foster child of the guardian; anaDup: nothing recorded to the guardian, step child of the other.
+        client.post("${path(f.tree)}/unions/${family.id}/children", Actor.OWNER, encode(AddUnionChildRequest(f.ana.id, listOf(ParentRelationDto(guardian.id, "FOSTER")))))
+            .decoded<UnionDto>(HttpStatusCode.Created)
+        val withDup = client.post(
+            "${path(f.tree)}/unions/${family.id}/children", Actor.OWNER,
+            encode(AddUnionChildRequest(f.anaDup.id, listOf(ParentRelationDto(other.id, "STEP")))),
+        ).decoded<UnionDto>(HttpStatusCode.Created)
+
+        // A contradiction first: anaDup also recorded as the guardian's adopted child.
+        val dupLink = withDup.children.single { it.childId == f.anaDup.id }
+        val contradicting = client.send(
+            HttpMethod.Put, "${path(f.tree)}/unions/${family.id}/children/${f.anaDup.id}", Actor.OWNER,
+            encode(UpdateUnionChildRequest(listOf(ParentRelationDto(guardian.id, "ADOPTED"), ParentRelationDto(other.id, "STEP")), dupLink.version)),
+        ).decoded<UnionDto>()
+        assertError(
+            client.post(mergePath(f.tree), Actor.OWNER, encode(f.request())),
+            HttpStatusCode.Conflict,
+            "Both people are children of the same union with different relationships to the same parent; make them match first",
+            "contradiction",
+        )
+        // Back to nothing recorded to the guardian: the merge keeps both entries on ana's link.
+        val again = contradicting.children.single { it.childId == f.anaDup.id }
+        client.send(
+            HttpMethod.Put, "${path(f.tree)}/unions/${family.id}/children/${f.anaDup.id}", Actor.OWNER,
+            encode(UpdateUnionChildRequest(listOf(ParentRelationDto(other.id, "STEP")), again.version)),
+        ).decoded<UnionDto>()
+        client.post(mergePath(f.tree), Actor.OWNER, encode(f.request())).decoded<MergePeopleResponse>()
+        val merged = client.get("${path(f.tree)}/unions", Actor.OWNER).decoded<List<UnionDto>>().single { it.id == family.id }
+        assertEquals(
+            listOf(f.ana.id to listOf(ParentRelationDto(guardian.id, "FOSTER"), ParentRelationDto(other.id, "STEP"))),
+            merged.children.map { it.childId to it.parents },
         )
     }
 

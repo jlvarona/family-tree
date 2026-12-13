@@ -9,7 +9,6 @@ import com.moxietech.family_tree.api.UpdateUnionChildRequest
 import com.moxietech.family_tree.api.UpdateUnionRequest
 import com.moxietech.family_tree.domain.AccountId
 import com.moxietech.family_tree.domain.AuditAction
-import com.moxietech.family_tree.domain.ChildRelation
 import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.Union
@@ -17,12 +16,14 @@ import com.moxietech.family_tree.domain.UnionChild
 import com.moxietech.family_tree.domain.UnionId
 import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.relationships.ParentRelations
 import com.moxietech.family_tree.relationships.RelationshipProblem
 import com.moxietech.family_tree.relationships.UnionKinds
 import com.moxietech.family_tree.server.collaboration.ChangeProposalRepository
 import com.moxietech.family_tree.server.collaboration.ChangeProposalViews
 import com.moxietech.family_tree.server.errors.ForbiddenException
 import com.moxietech.family_tree.server.graph.RelationshipChecks.toException
+import com.moxietech.family_tree.server.graph.RelationshipChecks.toStored
 import kotlinx.serialization.json.JsonPrimitive
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
@@ -238,7 +239,7 @@ object UnionService {
         mode: WriteMode,
     ): WriteOutcome<UnionDto> {
         TreeService.getTreeForEditor(treeId, callerAccountId)
-        childRelation(request.relation)
+        RelationshipChecks.requireKnownRelations(request.parents)
         val unionUuid = parseUuidField("unionId", unionId.value)
         val requestId = WriteRequests.requestUuid(request.requestId)
         // The duplicate check runs after the transaction has rolled back, so the 409
@@ -275,7 +276,7 @@ object UnionService {
     ): WriteOutcome<UnionDto> {
         TreeService.getTreeForEditor(treeId, callerAccountId)
         val valid = validUnion(request.union)
-        childRelation(request.relation)
+        RelationshipChecks.requireKnownRelations(request.parents)
         val childUuid = parseUuidField("childId", request.childId)
         if (childUuid in valid.partners) throw RelationshipProblem.SAME_PERSON.toException()
         val requestId = WriteRequests.requestUuid(request.requestId)
@@ -313,13 +314,9 @@ object UnionService {
         throw e
     }
 
-    private fun childRelation(raw: String): ChildRelation = runCatching { ChildRelation.valueOf(raw) }.getOrElse {
-        throw ValidationException(listOf("Unknown child relation '$raw'"))
-    }
-
     /** The child-link create inside a write transaction [scope] began (live, proposal or approved replay). */
     internal fun addChildIn(scope: WriteScope, treeUuid: Uuid, unionUuid: Uuid, request: AddUnionChildRequest): WriteOutcome<UnionDto> {
-        val relation = childRelation(request.relation)
+        RelationshipChecks.requireKnownRelations(request.parents)
         // Resolve the union before parsing the body's child ID: a missing union
         // stays a 404 even when childId is malformed (PR #3).
         val union = TreeScopedLookups.requireUnion(treeUuid, unionUuid)
@@ -331,8 +328,10 @@ object UnionService {
         if (UnionRepository.findChild(treeUuid, unionUuid, childUuid) != null) {
             throw ConflictException("This person is already a child of union $unionUuid", ApiErrorCodes.DUPLICATE_CHILD_LINK)
         }
+        // FT-112: each relationship names a partner of this family (read once the branch allows it).
+        val link = RelationshipChecks.readParents(union.partnerUuids(), request.parents)
         // FT-113: the same person twice, a cycle, or a third biological parent unconfirmed.
-        RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, relation, request.confirmBiologicalParents)
+        RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, link, request.confirmBiologicalParents)
         return scope.tentatively({
             ProposalDraft(ProposalOperation.ADD_CHILD, unionUuid.toString(), null, ProposalPayloads.of(request))
         }) {
@@ -340,7 +339,7 @@ object UnionService {
                 treeId = treeUuid,
                 unionId = unionUuid,
                 childId = childUuid,
-                relation = relation,
+                parents = link.toStored(),
             )
             GraphGeneration.advance(treeUuid)
             // Attaching an existing person (and their descendants) below a union is how a
@@ -428,7 +427,8 @@ object UnionService {
         // FT-113: new partners must not be the family's children or below them, nor give a
         // biological child a third biological parent unless confirmed.
         val partners = listOfNotNull(partner1Uuid, partner2Uuid)
-        if (partners.toSet() != before.partnerUuids().toSet()) RelationshipChecks.requirePartners(scope, treeUuid, unionUuid, partners, request.confirmBiologicalParents)
+        // FT-112: and a partner with a relationship recorded to a child never leaves.
+        if (partners.toSet() != before.partnerUuids().toSet()) RelationshipChecks.requirePartners(treeUuid, unionUuid, partners)
         return scope.tentatively({
             ProposalDraft(ProposalOperation.UPDATE_UNION, unionUuid.toString(), before.version, ProposalPayloads.of(request))
         }) {
@@ -462,7 +462,7 @@ object UnionService {
     }
 
     /**
-     * FT-001: changes how [childId] belongs to [unionId] (the relation). FT-012: the
+     * FT-001: changes how [childId] belongs to [unionId] (FT-112: its relationship to each parent). FT-012: the
      * caller needs live access to a partner or the child. The union and child are the link's identity, taken from the path and
      * resolved inside [treeId]; a link that doesn't exist there is a 404. A
      * version that is no longer the link's stored one is a 409 that changes
@@ -513,21 +513,22 @@ object UnionService {
         val link = UnionRepository.findChild(treeUuid, unionUuid, childUuid)
             ?: throw NotFoundException("No child $childUuid in union $unionUuid")
         scope.requireRelationship(union.partnerUuids() + childUuid)
-        // FT-012: the body's relation only once the branch allows the change.
-        val relation = childRelation(request.relation)
+        // FT-012: the body's relationships only once the branch allows the change.
+        RelationshipChecks.requireKnownRelations(request.parents)
         val entityId = "$unionUuid:$childUuid"
         if (link.version != request.version) throw staleVersion("Child link", entityId)
-        // FT-113: becoming biological can give the child a third biological parent.
-        if (relation != link.relation) {
-            RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, relation, request.confirmBiologicalParents, relinking = true)
-        }
+        val relationships = RelationshipChecks.readParents(union.partnerUuids(), request.parents)
+        // FT-113: becoming biological to a parent can give the child a third biological parent.
+        RelationshipChecks.requireChildLink(
+            scope, treeUuid, unionUuid, childUuid, relationships, request.confirmBiologicalParents, previous = ParentRelations.linkOf(link),
+        )
         return scope.tentatively({
             ProposalDraft(ProposalOperation.UPDATE_CHILD, entityId, link.version, ProposalPayloads.of(request))
         }) {
-            if (!UnionRepository.updateChild(treeUuid, unionUuid, childUuid, request.version, relation)) {
+            if (!UnionRepository.updateChild(treeUuid, unionUuid, childUuid, request.version, relationships.toStored())) {
                 throw staleVersion("Child link", entityId)
             }
-            // Every relation counts today, but the relation is part of the edge (FT-010).
+            // Every relation counts today, but the relationships are part of the edge (FT-010).
             GraphGeneration.advance(treeUuid)
             // Every relation counts in a branch, so this can't widen anyone's reach;
             // checked anyway so a future relation rule can't skip it.

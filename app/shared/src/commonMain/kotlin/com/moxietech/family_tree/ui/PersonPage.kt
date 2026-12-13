@@ -166,6 +166,7 @@ import family_tree.app.shared.generated.resources.private_detail
 import family_tree.app.shared.generated.resources.private_person
 import family_tree.app.shared.generated.resources.relation_adopted
 import family_tree.app.shared.generated.resources.relation_foster
+import family_tree.app.shared.generated.resources.relation_not_specified
 import family_tree.app.shared.generated.resources.relation_step
 import family_tree.app.shared.generated.resources.retry
 import family_tree.app.shared.generated.resources.show_in_tree
@@ -955,8 +956,9 @@ private fun statusLabel(status: PersonStatus): StringResource = when (status) {
     PersonStatus.DECEASED -> Res.string.deceased
 }
 
-/** Birth links aren't labelled; the others say how the child belongs to the union. */
+/** Birth links aren't labelled; the others say how the child is related to that parent (FT-112). */
 internal fun relationLabel(relation: String): StringResource? = when (relation) {
+    RelativeLink.NOT_SPECIFIED -> Res.string.relation_not_specified
     ChildRelation.ADOPTED.name -> Res.string.relation_adopted
     ChildRelation.STEP.name -> Res.string.relation_step
     ChildRelation.FOSTER.name -> Res.string.relation_foster
