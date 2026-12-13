@@ -318,9 +318,13 @@ class FamilyTreeControllerTest {
         val removalErrors = ArrayDeque<Throwable>()
         var queueRemoval = false
 
+        /** When set, a removal waits for it before answering (a removal still being sent). */
+        var removalGate: CompletableDeferred<Unit>? = null
+
         /** Removes the union from the graph, as the server would, so a reload shows it. */
         override suspend fun deleteUnion(treeId: String, unionId: String, version: Long): WriteResult<Unit> {
             calls += "deleteUnion:$unionId:v$version"
+            removalGate?.await()
             removalErrors.removeFirstOrNull()?.let { throw it }
             if (queueRemoval) return queued("DELETE_UNION")
             graph = graph.copy(unions = graph.unions.filter { it.id != unionId })
@@ -330,6 +334,7 @@ class FamilyTreeControllerTest {
         /** Removes only the child's link; every person stays. */
         override suspend fun deleteChild(treeId: String, unionId: String, childId: String, version: Long): WriteResult<Unit> {
             calls += "deleteChild:$unionId:$childId:v$version"
+            removalGate?.await()
             removalErrors.removeFirstOrNull()?.let { throw it }
             if (queueRemoval) return queued("DELETE_CHILD")
             graph = graph.copy(
@@ -3664,6 +3669,129 @@ class FamilyTreeControllerTest {
         runCurrent()
         assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "same tree screen, same layout")
         assertFalse(controller.hasOpenLayer(), "a hidden panel is not something Back closes")
+    }
+
+    // --- FT-143: selecting a target shows the hidden side panel ----------------------------
+
+    @Test
+    fun selectingAPersonFamilyOrChildLineShowsTheHiddenPanel() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        fun collapsed() = controller.state.value.treeScreen!!.sidebarCollapsed
+
+        controller.hideSidebar()
+        controller.selectPerson("kid")
+        assertFalse(collapsed(), "a person")
+        assertEquals("kid", controller.state.value.treeScreen!!.selectedPersonId)
+
+        controller.hideSidebar()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        assertFalse(collapsed(), "a family junction")
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen!!.selectedFamily)
+
+        controller.hideSidebar()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        assertFalse(collapsed(), "a child's line")
+
+        // The non-canvas entry point: a family chosen from the selected person's Families list.
+        controller.hideSidebar()
+        controller.openFamilyDetails(CanvasTarget.Family("u1"))
+        assertFalse(collapsed(), "a family from a list")
+        assertEquals(CanvasTarget.Family("u1"), controller.state.value.treeScreen!!.selectedFamily)
+    }
+
+    @Test
+    fun selectingTheSameTargetAgainShowsTheHiddenPanel() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.hideSidebar()
+        controller.selectPerson("kid")
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "the same person again")
+
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.hideSidebar()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "the same family again")
+    }
+
+    @Test
+    fun deselectingBackOrAnUnknownFamilyLeaveThePanelHidden() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.hideSidebar()
+
+        controller.selectFamily(CanvasTarget.Family("gone"))
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed, "an unknown family selects nothing")
+        assertTrue(controller.closeTopPane(), "Back clears the family")
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed)
+        assertTrue(controller.closeTopPane(), "then the person")
+        assertNull(controller.state.value.treeScreen!!.selectedPersonId)
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed)
+
+        controller.selectPerson("kid")
+        controller.hideSidebar()
+        controller.selectPerson(null) // empty canvas
+        controller.selectFamily(null)
+        assertTrue(controller.state.value.treeScreen!!.sidebarCollapsed)
+    }
+
+    @Test
+    fun aRemovalBeingSentKeepsTheSelectionAndThePanelAsTheyAre() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val gate = CompletableDeferred<Unit>()
+        api.removalGate = gate
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.confirmRemoval()
+        runCurrent()
+        assertTrue(controller.removal()!!.sending)
+        controller.hideSidebar()
+
+        controller.selectPerson("mum")
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        val screen = controller.state.value.treeScreen!!
+        assertTrue(screen.sidebarCollapsed, "a selection refused while sending opens nothing")
+        assertNull(screen.selectedPersonId)
+        assertEquals(CanvasTarget.Family("u1"), screen.selectedFamily)
+        gate.complete(Unit)
+        runCurrent()
+    }
+
+    @Test
+    fun anAskedRemovalIsDroppedForAnotherTargetWhichShowsThePanel() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.selectFamily(CanvasTarget.Family("u1"))
+        controller.askRemoval(RemovalTarget.Child("u1", "kid"))
+        controller.hideSidebar()
+        controller.selectPerson("dad")
+        assertNull(controller.removal(), "nothing is removed; the question belonged to the family")
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed)
+        assertTrue(api.calls.none { it.startsWith("deleteChild") })
+    }
+
+    @Test
+    fun selectingWithAHiddenDraftShowsTheSameDraftAndSavesNothing() = runTest {
+        api.graph = graphOf(listOf("mum", "dad", "kid"), unionOf("u1", "mum", "dad", "kid"))
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        val draft = controller.state.value.editor!!
+        controller.hideSidebar()
+
+        controller.selectPerson("kid")
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed, "the panel comes back, with the draft in it")
+        assertEquals(draft, controller.state.value.editor, "never replaced or changed")
+
+        controller.hideSidebar()
+        controller.selectFamily(CanvasTarget.ChildLink("u1", "kid"))
+        assertFalse(controller.state.value.treeScreen!!.sidebarCollapsed)
+        assertEquals(draft, controller.state.value.editor)
+        assertTrue(api.calls.none { it.startsWith("createUnion") || it.startsWith("addChild") })
     }
 
     // --- FT-141: the account's date format ------------------------------------------------
