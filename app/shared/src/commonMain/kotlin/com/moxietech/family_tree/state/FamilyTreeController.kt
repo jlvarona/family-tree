@@ -417,7 +417,11 @@ class FamilyTreeController(
         }
         if (_state.value.removal?.sending == true) return
         _state.update { it.copy(removal = null) }
-        updateTreeScreen(null) { it.copy(selectedPersonId = personId, selectedFamily = null) }
+        // FT-143: choosing someone shows the side panel if it was hidden (an open draft takes its
+        // place, unchanged); deselecting leaves the panel as it is.
+        updateTreeScreen(null) {
+            it.copy(selectedPersonId = personId, selectedFamily = null, sidebarCollapsed = it.sidebarCollapsed && personId == null)
+        }
     }
 
     /**
@@ -425,6 +429,8 @@ class FamilyTreeController(
      * or [CanvasTarget.ChildLink]; null deselects). It is highlighted, and FT-120 shows its
      * family details in the side panel's place; the selected person stays. While the editor
      * waits for the other parent picked on the tree, a family of the parent fills that choice.
+     * FT-143: choosing a family shows the side panel if it was hidden; an unknown family, a
+     * removal being sent and deselecting change nothing about it.
      */
     fun selectFamily(target: CanvasTarget?) {
         if (target is CanvasTarget.Person) return selectPerson(target.personId)
@@ -448,7 +454,8 @@ class FamilyTreeController(
         if (!known || _state.value.removal?.sending == true) return
         // FT-120: a removal being confirmed belongs to the family it was asked on.
         if (target != screen.selectedFamily) _state.update { it.copy(removal = null) }
-        updateTreeScreen(screen.instance) { it.copy(selectedFamily = target) }
+        // FT-143: a family or child's line chosen (again, too) shows the hidden side panel; deselecting doesn't.
+        updateTreeScreen(screen.instance) { it.copy(selectedFamily = target, sidebarCollapsed = it.sidebarCollapsed && target == null) }
     }
 
     // --- FT-120: family details and removing relationships --------------------------------

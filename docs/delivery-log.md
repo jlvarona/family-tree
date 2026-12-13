@@ -9,6 +9,44 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — FT-143 Open the side panel when a tree target is selected
+
+Status: **Done** on `claude/FT-143-panel-on-selection`.
+
+- **Cause.** FT-129's `TreeScreen.sidebarCollapsed` was cleared only by *Show panel*, a
+  flow starting, a pick on the tree and a Back that left a draft open. `selectPerson` and
+  `selectFamily` changed the selection under a hidden panel, so after *Hide panel* a
+  chosen card or family stayed out of sight (E11 report).
+- **Fix.** Both now clear the flag whenever they select something: a person, a family
+  junction or a child's line, by pointer, keyboard or screen reader on the canvas, from the
+  selected person's *Families* list (`openFamilyDetails`) or relatives list, and also the
+  target already selected. Deselecting (empty canvas, the phone sheet dismissed, `null`),
+  Back unwinding the family and then the person, an unknown family and a selection
+  refused while a removal is being sent change nothing about the panel. A confirmation
+  asked on a family is dropped for another target, as before, and nothing is removed.
+  With a hidden draft a selection shows the panel with that draft unchanged (it keeps the
+  panel's place, as in FT-129), never replacing or saving it; pick-on-tree rules are
+  unchanged. Focus stays where the user chose (only *Hide/Show* move it), and the viewport,
+  selection and phone sheets behave as before (phones have no side panel).
+- **Tests.** `FamilyTreeControllerTest` (FT-143 section): each target kind and the list
+  entry point show the panel; reselecting does; deselecting, Back and an unknown family
+  don't; a removal being sent keeps selection and panel; an asked removal is dropped for
+  another target; a hidden draft is shown unchanged with no write. A new
+  `removalGate` in the fake API holds a removal in flight. `WideSidePanelTest`
+  (rendered, 1280 × 800): hide the panel, click a card, it returns with that person;
+  hide again, activate a family target as the keyboard or a screen reader does, it returns
+  with the family; deselecting leaves it hidden. The five "shows the panel" tests fail
+  without the fix.
+- **Verification.** `gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest` passed: shared JVM 482, Android host 403, Wasm browser 391, none
+  failed or skipped. Browser (Chrome, Windows, local stack, a test tree; nothing written):
+  with the panel hidden each time, a pointer click on a card brought it back with that person,
+  as did clicking the already-selected card again and pressing Enter on a card focused with
+  Tab (focus stayed on the card), and a click on a family junction brought back its family
+  details; a click on empty canvas and Escape clearing the selection left it hidden. Not
+  checked: a child's line in the browser (rendered and controller tests cover it), Android
+  and iOS (no side panel there; sheets unchanged).
+
 ## 2026-12-11 — FT-146 Restore photo display and verify the media path end to end
 
 Status: **Done** on `claude/FT-146-photo-display`.
@@ -4353,7 +4391,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (61)** · **In progress (1)** · **To do (22)** · **Blocked (0)** · **Draft (12)**
+**Done (62)** · **In progress (1)** · **To do (21)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4418,7 +4456,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Done |
 | — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
 | — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Done |
-| 17 | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | To do |
+| — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Done |
 | 18 | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | To do |
 | 19 | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | To do |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
@@ -6446,7 +6484,7 @@ stories are reused, with six new stories completing the scope.
 | Report | Delivery stories | Verification so far |
 | --- | --- | --- |
 | A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
-| Selecting something should reopen the hidden side panel | FT-143 | Controller selection changes do not clear the collapsed state |
+| Selecting something should reopen the hidden side panel | FT-143 | **Fixed (2026-12-12):** selecting a person, family or child line shows the hidden panel; deselecting and Back don't |
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
 | Photos cannot be shown | FT-146 | **Fixed (2026-12-11):** a server started without the local store's key pair signed photo links with a `~/.aws` profile's key, which the store refused; the server now shares `.env` with the store, never uses a profile for it, and warns at startup. Reproduced and re-checked in Chrome |
@@ -6499,11 +6537,13 @@ As a user building a blended family, I can describe and see each child's relatio
 
 #### FT-143 — Open the side panel when a tree target is selected
 
-`To do · P2 · #17 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
+`Done · P2 · E11` · **Depends on:** FT-129; no dependency on per-parent changes.
 
 Reported: after hiding the side panel, selecting something leaves it closed.
 
 Code inspection confirms selectPerson/selectFamily update selection without clearing sidebarCollapsed.
+
+**Outcome (2026-12-12):** a person, family junction or child's line chosen by pointer, keyboard or a list now shows the hidden panel (also the one already chosen); deselecting, Back, an unknown family and a selection refused while a removal is sent leave it hidden; a hidden draft is shown unchanged. See the [2026-12-12 session entry](#2026-12-12--ft-143-open-the-side-panel-when-a-tree-target-is-selected).
 
 **Acceptance criteria:**
 - Selecting a person, family junction or child line opens the panel with the appropriate content, including selecting the already-selected target again.
