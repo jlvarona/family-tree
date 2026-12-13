@@ -80,15 +80,27 @@ object UnionRepository {
     }
 
     /**
-     * FT-112: moves every parent row of [unionId]'s links held by [from] to [to] (a person
-     * merge; the union's partner position moves in the same transaction). Link versions don't
-     * change here: the merge audits the union's change.
+     * FT-112: a merge records [from]'s relationships in this union's child links to [to] instead.
+     * Each affected link gets a fresh sequence version (the one version covers its parent entries,
+     * so a request or proposal prepared before the merge is stale); returns those links' child IDs.
      */
-    fun replaceParent(treeId: Uuid, unionId: Uuid, from: Uuid, to: Uuid): Int = transaction {
+    fun replaceParent(treeId: Uuid, unionId: Uuid, from: Uuid, to: Uuid): List<Uuid> = transaction {
+        val children = UnionChildParentTable.selectAll().where {
+            (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and
+                (UnionChildParentTable.parentId eq from)
+        }.map { it[UnionChildParentTable.childId] }.distinct()
+        if (children.isEmpty()) return@transaction emptyList()
         UnionChildParentTable.update({
             (UnionChildParentTable.treeId eq treeId) and (UnionChildParentTable.unionId eq unionId) and
                 (UnionChildParentTable.parentId eq from)
         }) { it[UnionChildParentTable.parentId] = to }
+        for (child in children) {
+            val next = nextChildVersion()
+            UnionChildTable.update({
+                (UnionChildTable.treeId eq treeId) and (UnionChildTable.unionId eq unionId) and (UnionChildTable.childId eq child)
+            }) { it[UnionChildTable.version] = next }
+        }
+        children
     }
 
     fun insert(

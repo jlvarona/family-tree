@@ -363,9 +363,12 @@ class PersonMergeTest {
         assertEquals(f.parents.version, parents.version, "the union row itself is unchanged")
         // Her marriage keeps its ID, type, dates and child, with the survivor as partner and a new version.
         val marriage = unions.getValue(f.marriage.id)
-        // FT-112: the child's relationship to her is now recorded to the survivor.
+        // FT-112: the child's relationship to her is now recorded to the survivor, under a new link version.
         val retargeted = f.marriage.children.map { child ->
             child.copy(parents = child.parents.map { if (it.parentId == f.anaDup.id) it.copy(parentId = f.ana.id) else it })
+        }.zip(marriage.children) { expected, stored ->
+            assertTrue(stored.version > expected.version, "the retargeted link's version advanced")
+            expected.copy(version = stored.version)
         }
         assertEquals(f.marriage.copy(partner1Id = f.ana.id, version = f.marriage.version + 1, children = retargeted), marriage)
 
@@ -385,7 +388,7 @@ class PersonMergeTest {
         // One entry for the decision and one per changed row, all in this transaction.
         val audits = auditsSince(f.tree, knownAudits)
         val byKey = audits.associateBy { Triple(it.entityType, it.entityId, it.action) }
-        assertEquals(8, audits.size, audits.joinToString("\n"))
+        assertEquals(9, audits.size,audits.joinToString("\n"))
         val decision = byKey.getValue(Triple("PersonMerge", "${f.ana.id}:${f.anaDup.id}", "CREATE"))
         assertNull(decision.before)
         val decided = json.parseToJsonElement(decision.after!!) as JsonObject
@@ -406,6 +409,11 @@ class PersonMergeTest {
             json.parseToJsonElement(byKey.getValue(Triple("Union", f.marriage.id, "UPDATE")).after!!),
         )
         assertNotNull(byKey[Triple("UnionChild", "${f.parents.id}:${f.anaDup.id}", "DELETE")])
+        // The retargeted link has its own entry, so its history shows the version change.
+        assertEquals(
+            AuditJson.encodeToJsonElement(marriage),
+            json.parseToJsonElement(byKey.getValue(Triple("UnionChild", "${f.marriage.id}:${f.grandchild.id}", "UPDATE")).after!!),
+        )
         assertEquals(
             AuditJson.encodeToJsonElement(events.single()),
             json.parseToJsonElement(byKey.getValue(Triple("Event", f.anaDupBirth.id, "UPDATE")).after!!),
@@ -448,7 +456,17 @@ class PersonMergeTest {
     fun `relationships recorded to a merged parent move to the survivor, and a shared family keeps every entry`() = api {
         val f = family()
         // grandchild is the biological child of anaDup and spouse; after the merge, of ana and spouse.
+        val versionBefore = f.marriage.children.single().version
         client.post(mergePath(f.tree), Actor.OWNER, encode(f.request())).decoded<MergePeopleResponse>()
+        // PR #82 review: the link's entries changed, so its version did; a full replacement prepared
+        // before the merge (here leaving every parent Not specified) is stale, not applied.
+        assertError(
+            client.send(
+                HttpMethod.Put, "${path(f.tree)}/unions/${f.marriage.id}/children/${f.grandchild.id}", Actor.OWNER,
+                encode(UpdateUnionChildRequest(emptyList(), versionBefore)),
+            ),
+            HttpStatusCode.Conflict, context = "pre-merge version",
+        )
         val unions = client.get("${path(f.tree)}/unions", Actor.OWNER).decoded<List<UnionDto>>()
         val marriage = unions.single { it.id == f.marriage.id }
         assertEquals(f.ana.id, marriage.partner1Id)

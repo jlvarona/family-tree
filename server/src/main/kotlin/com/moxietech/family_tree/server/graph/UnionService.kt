@@ -328,8 +328,10 @@ object UnionService {
         if (UnionRepository.findChild(treeUuid, unionUuid, childUuid) != null) {
             throw ConflictException("This person is already a child of union $unionUuid", ApiErrorCodes.DUPLICATE_CHILD_LINK)
         }
-        // FT-112: each relationship names a partner of this family (read once the branch allows it).
-        val link = RelationshipChecks.readParents(union.partnerUuids(), request.parents)
+        // FT-112: each relationship names a partner of this family (read once the branch allows it),
+        // as the partners are under the relationships lock, so none leaves before this commits.
+        val partners = RelationshipChecks.lockedPartners(treeUuid, unionUuid, union.partnerUuids())
+        val link = RelationshipChecks.readParents(partners, request.parents)
         // FT-113: the same person twice, a cycle, or a third biological parent unconfirmed.
         RelationshipChecks.requireChildLink(scope, treeUuid, unionUuid, childUuid, link, request.confirmBiologicalParents)
         return scope.tentatively({
@@ -517,7 +519,8 @@ object UnionService {
         RelationshipChecks.requireKnownRelations(request.parents)
         val entityId = "$unionUuid:$childUuid"
         if (link.version != request.version) throw staleVersion("Child link", entityId)
-        val relationships = RelationshipChecks.readParents(union.partnerUuids(), request.parents)
+        val partners = RelationshipChecks.lockedPartners(treeUuid, unionUuid, union.partnerUuids())
+        val relationships = RelationshipChecks.readParents(partners, request.parents)
         // FT-113: becoming biological to a parent can give the child a third biological parent.
         RelationshipChecks.requireChildLink(
             scope, treeUuid, unionUuid, childUuid, relationships, request.confirmBiologicalParents, previous = ParentRelations.linkOf(link),

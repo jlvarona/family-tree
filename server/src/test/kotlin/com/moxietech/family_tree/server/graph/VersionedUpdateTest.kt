@@ -493,7 +493,14 @@ class VersionedUpdateTest {
                         st.executeQuery().close()
                     }
                     val pending = List(2) { async { client.put(u.path, Actor.OWNER, u.body(u.version)) } }
-                    awaitBlockedUpdates(u.table, count = 2)
+                    if (u.table == "union_child") {
+                        // PR #82 review: child-link writers hold the tree's relationships lock, so
+                        // the second waits for it behind the first, which waits on the row.
+                        awaitBlockedUpdates(u.table, count = 1)
+                        awaitBlockedOn("pg_advisory_xact_lock(", count = 1)
+                    } else {
+                        awaitBlockedUpdates(u.table, count = 2)
+                    }
                     lock.rollback()
                     withTimeout(10_000) { pending.awaitAll() }
                 } finally {
@@ -571,10 +578,20 @@ class VersionedUpdateTest {
         val response = lockedRace(
             table = "union_child", keyWhere = first.keyWhere, keyArgs = first.keyArgs,
             blocked = { client.put(first.path, Actor.OWNER, first.body(first.version)) },
+            // Child-link writes serialize on the relationships lock (PR #82 review), so the sibling
+            // changes underneath as a writer outside that lock would, committed while child 1 waits.
             whileBlocked = {
-                client.put(
-                    "$t/unions/${f.union.id}/children/${sibling.id}", Actor.OWNER, encode(UpdateUnionChildRequest(f.union.toEveryParent("FOSTER"), siblingVersion)),
-                ).bodyWithStatus(HttpStatusCode.OK)
+                dataSource.connection.use { c ->
+                    c.prepareStatement("update union_child_parent set relation = 'FOSTER' where union_id = ? and child_id = ?").use { st ->
+                        st.setObject(1, UUID.fromString(f.union.id)); st.setObject(2, UUID.fromString(sibling.id)); st.executeUpdate()
+                    }
+                    c.prepareStatement(
+                        "update union_child set version = nextval('union_child_version_seq') where union_id = ? and child_id = ? and version = ?",
+                    ).use { st ->
+                        st.setObject(1, UUID.fromString(f.union.id)); st.setObject(2, UUID.fromString(sibling.id)); st.setLong(3, siblingVersion)
+                        check(st.executeUpdate() == 1)
+                    }
+                }
             },
         )
         val body = json.parseToJsonElement(response.bodyWithStatus(HttpStatusCode.OK))
@@ -623,6 +640,11 @@ class VersionedUpdateTest {
     }
 
     /** Waits, at most 10 s, until [count] other sessions are waiting on a lock in an UPDATE of [table]. */
+    private suspend fun awaitBlockedOn(pattern: String, count: Int) = withTimeout(10_000) {
+        val sql = "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike ?"
+        while (dataSource.query(sql, "%$pattern%")!!.toLong() < count) delay(25)
+    }
+
     private suspend fun awaitBlockedUpdates(table: String, count: Int) = withTimeout(10_000) {
         val sql = """
             select count(*) from pg_stat_activity

@@ -66,6 +66,8 @@ import io.ktor.server.testing.testApplication
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.AfterClass
@@ -621,6 +623,48 @@ class OneStepFamilySaveTest {
         // A revert puts the earlier partners back (loner had nothing recorded).
         ActivityService.revert(f.treeId, auditId(f, "Union", solo.id), Actor.OWNER.id)
         assertEquals(f.id("loner"), client.unions(f, Actor.OWNER).single { it.id == solo.id }.partner1Id)
+    }
+
+    @Test
+    fun `a relationship edit waits for a partner change and never records a relationship to a partner who left`() = api {
+        val f = newFamily()
+        val solo = client.createUnion(f, Actor.OWNER, CreateUnionRequest(f.id("mum"), f.id("loner"), "UNKNOWN")).decoded<UnionDto>(HttpStatusCode.Created)
+        val withKid = client.addChild(f, Actor.OWNER, solo.id, AddUnionChildRequest(f.id("kid"), NOT_SPECIFIED))
+            .decoded<UnionDto>(HttpStatusCode.Created)
+        // PR #82 review: a non-biological edit used to skip the relationships lock, so a partner
+        // removal checked under it (loner has nothing recorded) and this edit could both commit.
+        val key = UUID.fromString(f.tree).let { it.mostSignificantBits xor it.leastSignificantBits }
+        val edit = coroutineScope {
+            val blocker = dataSource.connection
+            try {
+                blocker.autoCommit = false
+                // As a partner change holds it between its check and its commit.
+                blocker.createStatement().use { it.execute("select pg_advisory_xact_lock(${(key ushr 32).toInt()}, ${key.toInt()})") }
+                val edit = async {
+                    client.send(
+                        HttpMethod.Put, "${f.path}/unions/${solo.id}/children/${f.id("kid")}", Actor.OWNER,
+                        encode(UpdateUnionChildRequest(relationTo("STEP", f.id("loner")), withKid.children.single().version)),
+                    )
+                }
+                awaitBlocked("pg_advisory_xact_lock(")
+                blocker.prepareStatement("update union_record set partner2_id = null, version = version + 1 where id = ?").use {
+                    it.setObject(1, UUID.fromString(solo.id))
+                    it.executeUpdate()
+                }
+                blocker.commit()
+                withTimeout(10_000) { edit.await() }
+            } finally {
+                runCatching { blocker.rollback() }
+                blocker.close()
+            }
+        }
+        assertEquals(HttpStatusCode.Conflict, edit.status, edit.bodyAsText())
+        assertEquals(0, count("select count(*) from union_child_parent where union_id = ?", UUID.fromString(solo.id)), "nothing recorded to loner")
+    }
+
+    private suspend fun awaitBlocked(pattern: String) = withTimeout(10_000) {
+        val sql = "select count(*) from pg_stat_activity where pid <> pg_backend_pid() and wait_event_type = 'Lock' and query ilike ?"
+        while (count(sql, "%$pattern%") < 1) delay(25)
     }
 
     @Test

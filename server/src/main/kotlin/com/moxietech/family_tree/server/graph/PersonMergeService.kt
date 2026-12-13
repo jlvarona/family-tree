@@ -272,9 +272,14 @@ object PersonMergeService {
             // (the same person; both partners of one union is a conflict above). The links are
             // locked: the children's links were locked in step 3 when they are the two people's,
             // and otherwise only change under GraphWriteLock, which this merge holds exclusively.
-            UnionRepository.replaceParent(treeId, unionId, retiredId, survivorId)
+            // Each changed link gets a fresh version and its own audit entry (PR #82 review), so an
+            // update, proposal or revert prepared before the merge is stale.
+            val retargeted = UnionRepository.replaceParent(treeId, unionId, retiredId, survivorId)
             val childrenAfter = UnionRepository.childrenOf(treeId, unionId)
             audit("Union", union.id.value, AuditAction.UPDATE, AuditJson.encodeToString(union.toDto(children)), AuditJson.encodeToString(after.toDto(childrenAfter)))
+            val beforeJson = AuditJson.encodeToString(union.toDto(children))
+            val afterJson = AuditJson.encodeToString(after.toDto(childrenAfter))
+            for (child in retargeted) audit("UnionChild", "$unionId:$child", AuditAction.UPDATE, beforeJson, afterJson)
         }
 
         /**

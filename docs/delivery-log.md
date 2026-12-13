@@ -27,7 +27,11 @@ Status: **Done** on `claude/FT-112-per-parent-relationships` (FT-142 built in th
   `PARENT_OUTSIDE_FAMILY`); a union update removing or replacing a partner with a recorded
   relationship is a `409` `PARENT_RELATION_RECORDED`, checked after the branch checks on the
   stored partners. The biological-parent warning counts per parent and only for newly
-  biological parents. Merges move the retired parent's rows to the survivor and merge two links
+  biological parents. Every child-link create and update reads the partners again under the
+  relationships lock (a change since its branch checks is a `409`), so it can't record a
+  relationship to a partner a concurrent change removed (PR #82 review). Merges move the retired
+  parent's rows to the survivor, giving each changed link a fresh version and its own audit entry
+  (PR #82 review), and merge two links
   of one family entry by entry (a contradiction is the usual `409`). A child-link audit entry
   from before V17 is not revertible (`ActivityRules.legacyChildLink`, `UNSUPPORTED`, `409` if
   forced). Privacy unchanged: entries go wherever the relation went.
@@ -48,7 +52,9 @@ Status: **Done** on `claude/FT-112-per-parent-relationships` (FT-142 built in th
   generation advanced, the new constraints), a blended family's mixed types, entries outside the
   family, a partner with recorded relationships refused and one without allowed, a queued
   partner change re-checked on approval, one parent's entry edited alone, merges moving and
-  merging entries, a pre-V17 audit entry not revertible, and two new tenant foreign keys. Core:
+  merging entries (a pre-merge link version is then stale), a relationship edit waiting for a
+  concurrent partner removal and refused, a pre-V17 audit entry not revertible, and two new
+  tenant foreign keys. Core:
   `ActivityRulesTest` (legacy child-link entries). Apps: editor tests for each parent asked
   separately, Not specified, hidden parents, per-parent rebase and a stepparent adding no
   biological parent; a rendered test of the "Step (Luis)" label and the dashed-line rule. Existing
@@ -56,6 +62,7 @@ Status: **Done** on `claude/FT-112-per-parent-relationships` (FT-142 built in th
 - **Verification.** `gradlew :core:jvmTest :app:shared:jvmTest :app:shared:wasmJsTest
   :app:shared:testAndroidHostTest :server:test --continue`: core 153 (JVM), server 314
   (Testcontainers), shared JVM 505, Wasm browser 401, Android host 413; none failed or skipped.
+  After the PR #82 review fixes (server only): `:server:test` 315, none failed.
   No live browser walkthrough of the editor was done; the rendered JVM UI tests cover the
   labels.
 - **Not done here.** Whether an entry about a parent hidden from the viewer should be withheld

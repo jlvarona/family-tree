@@ -93,6 +93,20 @@ internal object RelationshipChecks {
     }
 
     /**
+     * FT-112 (PR #82 review): the partners of [unionUuid] as they are once this write holds
+     * [GraphWriteLock.relationships], which every partner change takes before its check, so no
+     * partner can leave between this read and the write's commit. [authorized] are the partners
+     * the write's branch checks used; if the family has changed since, the write is a `409`
+     * (nothing written) rather than recording a relationship to someone who has left.
+     */
+    fun lockedPartners(treeUuid: Uuid, unionUuid: Uuid, authorized: List<Uuid>): List<Uuid> {
+        GraphWriteLock.relationships(treeUuid)
+        val current = TreeScopedLookups.requireUnion(treeUuid, unionUuid).partnerUuids()
+        if (current.toSet() != authorized.toSet()) throw ConflictException(FAMILY_CHANGED_MESSAGE)
+        return current
+    }
+
+    /**
      * FT-112: [entries] (a request's `parents`) read for a family with [partners]: IDs parsed
      * and canonical, each a partner once, relations known. Unknown relations are the usual
      * unknown-value `400`; a parent twice or outside the family a `400`
@@ -134,6 +148,7 @@ internal object RelationshipChecks {
     const val SAME_PERSON_MESSAGE = "A child can't be one of the family's partners, and a family's partners must be different people"
     const val PARENT_RELATION_RECORDED_MESSAGE =
         "A partner leaving this family still has a relationship recorded to one of its children; change those first"
+    const val FAMILY_CHANGED_MESSAGE = "This family's partners changed while saving; load it again and review"
     const val PARENT_OUTSIDE_FAMILY_MESSAGE = "Each relationship must name a different partner of the family"
     const val CYCLE_MESSAGE = "This child is already a parent or ancestor of one of the family's partners"
     const val TOO_MANY_BIOLOGICAL_PARENTS_MESSAGE =
