@@ -17,6 +17,14 @@ kotlin {
     }
 }
 
+// FT-146: the local photo store's key pair (and bucket) may come from the git-ignored .env that
+// Docker Compose reads for the store, so the server signs with the store's own key whichever
+// shell or IDE starts it. The server reads it (LocalDotEnv, with Compose's rules); a variable
+// already set in the environment wins, as it does for Compose.
+tasks.named<JavaExec>("run") {
+    systemProperty("family_tree.dotEnv", rootProject.layout.projectDirectory.file(".env").asFile.absolutePath)
+}
+
 tasks.test {
     // FT-008: the S3-compatible image used by the media round-trip tests (MediaTestStore).
     // Override with -PobjectStoreImage=<image:tag> to try another release.

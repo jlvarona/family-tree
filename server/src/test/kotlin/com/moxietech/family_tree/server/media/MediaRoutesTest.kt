@@ -17,6 +17,7 @@ import com.moxietech.family_tree.api.SetProfilePhotoRequest
 import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.domain.MembershipStatus
 import com.moxietech.family_tree.module
+import com.moxietech.family_tree.storeAccessProblem
 import com.moxietech.family_tree.server.config.ApiErrorResponse
 import com.moxietech.family_tree.server.config.AppDatabase
 import com.moxietech.family_tree.server.config.DEFAULT_API_AUDIENCE
@@ -57,6 +58,9 @@ import org.junit.BeforeClass
 import org.junit.ClassRule
 import org.junit.Test
 import org.testcontainers.containers.PostgreSQLContainer
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
+import software.amazon.awssdk.core.exception.SdkClientException
 import java.net.URI
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse.BodyHandlers
@@ -298,6 +302,35 @@ class MediaRoutesTest {
     }
 
     // --- Round trip ------------------------------------------------------------------------
+
+    @Test
+    fun `the startup check tells a refused key, a missing bucket and a stopped store apart`() = runBlocking {
+        fun storeWith(settings: MediaSettings, key: String, secret: String) =
+            S3ObjectStore(settings, StaticCredentialsProvider.create(AwsBasicCredentials.create(key, secret)))
+        val right = objectStore.settings
+        assertEquals(StoreAccess.OK, store.checkAccess())
+        // FT-146: what a profile's key from another account got from the store, for every photo.
+        storeWith(right, "AKIAOTHERACCOUNT", "another-secret").use { foreign ->
+            assertEquals(StoreAccess.REFUSED, foreign.checkAccess())
+            val link = foreign.presignDownload("media/$treeA/none", "image/jpeg", java.time.Duration.ofMinutes(1))
+            assertEquals(403, fetch(link.url).statusCode(), "a link signed with a key the store doesn't know")
+        }
+        storeWith(right.copy(bucket = "ft146-missing"), objectStore.accessKey, objectStore.secretKey).use {
+            assertEquals(StoreAccess.BUCKET_MISSING, it.checkAccess())
+        }
+        val stopped = right.copy(endpoint = "http://127.0.0.1:1", publicEndpoint = "http://127.0.0.1:1")
+        storeWith(stopped, objectStore.accessKey, objectStore.secretKey).use {
+            assertEquals(StoreAccess.UNREACHABLE, it.checkAccess())
+        }
+        S3ObjectStore(right, { throw SdkClientException.create("no key pair") }).use {
+            assertEquals(StoreAccess.NO_CREDENTIALS, it.checkAccess())
+        }
+        assertEquals(null, storeAccessProblem(StoreAccess.OK, right))
+        StoreAccess.entries.filter { it != StoreAccess.OK }.forEach { access ->
+            val message = assertNotNull(storeAccessProblem(access, right))
+            assertFalse(objectStore.secretKey in message || objectStore.accessKey in message, "no credential values in $access")
+        }
+    }
 
     @Test
     fun `an uploaded photo is verified, stripped of GPS, attached and readable only through a short-lived URL`() = api {

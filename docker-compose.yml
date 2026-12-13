@@ -53,9 +53,10 @@ services:
   # FT-008: a local S3-compatible photo store, so presigned uploads and downloads can
   # be verified without AWS. SeaweedFS `weed mini` checks SigV4 signatures, keeps the
   # bucket private and supports bucket CORS through the S3 API. Published on loopback
-  # only. The credentials come from your shell (README "Photo storage"); nothing is
-  # stored in this file. With S3_BUCKET set the bucket is created on start; the API
-  # server puts the browser CORS rules on it when MEDIA_S3_CREATE_BUCKET=true.
+  # only. The credentials come from your shell or the git-ignored .env, which
+  # :server:run also reads (README "Photo storage", FT-146); nothing is stored in
+  # this file. With S3_BUCKET set the bucket is created on start; the API server
+  # puts the browser CORS rules on it when MEDIA_S3_CREATE_BUCKET=true.
   #
   # Opt-in: only `docker compose --profile media up -d s3` starts it, so the usual
   # `docker compose up -d` (Postgres, Keycloak) doesn't. Without credentials SeaweedFS
