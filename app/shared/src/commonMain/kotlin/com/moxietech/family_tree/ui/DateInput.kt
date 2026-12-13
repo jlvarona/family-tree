@@ -3,21 +3,31 @@ package com.moxietech.family_tree.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
@@ -27,6 +37,7 @@ import com.moxietech.family_tree.format.IsoDate
 import com.moxietech.family_tree.format.IsoDates
 import com.moxietech.family_tree.state.DateFieldValue
 import family_tree.app.shared.generated.resources.Res
+import family_tree.app.shared.generated.resources.calendar
 import family_tree.app.shared.generated.resources.date_calendar
 import family_tree.app.shared.generated.resources.date_calendar_closed
 import family_tree.app.shared.generated.resources.date_calendar_open
@@ -38,9 +49,13 @@ import family_tree.app.shared.generated.resources.date_error_reversed
 import family_tree.app.shared.generated.resources.date_error_unreadable
 import family_tree.app.shared.generated.resources.date_input_hint
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 private const val DAY_MILLIS = 86_400_000L
+
+/** FT-145: the date the empty field shows as its example (13 March 1971: day and month differ, so the order shows). */
+private const val PLACEHOLDER_DATE = "1971-03-13"
 
 /** The calendar's years: rapid year navigation in its year grid; earlier dates are typed. */
 private val CALENDAR_YEARS = 1000..2100
@@ -55,6 +70,9 @@ private val CALENDAR_YEARS = 1000..2100
  *
  * [onChange] receives what the field reads as ([DateFieldValue]): what was typed, its ISO
  * value, or why it can't be read, shown under the field.
+ *
+ * FT-145: the label stays above the field, an empty field shows a gray example in that format
+ * (13 March 1971), and a calendar icon inside the field opens and closes the calendar.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,6 +87,8 @@ internal fun DateInput(
     val format = LocalDateFormat.current
     val shown = value.text ?: value.iso?.let { DateEntry.text(it, labels, format) }.orEmpty()
     val examples = listOf("1901-03-12", "1890~", "[1880..1885]", "1880/1885").map { DateEntry.text(it, labels, format) }
+    // FT-145: the gray example in an empty field, in the person's format and the app's language.
+    val example = DateEntry.text(PLACEHOLDER_DATE, labels, format)
     var calendarOpen by remember { mutableStateOf(false) }
     val current = value.iso?.takeIf { !value.invalid }?.let(IsoDates::parse)
     val single: IsoDate.Point? = when (current) {
@@ -87,12 +107,44 @@ internal fun DateInput(
                 DateEntry.Problem.REVERSED -> stringResource(Res.string.date_error_reversed)
             }
         }
+        // FT-145: the field holds its own text, so its label can stay above it and the format's
+        // example show in gray while it is empty. What the user types goes to [onChange]; a
+        // change from outside (tidied on leaving the field, another format, a picked day) is
+        // written back. The example is a placeholder only: it is never the field's text.
+        val field = rememberTextFieldState(shown)
+        val latestShown by rememberUpdatedState(shown)
+        val latestChange by rememberUpdatedState(onChange)
+        val latestRead by rememberUpdatedState { typed: String -> read(typed, labels, format) }
+        LaunchedEffect(shown) {
+            if (field.text.toString() != shown) field.setTextAndPlaceCursorAtEnd(shown)
+        }
+        LaunchedEffect(field) {
+            snapshotFlow { field.text.toString() }.collect { typed ->
+                if (typed != latestShown) latestChange(latestRead(typed))
+            }
+        }
+        val calendarName = stringResource(Res.string.date_calendar)
+        val openText = stringResource(if (calendarOpen) Res.string.date_calendar_open else Res.string.date_calendar_closed)
         OutlinedTextField(
-            value = shown,
-            onValueChange = { typed -> onChange(read(typed, labels, format)) },
+            state = field,
             label = { Text(stringResource(label)) },
+            labelPosition = TextFieldLabelPosition.Attached(alwaysMinimize = true),
+            placeholder = { Text(example, color = Palette.muted) },
+            trailingIcon = {
+                IconButton(
+                    onClick = { calendarOpen = !calendarOpen },
+                    enabled = calendarFits,
+                    // A 48 dp touch target: the field's icon slot would otherwise keep it at 40.
+                    modifier = Modifier.size(48.dp).semantics {
+                        stateDescription = openText
+                        if (calendarFits) {
+                            if (calendarOpen) collapse { calendarOpen = false; true } else expand { calendarOpen = true; true }
+                        }
+                    },
+                ) { Icon(painterResource(Res.drawable.calendar), contentDescription = calendarName) }
+            },
             isError = error != null,
-            singleLine = true,
+            lineLimits = TextFieldLineLimits.SingleLine,
             supportingText = {
                 val hint = stringResource(Res.string.date_input_hint, examples[0], examples[1], examples[2], examples[3])
                 Text(listOfNotNull(error ?: hint, note).joinToString(" "), modifier = if (error != null) Modifier.announced(error) else Modifier)
@@ -102,12 +154,6 @@ internal fun DateInput(
                 if (!focus.isFocused && value.text != null && value.iso != null && !value.invalid) onChange(value.copy(text = null))
             },
         )
-        val openText = stringResource(if (calendarOpen) Res.string.date_calendar_open else Res.string.date_calendar_closed)
-        TextButton(
-            onClick = { calendarOpen = !calendarOpen },
-            enabled = calendarFits,
-            modifier = Modifier.semantics { stateDescription = openText },
-        ) { Text(stringResource(Res.string.date_calendar)) }
         if (!calendarFits) Text(stringResource(Res.string.date_calendar_ranges, examples[2]), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
         if (calendarOpen && calendarFits) {
             val exact = single?.takeIf { it.day != null && it.year in CALENDAR_YEARS }

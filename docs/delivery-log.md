@@ -9,6 +9,47 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — FT-145 Put a calendar icon and a format example inside the date field
+
+Status: **Done** on `claude/FT-145-date-field-icon`.
+
+- **Before.** `ui/DateInput` (every date field: Add person, *New person…*, Edit person,
+  the relationship editor's start and end dates) had a separate *Calendar* text button
+  under the field and no example in it; Material's text field shows a placeholder only
+  while the field is focused, as its label sits inside an empty one.
+- **Change.** The field now holds a `TextFieldState` (what the user types goes to
+  `onChange`; a change from outside — tidied on leaving the field, another format, a picked
+  day — is written back), so it can use `TextFieldLabelPosition.Attached(alwaysMinimize =
+  true)`: the label stays above the field and an empty field shows a gray example,
+  `1971-03-13` written in the effective format and app language (03/13/1971, 13/03/1971,
+  1971-03-13, "13 Mar 1971" / "13 mar 1971"), refreshed when the format changes. It is a
+  placeholder, never the field's text or value. The examples under the field (and the
+  uncertainty wording, validation messages and notes) are unchanged, so guidance stays
+  after typing. A trailing calendar `IconButton` (a project vector drawable,
+  `drawable/calendar.xml`; no icon library added) replaces the text button: named
+  "Calendar"/"Calendario" (the existing strings), with the open/closed state, expand and
+  collapse actions for screen readers, keyboard operation and a 48 dp target. For a range
+  or period it is disabled with the existing explanation, as before.
+- **Tests.** `DateInputTest` (rendered): the example for each format, refreshed on a
+  format change and never a value; the Spanish example and icon name; a value (partial or
+  unreadable) hides the example and keeps the guidance, clearing shows it again; the icon
+  opens and closes the calendar with its state, expand/collapse actions and 48 dp target,
+  and the old text link is gone; a range disables it with the explanation; at 280 dp and
+  200 % text the icon stays inside the field and the label and example show. The FT-131
+  and FT-144 calendar tests now open the calendar through the icon; Enter and Space on the
+  focused icon open and close it.
+- **Verification.** `gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest` passed: shared JVM 489, Android host 403, Wasm browser 391, none
+  failed or skipped. Browser (Chrome, Windows, local stack, Add person on a test tree,
+  cancelled; nothing saved): the label above the field, 03/13/1971 in gray in the empty
+  field (Automatic, en-US) under it, the icon inside the field; clicking it opened and
+  closed the calendar, and typed text replaced the example with the examples still below.
+- **Finding (not from this story).** In that Chrome session, Enter and Space did not
+  activate any button reached with Tab from a text field: the new icon, the *Sex* menu and,
+  on a `main` build in a separate worktree, the old *Calendar* link alike (Escape did
+  nothing either). It is older than FT-145 and needs its own investigation; the rendered
+  test shows the icon itself handles both keys.
+
 ## 2026-12-12 — FT-143 Open the side panel when a tree target is selected
 
 Status: **Done** on `claude/FT-143-panel-on-selection`.
@@ -4391,7 +4432,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (62)** · **In progress (1)** · **To do (21)** · **Blocked (0)** · **Draft (12)**
+**Done (63)** · **In progress (1)** · **To do (20)** · **Blocked (0)** · **Draft (12)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4457,7 +4498,7 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
 | — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Done |
 | — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Done |
-| 18 | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | To do |
+| — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
 | 19 | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | To do |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
 | 21 | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | To do |
@@ -6486,7 +6527,7 @@ stories are reused, with six new stories completing the scope.
 | A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
 | Selecting something should reopen the hidden side panel | FT-143 | **Fixed (2026-12-12):** selecting a person, family or child line shows the hidden panel; deselecting and Back don't |
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
-| Calendar icon inside the field and gray format example | FT-145 | Shared DateInput has a separate text button, supporting examples, and no placeholder |
+| Calendar icon inside the field and gray format example | FT-145 | **Fixed (2026-12-12):** the calendar opens from an icon inside the field, and an empty field shows a gray example in the effective format |
 | Photos cannot be shown | FT-146 | **Fixed (2026-12-11):** a server started without the local store's key pair signed photo links with a `~/.aws` profile's key, which the store refused; the server now shares `.env` with the store, never uses a profile for it, and warns at startup. Reproduced and re-checked in Chrome |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
 | Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check passed (2026-12-06) |
@@ -6573,9 +6614,11 @@ Reported reproduction: type 03/13/1971; calendar shows February 13, 1971 instead
 
 #### FT-145 — Put a calendar icon and a format example inside the date field
 
-`To do · P2 · #18 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
+`Done · P2 · E11` · **Depends on:** FT-131 and FT-141; can be implemented independently of FT-144.
 
 Replace the separate calendar text link beneath each date input with a calendar icon inside the field, and show a muted example of the expected date format.
+
+**Outcome (2026-12-12):** every date field opens its calendar from an icon inside the field, and an empty field shows a gray example (13 March 1971) in the effective format and language under a label that stays visible; see the [2026-12-12 session entry](#2026-12-12--ft-145-put-a-calendar-icon-and-a-format-example-inside-the-date-field).
 
 **Acceptance criteria:**
 - Use an in-field trailing calendar icon to toggle the existing picker; remove the separate calendar link.
