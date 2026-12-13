@@ -131,6 +131,10 @@ private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
 private const val ENDED_DOT_SIZE = 3f
 private const val ENDED_DOT_GAP = 6f
 
+/** FT-147: the same dots when the partnership is selected or a drop target: 5 dp, 8 dp apart. */
+private const val ENDED_HIGHLIGHT_DOT_SIZE = 5f
+private const val ENDED_HIGHLIGHT_DOT_GAP = 8f
+
 /** FT-147: a partnership whose ending is withheld from the viewer is drawn lighter. */
 private const val WITHHELD_ALPHA = 0.45f
 
@@ -336,7 +340,25 @@ internal fun TreeCanvas(
                             line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.relation) })
                         }
                     }
-                    highlighted.forEach { line(it, Palette.accent, 4.dp.toPx()) }
+                    // FT-147 (PR #80 review): a selected or targeted ended partnership keeps its dots,
+                    // larger and in the accent colour, so selection never makes it look current.
+                    val endedLines = layout.families.filter { familyLabels.statuses[it.unionId] == PartnershipStatus.ENDED }
+                        .mapNotNullTo(HashSet()) { it.partnerLine }
+                    val highlightDots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_HIGHLIGHT_DOT_GAP.dp.toPx()))
+                    highlighted.forEach { segment ->
+                        if (segment in endedLines) {
+                            drawLine(
+                                color = Palette.accent,
+                                start = Offset(segment.x1.dp.toPx(), segment.y1.dp.toPx()),
+                                end = Offset(segment.x2.dp.toPx(), segment.y2.dp.toPx()),
+                                strokeWidth = ENDED_HIGHLIGHT_DOT_SIZE.dp.toPx(),
+                                cap = StrokeCap.Round,
+                                pathEffect = highlightDots,
+                            )
+                        } else {
+                            line(segment, Palette.accent, 4.dp.toPx())
+                        }
+                    }
                     val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
                     draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
                     drag?.let { d -> line(Segment(d.fromX, d.fromY, d.toX, d.toY), Palette.accent, 2.5.dp.toPx(), dashes) }

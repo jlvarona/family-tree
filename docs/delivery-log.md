@@ -27,7 +27,11 @@ Status: **Done** on `claude/FT-147-ended-partnership-lines`.
   zoom step), `WITHHELD` the connector at 45 % opacity, `CURRENT` solid. The drop, the
   children's bar and child lines are untouched (descent is never ended), and the dots stay
   distinct from FT-121's 4/4 grey child dashes and the accent 8/6 draft dashes. A single
-  parent's family has no partner line.
+  parent's family has no partner line. PR #80 review: a couple's repeated partnerships each get
+  their own partner line, 10 dp apart around the cards' middle (`REPEATED_PARTNER_GAP`; cards
+  don't move, and the couple's dots stay within one target, so a tap still asks "Which one?"),
+  so a current line never fills an ended one's gaps; and a selected or drop-target ended line is
+  highlighted as larger accent dots (5 dp, 8 dp apart) instead of a solid bar.
 - **Words (EN/ES).** The family line's name adds "Current" / "Actual", "Ended" / "Terminó" for
   an end date alone (an end reason already reads "Ended: divorce"), or "Ending not shown" /
   "Fin no visible". Statuses are computed in `TreeCanvas` from the bundle's people, so every
@@ -40,10 +44,12 @@ Status: **Done** on `claude/FT-147-ended-partnership-lines`.
   unknown partners withholding even a sent reason, a single parent with no partner line);
   rendered `TreeCanvasTest` (3: each status named in English, the Spanish names, and pixels: an
   ended partner line has gaps and dots while a current one is solid, a withheld one solid but
-  lighter, and the ended family's child line solid).
+  lighter, and the ended family's child line solid); PR #80 review (2: a couple's divorce and
+  remarriage on separate lines with unmoved cards, the divorce dotted and the remarriage solid in
+  either union order; a selected ended family keeping its gaps in the accent colour).
 - **Verification.** `gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
-  :app:shared:wasmJsTest` passed: shared JVM 498, Android host 409, Wasm browser 397, none failed
-  or skipped. Browser (Chrome, Windows, local stack, owner, Walkthrough EN test tree): Ana
+  :app:shared:wasmJsTest` passed: shared JVM 500 (498 before the PR #80 review fixes), Android
+  host 409, Wasm browser 397, none failed or skipped. Browser (Chrome, Windows, local stack, owner, Walkthrough EN test tree): Ana
   López with Pedro Gómez and with Luis Martín both drew solid; *Edit partnership* → Ended,
   Divorce (no end date) → saved: the Ana–Pedro line became dots on both sides of the couple's
   dot while Ana–Luis and both families' drops and children stayed solid; clicking the dot

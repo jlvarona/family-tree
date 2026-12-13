@@ -249,4 +249,49 @@ class TreeCanvasTest {
         val childLine = samples(child) { t -> child.x1 to (child.y1 + 2 + t * (child.y2 - child.y1 - 4)) }
         assertTrue(childLine.none(::gap), "the ended family's child line stays solid")
     }
+
+    /** FT-147: colours along [s] on both sides of its middle (clear of the couple's dot), as drawn. */
+    private fun androidx.compose.ui.test.ComposeUiTest.alongPartnerLine(s: com.moxietech.family_tree.tree.Segment): List<androidx.compose.ui.graphics.Color> {
+        val image = onRoot().captureToImage().toPixelMap()
+        val half = (s.x2 - s.x1) / 2 - 9
+        return (0 until 40).flatMap { i ->
+            val t = i / 40f
+            listOf(s.x1 + 1 + t * half, s.x2 - 1 - t * half)
+        }.map { x -> image[(x * density.density).toInt(), (s.y1 * density.density).toInt()] }
+    }
+
+    private fun isGap(c: androidx.compose.ui.graphics.Color) = c.red > 0.95f && c.green > 0.95f && c.blue > 0.95f
+
+    @Test
+    fun aCouplesDivorceAndRemarriageAreDrawnApartInEitherOrder() {
+        // PR #80 review: the same two people, ended then married again, must not share one line.
+        val divorced = union("D", "ana", "luis").copy(endReason = "DIVORCE")
+        val remarried = union("R", "ana", "luis")
+        val couple = listOf("ana", "luis").associateWith { person(it, given = it.replaceFirstChar(Char::uppercase)) }
+        val alone = TreeLayoutEngine.layout(GraphSlice(couple.keys.toList(), listOf(remarried)), config)
+        for (order in listOf(listOf(divorced, remarried), listOf(remarried, divorced))) {
+            val layout = TreeLayoutEngine.layout(GraphSlice(couple.keys.toList(), order), config)
+            assertEquals(alone.people, layout.people, "cards stay where they are")
+            val ended = layout.families.single { it.unionId == "D" }.partnerLine!!
+            val current = layout.families.single { it.unionId == "R" }.partnerLine!!
+            assertTrue(kotlin.math.abs(ended.y1 - current.y1) >= TreeLayoutEngine.REPEATED_PARTNER_GAP, "separate lines: $ended $current")
+            runComposeUiTest {
+                canvas(layout, order, couple, mutableListOf())
+                assertTrue(alongPartnerLine(ended).any(::isGap), "the divorce keeps its gaps (${order.map { it.id }})")
+                assertTrue(alongPartnerLine(current).none(::isGap), "the remarriage is solid (${order.map { it.id }})")
+            }
+        }
+    }
+
+    @Test
+    fun aSelectedEndedPartnershipKeepsItsDots() = runComposeUiTest {
+        // PR #80 review: the selection highlight never paints an ended line solid.
+        canvas(statusLayout, statusUnions, statusPeople, mutableListOf(), selectedFamily = CanvasTarget.Family("AP"))
+        val ended = alongPartnerLine(statusLayout.families.single { it.unionId == "AP" }.partnerLine!!)
+        assertTrue(ended.any(::isGap), "gaps remain while selected")
+        assertTrue(ended.any { it.green > it.red + 0.1f }, "and the dots are in the accent colour")
+        // A selected current partnership is still the solid accent bar.
+        val current = alongPartnerLine(statusLayout.families.single { it.unionId == "AL" }.partnerLine!!)
+        assertTrue(current.none(::isGap))
+    }
 }

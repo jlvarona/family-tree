@@ -91,6 +91,12 @@ object TreeLayoutEngine {
     /** FT-115: a single parent's couple's dot sits this far below their card (half a 24 dp target). */
     const val SINGLE_PARENT_DOT_GAP = 12f
 
+    /**
+     * FT-147: the distance between the partner lines of one couple's repeated partnerships
+     * (more than the 8 dp couple's dot, less than a 24 dp target, so a tap still asks which one).
+     */
+    const val REPEATED_PARTNER_GAP = 10f
+
     fun layout(slice: GraphSlice, config: LayoutConfig = LayoutConfig()): TreeLayout {
         val ids = slice.personIds.distinct()
         if (ids.isEmpty()) return TreeLayout.EMPTY
@@ -355,6 +361,15 @@ object TreeLayoutEngine {
     ): List<PlacedFamily> {
         val w = config.cardWidth
         val h = config.cardHeight
+        // FT-147 (PR #80 review): repeated partnerships of the same couple each get their own
+        // partner line, REPEATED_PARTNER_GAP apart around the cards' middle, so an ended one's
+        // dots are never painted over by another; cards stay where they are.
+        val repeatOffset = FloatArray(unions.size)
+        unions.indices.filter { unions[it].partners.size >= 2 }
+            .groupBy { unions[it].partners.take(2).sorted() }
+            .values.forEach { same ->
+                same.forEachIndexed { k, u -> repeatOffset[u] = (k - (same.size - 1) / 2f) * REPEATED_PARTNER_GAP }
+            }
         return unions.mapIndexed { u, union ->
             val lines = ArrayList<Segment>()
             var partnerLine: Segment? = null
@@ -366,9 +381,9 @@ object TreeLayoutEngine {
                 val left = partners[0]
                 val right = partners[1]
                 val x1 = left.x + w
-                val y1 = left.y + h / 2
+                val y1 = left.y + h / 2 + repeatOffset[u]
                 val x2 = right.x
-                val y2 = right.y + h / 2
+                val y2 = right.y + h / 2 + repeatOffset[u]
                 partnerLine = Segment(x1, y1, x2, y2).also { lines += it }
                 anchorX = (x1 + x2) / 2
                 anchorY = (y1 + y2) / 2
