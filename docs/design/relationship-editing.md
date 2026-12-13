@@ -406,3 +406,37 @@ distinct from the dashed draft preview, including when selected.
 4. **Prototype-only simplifications** that implementation must not copy: hand-placed
    card positions (the app keeps automatic layout), every contributor save treated as
    outside the branch, and the simulated conflict.
+
+## 10. A relationship for each parent (FT-111 contract, Milestone B)
+
+User decisions, 2026-12-12 (on top of E11's of 2026-12-04: each child/parent pair has its
+own relationship, a blended family never replaces biological parents, and all existing data
+is disposable test data). The pure model is in `:core` (`relationships/ParentRelations.kt`,
+`RelationshipRules`, `PersonMerge`); persistence and the API switch are FT-112, the editor
+and display FT-142. Until then the server and the apps keep Milestone A's one family-level
+relation, read as the same relation to every partner (`Family.uniform`).
+
+**Model.** `UnionChild` stays the child's membership of a family. The link carries one entry
+per recorded parent, `ChildLink.parents`: the parent's person ID and a `ChildRelation`
+(`BIRTH` shown as Biological, `ADOPTED`, `STEP`, `FOSTER`). Entries are keyed by person,
+never by partner slot, sex, union order or the last edit, so an assertion follows the person
+it is about. No columns on `person`.
+
+| Question | Contract |
+| --- | --- |
+| Not specified | A partner with no entry. It is an explicit choice in the editor, beside the four types and never pre-selected (FT-142). The child still belongs to the family, so ancestors, descendants, sides, branches, home branches and grants are unchanged; that partner is never counted as a biological parent. |
+| One known parent | A one-partner family; its children have at most one entry. Nothing invents a second person. |
+| Several families | A child may be in any number of families (Sofía: biological to Ana and Pedro in theirs; biological to Ana and step to Luis in Ana and Luis's). Each link has its own entries. |
+| Adding a partner | The newcomer starts with no entry for any child (`Family.withPartners`). Nothing is copied from the other parent; someone must choose. |
+| Replacing or removing a partner | Refused (`409`, `PARENT_RELATION_RECORDED`) while a child of the family has an entry for the partner who leaves (`RelationshipRules.departingPartnerHasRelations`). A partner whose children's links are all Not specified may leave. Nothing moves to another person or disappears silently; to describe another adult, record another family. |
+| Validation | Every entry names a partner of the family, once, with a known relation (`ParentRelations.read`; otherwise `400`, `PARENT_OUTSIDE_FAMILY`, or the usual unknown-value `400`). Self-links, duplicate links and cycles stay membership rules: a step or foster link still makes the child a descendant, so role reversal is refused through any relation. |
+| Biological parents | Counted per parent across all the child's families: the distinct people with a `BIRTH` entry, partners of that family only (`biologicalParentsOf`). More than two warns as before (`TOO_MANY_BIOLOGICAL_PARENTS`, resent with `confirmBiologicalParents`), for a new link, a changed entry and a partner change. |
+| Versioning, audit and revert | The entries are fields of the child link (user decision): one version, one audit entry per change with the whole link before/after, and a revert restores the whole link. Two people editing Ana's and Luis's entries at once: the second gets the usual stale `409` and reloads. Activity names the changed field as the link's relationships, never values or IDs. |
+| Proposals | `UPDATE_CHILD`'s `RELATION` field becomes the link's whole entry list, approved or rejected as one unit (as `UNION_TYPE` carries the type and the ending). Approval replays the same checks, including the outgoing-partner rule. |
+| Privacy | Unchanged: entries are shown with the link exactly where today's family-level `relation` is (placeholders keep their links and their union's type). Whether an entry about a hidden parent should be withheld is not decided; FT-112 keeps today's exposure and must not show more. |
+| API (from FT-112) | `UnionChildDto`, `AddUnionChildRequest`, `UpdateUnionChildRequest` and `CreateUnionWithChildRequest` replace `relation` with `parents: [ParentRelationDto{parentId, relation}]`, in partner order, Not specified partners left out. Old clients aren't supported (test-data rollout). |
+| Merges | Two children of the same family merge when no parent has two different entries (`PersonMerge.childLinksConflict`, else `CHILD_LINK_RELATION_DIFFERS`); the merged link keeps every entry (`mergedChildLink`), since Not specified contradicts nothing. Merging a parent moves their entries to the survivor (`childLinkAfterParentMerge`); both people partners of one family stays `PARTNERS_OF_EACH_OTHER`. |
+| Side shortcuts and labels | "Side of [parent]" uses that parent's own entry for its label and order (Biological, Adopted, Step, Foster, then Not specified), still one per parent and never mother or father (FT-142). |
+| Duplicate scoring | Unchanged: parents are the partners of the families a person belongs to, whatever the relation. |
+| Existing data | Disposable test data. FT-112's migration may discard incompatible records or reset the test database; it must never derive two entries from one ambiguous family-level value without saying so (the Milestone A meaning, the same relation to every partner, is the only reading). |
+| GEDCOM (FT-031/FT-032) | GEDCOM's `FAMC.PEDI` is family-level. Export writes `PEDI` (`birth`, `adopted`, `foster`; step has no value and is noted) when both parents' entries agree, otherwise the per-parent `_FREL`/`_MREL` extension tied to the exported `HUSB`/`WIFE` positions, which exist only at the file boundary. Import maps them back; a lone `PEDI` applies to every partner, and unknown values are reported, not guessed. |

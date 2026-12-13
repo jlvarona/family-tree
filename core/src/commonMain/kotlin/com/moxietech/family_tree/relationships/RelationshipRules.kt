@@ -12,9 +12,35 @@ data class Family(
     val id: String,
     /** One or two partners. */
     val partners: List<String>,
-    /** Each child of the family and how they belong to it. */
-    val children: Map<String, ChildRelation>,
-)
+    /**
+     * Each child of the family and their link to it: membership, with the child's
+     * relationship to each partner (FT-111; a partner without one is "Not specified").
+     */
+    val children: Map<String, ChildLink>,
+) {
+    /**
+     * This family with [child] linked as [relation] to every partner: Milestone A's
+     * family-level relation, which the server and the editor still send until FT-112/FT-142.
+     */
+    fun withChild(child: String, relation: ChildRelation): Family =
+        copy(children = children + (child to ChildLink.uniform(partners, relation)))
+
+    /**
+     * This family with [partners] instead (FT-111): every child keeps exactly the
+     * relationships recorded to the partners who stay, and has none ("Not specified") to a
+     * newcomer, so nothing is copied from one parent to another. Check
+     * [RelationshipRules.departingPartnerHasRelations] first: a departing partner's recorded
+     * relationships would otherwise disappear.
+     */
+    fun withPartners(partners: List<String>): Family =
+        copy(partners = partners, children = children.mapValues { (_, link) -> ChildLink(link.parents.filterKeys { it in partners }) })
+
+    companion object {
+        /** A family whose children each have one family-level relation to every partner (Milestone A records). */
+        fun uniform(id: String, partners: List<String>, children: Map<String, ChildRelation>): Family =
+            Family(id, partners, children.mapValues { (_, relation) -> ChildLink.uniform(partners, relation) })
+    }
+}
 
 class RelationshipGraph(families: Collection<Family>) {
     private val byId: Map<String, Family> = families.associateBy { it.id }
@@ -41,9 +67,16 @@ class RelationshipGraph(families: Collection<Family>) {
         return found
     }
 
-    /** The distinct people who are [child]'s partners-as-parents in a family where the child is [ChildRelation.BIRTH]. */
+    /**
+     * The distinct people [child] is recorded as the biological child ([ChildRelation.BIRTH])
+     * of, counted per parent across all of the child's families (FT-111): Sofía, biological to
+     * Ana and Pedro in their family and to Ana but step to Luis in Ana and Luis's, has two.
+     * Only partners of the family count, and "Not specified" never does.
+     */
     fun biologicalParentsOf(child: String): Set<String> =
-        byId.values.filter { it.children[child] == ChildRelation.BIRTH }.flatMapTo(mutableSetOf()) { it.partners }
+        byId.values.flatMapTo(mutableSetOf()) { family ->
+            family.children[child]?.biologicalParents.orEmpty().filter { it in family.partners }
+        }
 
     /** This graph with [family] added or replaced. */
     fun with(family: Family): RelationshipGraph = RelationshipGraph(byId.values.filter { it.id != family.id } + family)
@@ -91,6 +124,21 @@ object RelationshipRules {
         if (partners.any { it in children }) return RelationshipProblem.SAME_PERSON
         if (children.any { child -> graph.descendantsOf(child).any { it in partners } }) return RelationshipProblem.CYCLE
         return null
+    }
+
+    /**
+     * FT-111 (user decision, 2026-12-12): whether giving family [familyId] the partners
+     * [partners] is refused because a partner who leaves (replaced or removed) still has a
+     * relationship recorded to a child of the family, which would otherwise move to nobody or
+     * disappear (`409`, `ApiErrorCodes.PARENT_RELATION_RECORDED`). Partners whose children's link to them is "Not specified" may leave,
+     * and a newcomer starts with no relationship to anyone ([Family.withPartners]). Wired into
+     * union updates with the per-parent records (FT-112): on today's family-level records every
+     * partner has one, so it would refuse every partner change of a family with children.
+     */
+    fun departingPartnerHasRelations(graph: RelationshipGraph, familyId: String, partners: List<String>): Boolean {
+        val family = graph.family(familyId) ?: return false
+        val leaving = family.partners - partners.toSet()
+        return family.children.values.any { link -> leaving.any { link.relationTo(it) != null } }
     }
 
     /**

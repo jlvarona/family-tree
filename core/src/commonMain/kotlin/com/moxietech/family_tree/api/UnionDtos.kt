@@ -42,6 +42,20 @@ data class UnionChildDto(
 )
 
 /**
+ * FT-111 contract (sent from FT-112): a child's relationship to one parent of the family,
+ * [parentId] a partner of the family and [relation] a `ChildRelation` name (`BIRTH`, shown
+ * as Biological, `ADOPTED`, `STEP`, `FOSTER`). A child link carries one per recorded parent
+ * as `parents`, replacing the family-level `relation`; a partner without one is "Not
+ * specified". Read through `ParentRelations.read`, which refuses unknown relations, a parent
+ * listed twice and a parent outside the family.
+ */
+@Serializable
+data class ParentRelationDto(
+    val parentId: String,
+    val relation: String,
+)
+
+/**
  * FT-113: [requestId] (optional) is a UUID the client makes once per confirmation and
  * reuses on every retry of it; a repeated delivery returns the first result instead of
  * creating another union. The same ID with a different body is a `409`.
