@@ -41,7 +41,7 @@ Package root everywhere: `com.moxietech.family_tree`.
 ## Core concepts
 
 - **Tree** = tenant. Every row carries `tree_id`. Trees are private; no linking between families.
-- **Union** model (GEDCOM-style): people connect through `Union` (two partners) + `UnionChild` (birth, adopted, step, foster), never direct parent edges.
+- **Union** model (GEDCOM-style): people connect through `Union` (two partners) + `UnionChild` (birth, adopted, step, foster), never direct parent edges. FT-111 defines a relationship for each parent: the child link records one entry per parent person (`:core` `relationships/ChildLink`; none is "Not specified", still a member), a new partner gets no entry copied, a partner with recorded entries can't be replaced or removed, and biological parents are counted per parent; the server and apps still store one family-level relation until FT-112/FT-142 ([contract](docs/design/relationship-editing.md#10-a-relationship-for-each-parent-ft-111-contract-milestone-b)).
 - **Branch** = anchor person + direction (ancestors, descendants, "side" = ancestors + their descendants, whole tree) + depth + include partners. The same definition drives the tree views and the permissions.
 - **Membership** links an account to its own `Person` in the tree (at most one member per person). The member's **home branch** = their parents and the parents' descendants, with partners, derived automatically from that link (`:core` `HomeBranch`, FT-011).
 - **Permissions**

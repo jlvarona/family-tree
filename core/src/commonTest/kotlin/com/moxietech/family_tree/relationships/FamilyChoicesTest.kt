@@ -19,10 +19,10 @@ class FamilyChoicesTest {
 
     private val graph = RelationshipGraph(
         listOf(
-            Family("AL", listOf("ana", "luis"), mapOf("sofia" to BIRTH)),
-            Family("AL2", listOf("luis", "ana"), emptyMap()),
-            Family("AP", listOf("ana", "pedro"), mapOf("diego" to BIRTH)),
-            Family("P", listOf("pedro"), mapOf("lucas" to ADOPTED)),
+            Family.uniform("AL", listOf("ana", "luis"), mapOf("sofia" to BIRTH)),
+            Family.uniform("AL2", listOf("luis", "ana"), emptyMap()),
+            Family.uniform("AP", listOf("ana", "pedro"), mapOf("diego" to BIRTH)),
+            Family.uniform("P", listOf("pedro"), mapOf("lucas" to ADOPTED)),
         ),
     )
 

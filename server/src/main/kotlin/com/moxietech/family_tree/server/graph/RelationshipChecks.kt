@@ -32,7 +32,7 @@ internal object RelationshipChecks {
         val links = UnionRepository.childrenByUnion(treeUuid)
         return RelationshipGraph(
             UnionRepository.listByTree(treeUuid).map { union ->
-                Family(
+                Family.uniform(
                     id = union.id.value,
                     partners = listOfNotNull(union.partner1Id.value, union.partner2Id?.value),
                     children = links[union.id].orEmpty().associate { it.childId.value to it.relation },
@@ -60,7 +60,7 @@ internal object RelationshipChecks {
             RelationshipRules.childLinkProblem(graph, family.id, family.partners, child.toString())?.let { throw it.toException(unionUuid) }
         }
         if (warns) {
-            val after = graph.with(family.copy(children = family.children + (child.toString() to relation)))
+            val after = graph.with(family.withChild(child.toString(), relation))
             if (RelationshipRules.tooManyBiologicalParents(graph, after, child.toString())) {
                 throw ConflictException(TOO_MANY_BIOLOGICAL_PARENTS_MESSAGE, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)
             }
@@ -78,8 +78,10 @@ internal object RelationshipChecks {
         RelationshipRules.partnersProblem(graph, unionUuid.toString(), ids)?.let { throw it.toException(unionUuid) }
         if (confirmed || scope.mode == WriteMode.REVIEW) return
         val family = graph.family(unionUuid.toString()) ?: return
-        val after = graph.with(family.copy(partners = ids))
-        val warns = family.children.any { (child, relation) ->
+        // Today's records hold one family-level relation, which applies to the new partners too.
+        val relations = family.children.mapValues { (_, link) -> link.sharedRelation }
+        val after = graph.with(Family.uniform(family.id, ids, relations.filterValues { it != null }.mapValues { it.value!! }))
+        val warns = relations.any { (child, relation) ->
             relation == ChildRelation.BIRTH && RelationshipRules.tooManyBiologicalParents(graph, after, child)
         }
         if (warns) throw ConflictException(TOO_MANY_BIOLOGICAL_PARENTS_MESSAGE, ApiErrorCodes.TOO_MANY_BIOLOGICAL_PARENTS)

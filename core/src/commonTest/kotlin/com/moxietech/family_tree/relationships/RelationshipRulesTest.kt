@@ -22,7 +22,7 @@ import kotlin.test.assertTrue
 class RelationshipRulesTest {
 
     private fun family(id: String, vararg partners: String, children: Map<String, ChildRelation> = emptyMap()) =
-        Family(id, partners.toList(), children)
+        Family.uniform(id, partners.toList(), children)
 
     private val graph = RelationshipGraph(
         listOf(

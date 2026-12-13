@@ -632,7 +632,7 @@ object RelationshipEditor {
 
     fun relationshipGraph(graph: TreeGraphDto): RelationshipGraph = RelationshipGraph(
         graph.unions.map { union ->
-            Family(
+            Family.uniform(
                 id = union.id,
                 partners = listOfNotNull(union.partner1Id, union.partner2Id),
                 children = union.children.associate { link ->
@@ -769,7 +769,7 @@ object RelationshipEditor {
         val family = rg.family(editing.unionId)
         if (union == null || family == null || editing.childId !in family.children) return RelationshipCheck(problem = EditorProblem.RECORD_GONE)
         val relation = draft.relation ?: return RelationshipCheck(missing = setOf(Missing.RELATION))
-        val after = rg.with(family.copy(children = family.children + (editing.childId to relation)))
+        val after = rg.with(family.withChild(editing.childId, relation))
         val warns = relation == ChildRelation.BIRTH && RelationshipRules.tooManyBiologicalParents(rg, after, editing.childId)
         return RelationshipCheck(
             warnsBiologicalParents = warns,
@@ -847,7 +847,7 @@ object RelationshipEditor {
         val familyKnown = draft.otherParent != null && !needsFamily
         val warns = problem == null && familyKnown && relation == ChildRelation.BIRTH && run {
             val family = chosen?.let(rg::family) ?: Family(NEW_FAMILY, parents, emptyMap())
-            RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.copy(children = family.children + (child to ChildRelation.BIRTH))), child)
+            RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, ChildRelation.BIRTH)), child)
         }
         val plan = if (allMissing.isEmpty() && problem == null && relation != null) {
             if (chosen != null) {
@@ -905,7 +905,7 @@ object RelationshipEditor {
                 }
                 val relation = draft.relation
                 val warns = problem == null && relation == ChildRelation.BIRTH &&
-                    RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.copy(children = family.children + (child to ChildRelation.BIRTH))), child)
+                    RelationshipRules.tooManyBiologicalParents(rg, rg.with(family.withChild(child, ChildRelation.BIRTH)), child)
                 base.copy(
                     problem = problem,
                     warnsBiologicalParents = warns,

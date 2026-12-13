@@ -9,6 +9,54 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — FT-111 Model each parent's relationship to a child
+
+Status: **Done** on `claude/FT-111-per-parent-model` (the model and contract; persistence is FT-112).
+
+- **Problem.** A child link held one family-level relation, so Sofía couldn't be biological
+  to Ana and step to Luis in their family without losing that she is Pedro's biological child
+  elsewhere, or making Luis a third biological parent.
+- **User decisions (2026-12-12).** "Not specified" is an explicit choice (never pre-selected),
+  stored as no entry: the child stays a member, that parent isn't biological. Replacing or
+  removing a partner is refused while a child has a relationship recorded to them. The
+  per-parent entries are fields of the child link (one version, audit entry, revert and
+  proposal per change). FT-111 delivers `:core` and the contract only.
+- **Model (`:core` `relationships/ParentRelations.kt`).** `ChildLink.parents` maps a parent's
+  person ID to a `ChildRelation`; `relationships/Family.children` now holds a `ChildLink`
+  per child. `Family.uniform` reads today's family-level records as the same relation to every
+  partner, so `RelationshipChecks` (server) and `RelationshipEditor` (apps) behave exactly as
+  before; `withChild` replaces their hand-built copies. `Family.withPartners` keeps the staying
+  partners' entries and gives a newcomer none. `ParentRelations.read` refuses unknown
+  relations, a parent listed twice and a parent outside the family; `toDtos` writes the API
+  shape. `biologicalParentsOf` counts per parent (partners of the family only).
+  `RelationshipRules.departingPartnerHasRelations` is the outgoing-partner rule, for FT-112 to
+  wire into union updates (on today's records every partner has a relation, so wiring it now
+  would refuse every partner change).
+- **Contract.** `ParentRelationDto` and the error codes `PARENT_OUTSIDE_FAMILY` and
+  `PARENT_RELATION_RECORDED` are defined, not yet sent. `PersonMerge.childLinksConflict`,
+  `mergedChildLink` and `childLinkAfterParentMerge` give merge semantics. Traversal, side
+  shortcuts, duplicate scoring, audit, revert, proposals, privacy, test-data treatment and the
+  GEDCOM mapping are in [relationship editing §10](design/relationship-editing.md#10-a-relationship-for-each-parent-ft-111-contract-milestone-b);
+  the decisions table has the row "Per-parent child relationships (FT-111)".
+- **Tests.** `ParentRelationsTest` (13): the blended family (Sofía biological to Ana and Pedro,
+  biological to Ana and step to Luis; Mateo with the opposite types), editing one parent's
+  entry, one parent and several families, Not specified still a member, a new partner given
+  nothing, a partner with entries refused (replaced or removed) and one without allowed,
+  biological parents counted per parent (a third family adds only the biological partner),
+  entries for outsiders never counted, self-parenting and role reversal through a step link,
+  reading the API entries, Milestone A records, and both merge cases.
+- **Verification.** `gradlew :core:allTests :server:test :app:shared:jvmTest
+  :app:shared:testAndroidHostTest :app:shared:wasmJsTest --continue`: core 152 on JVM, JS
+  browser and Wasm browser; server 308 (Testcontainers); shared JVM 500, Android host 409, Wasm
+  browser 397; none failed or skipped, so the rewired server and editor checks behave as
+  before. `:core:allTests` also tried `:core:compileTestKotlinIosSimulatorArm64`, which fails on
+  `main` too: Kotlin/Native rejects the commas in backtick test names in `EditAuthorityTest` and
+  `PersonVisibilityTest` (untouched here; CI has no iOS job). No browser check: nothing visible
+  changed.
+- **Not done here (by decision):** no schema, server, API or UI change; FT-112 persists the
+  entries and switches the API, FT-142 the editor and display. Open: whether an entry about a
+  parent hidden from the viewer should be withheld (today's exposure kept).
+
 ## 2026-12-12 — FT-147 Draw ended partnerships with dotted lines
 
 Status: **Done** on `claude/FT-147-ended-partnership-lines`.
@@ -4515,7 +4563,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (64)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (8)**
+**Done (65)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
 before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4592,8 +4640,8 @@ assigned and the optional partnership-link choice still open.
 | — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Done |
 | — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
 | — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Done |
+| — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
-| 21 | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | To do |
 | 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
 | 23 | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | To do |
 | 24 | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | To do |
@@ -5466,7 +5514,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111 #21 and FT-112 #22 are scheduled before FT-142 #23. The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
+**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111 is Done (the per-parent model and contract, 2026-12-12); FT-112 #22 is scheduled before FT-142 #23. The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
 Existing architecture and the database reference later in this document continue
@@ -5700,7 +5748,7 @@ child's biological parents when a blended family is added. All existing data is
 now confirmed disposable test data: incompatible records may be discarded instead
 of preserved or reviewed. E11 reuses this story, then FT-112 and FT-142.
 
-`To do · P2 · #21 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions.
+`Done · P2 · E8 (Milestone B)` · **Depends on:** FT-110 and approval of the model decisions (given 2026-12-12).
 
 **User story.** As a family historian, I can record that the same child has different
 relationships to the two adults in a family, without falsifying either relationship.
@@ -5730,6 +5778,8 @@ relationships to the two adults in a family, without falsifying either relations
 **Verification:** core tests for mixed parent types, one parent, multiple families,
 role reversal, self-parenting/cycles, partner replacement and merge conflicts.
 No legacy-value preservation tests are required. Update the approved decision and architecture documentation.
+
+**Outcome (2026-12-12):** the `:core` model, rules and DTO contract are built; the server and apps are unchanged (family-level relation) until FT-112/FT-142. User decisions: Not specified is an explicit choice stored as no entry; replacing or removing a partner with recorded entries is refused; the entries are fields of the child link. Contract: [relationship editing §10](design/relationship-editing.md#10-a-relationship-for-each-parent-ft-111-contract-milestone-b); see the session entry "FT-111 Model each parent's relationship to a child".
 
 #### FT-112 — Migrate and persist parent-specific relationship types
 
@@ -6636,7 +6686,7 @@ stories are reused, with six new stories completing the scope.
 
 | Report | Delivery stories | Verification so far |
 | --- | --- | --- |
-| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | Core/API store one family-level relation; independent parent types are not represented |
+| A child must stay biological to one parent and step to the other, keeping their other biological parent | FT-111 → FT-112 → FT-142 | **Modelled (2026-12-12, FT-111):** `:core` records a relationship per parent and keeps Sofía's biological parents in a blended family; the server and apps still store one family-level relation until FT-112 and FT-142 |
 | Selecting something should reopen the hidden side panel | FT-143 | **Fixed (2026-12-12):** selecting a person, family or child line shows the hidden panel; deselecting and Back don't |
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | **Fixed (2026-12-12):** the calendar opens from an icon inside the field, and an empty field shows a gray example in the effective format |

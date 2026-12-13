@@ -3,6 +3,7 @@ package com.moxietech.family_tree.merge
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.domain.Person
 import com.moxietech.family_tree.domain.Sex
+import com.moxietech.family_tree.relationships.ChildLink
 
 /**
  * The profile fields an owner reconciles when merging two records of one person
@@ -160,6 +161,34 @@ object PersonMerge {
             }
         }
         return conflicts
+    }
+
+    /**
+     * FT-111: whether two child links of the same family (the survivor's and the retired
+     * person's, both children of it) can't become one: a parent recorded in both with
+     * different relationships ([MergeConflict.CHILD_LINK_RELATION_DIFFERS]). A parent recorded
+     * in only one link is no conflict: the merged link keeps it ([mergedChildLink]), as
+     * "Not specified" says nothing that the other link contradicts.
+     */
+    fun childLinksConflict(survivor: ChildLink, retired: ChildLink): Boolean =
+        survivor.parents.any { (parent, relation) -> retired.relationTo(parent)?.let { it != relation } == true }
+
+    /** FT-111: the merged person's link to a family both were children of, when [childLinksConflict] is false. */
+    fun mergedChildLink(survivor: ChildLink, retired: ChildLink): ChildLink {
+        require(!childLinksConflict(survivor, retired)) { "The child links record different relationships to the same parent" }
+        return ChildLink(retired.parents + survivor.parents)
+    }
+
+    /**
+     * FT-111: a child link after merging [retiredId] into [survivorId] as a parent: the
+     * relationship recorded to the retired person is now recorded to the survivor (they are
+     * the same person), so no assertion disappears or lands on someone else. Both being
+     * partners of one family is already [MergeConflict.PARTNERS_OF_EACH_OTHER].
+     */
+    fun childLinkAfterParentMerge(link: ChildLink, survivorId: String, retiredId: String): ChildLink {
+        val moved = link.relationTo(retiredId) ?: return link
+        require(link.relationTo(survivorId) == null) { "Both people are parents in the same child link" }
+        return ChildLink(link.parents - retiredId + (survivorId to moved))
     }
 
     private fun parentsByChild(unions: List<UnionDto>): Map<String, Set<String>> {
