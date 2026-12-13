@@ -428,6 +428,9 @@
     <string name="editor_not_in_view">Not in this view: %1$s. No line is drawn, and saving doesn’t change the view.</string>
     <string name="draft_tag">Draft</string>
     <string name="family_target_label">Family of %1$s: %2$s</string>
+    <!-- FT-147: a partnership's status in the family line's name. -->
+    <string name="partnership_current">Current</string>
+    <string name="partnership_withheld">Ending not shown</string>
     <string name="child_link_label">%1$s: %2$s, family of %3$s</string>
     <string name="which_family">Which one did you mean?</string>
     <string name="drop_menu_title">Add a new person connected to %1$s</string>

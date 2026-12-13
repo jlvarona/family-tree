@@ -30,6 +30,11 @@ data class PlacedFamily(
     val junctionY: Float,
     val lines: List<Segment>,
     val children: List<PlacedChildLink>,
+    /**
+     * FT-147: the line between the two partners (also in [lines]), the only one drawn in the
+     * partnership's status; null for a family with one partner in the view.
+     */
+    val partnerLine: Segment? = null,
 )
 
 /** FT-115: the line from a family's bar down to one child, with the child's relation to that family. */
@@ -352,6 +357,7 @@ object TreeLayoutEngine {
         val h = config.cardHeight
         return unions.mapIndexed { u, union ->
             val lines = ArrayList<Segment>()
+            var partnerLine: Segment? = null
             val partners = union.partners.map { placed[it] }.sortedBy { it.x }
             val anchorX: Float
             val anchorY: Float
@@ -363,7 +369,7 @@ object TreeLayoutEngine {
                 val y1 = left.y + h / 2
                 val x2 = right.x
                 val y2 = right.y + h / 2
-                lines += Segment(x1, y1, x2, y2)
+                partnerLine = Segment(x1, y1, x2, y2).also { lines += it }
                 anchorX = (x1 + x2) / 2
                 anchorY = (y1 + y2) / 2
                 junctionY = anchorY
@@ -389,7 +395,7 @@ object TreeLayoutEngine {
                     childLinks += PlacedChildLink(union.id, child.personId, union.relations[k], Segment(child.x + w / 2, barY, child.x + w / 2, child.y))
                 }
             }
-            PlacedFamily(union.id, union.partners.map { ids[it] }, anchorX, junctionY, lines, childLinks)
+            PlacedFamily(union.id, union.partners.map { ids[it] }, anchorX, junctionY, lines, childLinks, partnerLine)
         }
     }
 }

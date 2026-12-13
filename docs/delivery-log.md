@@ -9,6 +9,51 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — FT-147 Draw ended partnerships with dotted lines
+
+Status: **Done** on `claude/FT-147-ended-partnership-lines`.
+
+- **Problem.** Every saved partnership line looked the same, so a divorce followed by a
+  remarriage showed two identical couples; only unsaved drafts and drags had a pattern.
+- **Status rule (`tree/PartnershipStatus.kt`, pure).** `PartnershipStatuses.of(union, people)`:
+  `ENDED` when an end date or end reason is recorded (the former `DIVORCED` type read through
+  `UnionKinds`), `CURRENT` when neither is, `WITHHELD` when a partner is a placeholder
+  (`redacted`) or not among the viewer's people, since `ViewerPolicy` then sends no ending.
+  Never from union order, a later marriage, sex or age; each repeated partnership of a couple
+  has its own.
+- **Drawing (`ui/TreeCanvas.kt`).** `PlacedFamily.partnerLine` names the line between the two
+  partners (still one of `lines`, so hit testing, selection and positions are unchanged). It
+  alone takes the status: `ENDED` round grey dots (3 dp, 6 dp apart, still dots at the 50 %
+  zoom step), `WITHHELD` the connector at 45 % opacity, `CURRENT` solid. The drop, the
+  children's bar and child lines are untouched (descent is never ended), and the dots stay
+  distinct from FT-121's 4/4 grey child dashes and the accent 8/6 draft dashes. A single
+  parent's family has no partner line.
+- **Words (EN/ES).** The family line's name adds "Current" / "Actual", "Ended" / "Terminó" for
+  an end date alone (an end reason already reads "Ended: divorce"), or "Ending not shown" /
+  "Fin no visible". Statuses are computed in `TreeCanvas` from the bundle's people, so every
+  view (whole tree, ancestors, descendants, side) and the offline copy (FT-022) use the same
+  visible data; a save or revert redraws after the tree reloads.
+- **User decisions (2026-12-12).** Withheld endings get their own lighter line and wording
+  rather than solid "current"; no recorded ending is announced as "Current".
+- **Tests.** `PartnershipStatusTest` (6: divorced then remarried with both families keeping the
+  child, end reason or end date alone, the legacy type, repeated partnerships, hidden and
+  unknown partners withholding even a sent reason, a single parent with no partner line);
+  rendered `TreeCanvasTest` (3: each status named in English, the Spanish names, and pixels: an
+  ended partner line has gaps and dots while a current one is solid, a withheld one solid but
+  lighter, and the ended family's child line solid).
+- **Verification.** `gradlew :app:shared:jvmTest :app:shared:testAndroidHostTest
+  :app:shared:wasmJsTest` passed: shared JVM 498, Android host 409, Wasm browser 397, none failed
+  or skipped. Browser (Chrome, Windows, local stack, owner, Walkthrough EN test tree): Ana
+  López with Pedro Gómez and with Luis Martín both drew solid; *Edit partnership* → Ended,
+  Divorce (no end date) → saved: the Ana–Pedro line became dots on both sides of the couple's
+  dot while Ana–Luis and both families' drops and children stayed solid; clicking the dot
+  still opened its details with the highlight; at 150 % the dots are clear, at 50 % the line
+  shows as faint dots (too small for the screenshot tool to count). *Activity* → Revert put
+  the line back to solid, and the test record is as before (two audit entries remain).
+- **Not checked:** the withheld style in a browser (the owner sees everyone; covered by the
+  rendered test), a real screen reader, and the Android and iOS apps on a device (same shared
+  canvas; Android host tests pass).
+
 ## 2026-12-12 — Review remaining story definitions and drafts
 
 Reviewed all 33 unfinished stories (20 To do, 1 In progress, 12 Draft).
@@ -4464,7 +4509,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (63)** · **In progress (1)** · **To do (22)** · **Blocked (2)** · **Draft (8)**
+**Done (64)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
 before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4540,7 +4585,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Done |
 | — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Done |
 | — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
-| 19 | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | To do |
+| — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Done |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
 | 21 | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | To do |
 | 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
@@ -6590,7 +6635,7 @@ stories are reused, with six new stories completing the scope.
 | Entering 03/13/1971 shows February 13, 1971 in the calendar | FT-144 | **Fixed (2026-12-11):** Material3's web calendar labels were formatted in the browser's time zone, a day early behind UTC (heading "February 1971" over March); now labelled on the same day. Reproduced and re-checked in Chrome (UTC−7) |
 | Calendar icon inside the field and gray format example | FT-145 | **Fixed (2026-12-12):** the calendar opens from an icon inside the field, and an empty field shows a gray example in the effective format |
 | Photos cannot be shown | FT-146 | **Fixed (2026-12-11):** a server started without the local store's key pair signed photo links with a `~/.aws` profile's key, which the store refused; the server now shares `.env` with the store, never uses a profile for it, and warns at startup. Reproduced and re-checked in Chrome |
-| Ended partnerships should use dotted lines; current partnerships solid | FT-147 | Saved tree segments currently have no ending style; only drafts/drag previews are dashed |
+| Ended partnerships should use dotted lines; current partnerships solid | FT-147 | **Fixed (2026-12-12):** the line between partners is round dots once an end date or reason is recorded, solid otherwise, lighter when the ending is withheld; the status is also named for screen readers |
 | Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check passed (2026-12-06) |
 | Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
 
@@ -6713,7 +6758,7 @@ User report: “I cannot show photos.” Failure scope and root cause are unconf
 ---
 #### FT-147 — Draw ended partnerships with dotted lines
 
-`To do · P2 · #19 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
+`Done · P2 · E11` · **Tracking:** [#66](https://github.com/jlvarona/family-tree/issues/66).
 
 **Depends on:** Existing FT-113 partnership ending model and FT-115 selectable family lines; independent of FT-111/FT-112.
 
@@ -6740,6 +6785,8 @@ User request (2026-12-04): use dotted lines for relationships that are not curre
 - Browser walkthrough at multiple zoom levels; shared/mobile checks where supported, with any iOS limits recorded.
 
 Code inspection: TreeCanvas currently draws saved junction segments without a path effect; only draft/drag lines get a dash effect. No application change is included in this planning story.
+
+**Outcome (2026-12-12):** built; see the session entry "FT-147 Draw ended partnerships with dotted lines". User decisions: a partnership with a hidden partner (ending withheld) is a lighter solid line named "Ending not shown"; a partnership with no recorded ending is named "Current".
 
 #### FT-148 — End the Keycloak session when signing out on the web
 
