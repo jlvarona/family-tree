@@ -100,19 +100,29 @@ class HttpFamilyTreeApiTest {
     }
 
     @Test
-    fun theOneStepSavePostsToItsRouteAndErrorsKeepOnlyTheirCode() = runTest {
+    fun theOneStepSavePostsToItsRouteIsQueuedAsOneAndErrorsKeepOnlyTheirCode() = runTest {
         val union = """{"id":"u1","treeId":"t1","partner1Id":"a","partner2Id":null,"type":"UNKNOWN","startDate":null,"endDate":null,""" +
             """"children":[{"childId":"c","parents":[{"parentId":"a","relation":"BIRTH"}],"version":7}],"version":1}"""
-        val refused = """{"message":"A new family with a child needs approval in tree t1","code":"NEEDS_APPROVAL_COMBINED"}"""
-        val api = api(Tokens(), HttpStatusCode.Created to union, HttpStatusCode.Forbidden to refused, HttpStatusCode.Conflict to "not json")
+        val proposal = """{"id":"p1","treeId":"t1","operation":"CREATE_UNION_WITH_CHILD","status":"PENDING","reason":"OUTSIDE_BRANCH",""" +
+            """"proposerAccountId":"me","createdAt":"2026-12-13T00:00:00Z","fields":[],"version":1}"""
+        val refused = """{"message":"Outside your branch","code":"RELATIONSHIP_CYCLE"}"""
+        val api = api(
+            Tokens(),
+            HttpStatusCode.Created to union,
+            HttpStatusCode.Accepted to proposal,
+            HttpStatusCode.BadRequest to refused,
+            HttpStatusCode.Conflict to "not json",
+        )
         val request = com.moxietech.family_tree.api.CreateUnionWithChildRequest("a", null, "UNKNOWN", childId = "c", parents = listOf(com.moxietech.family_tree.api.ParentRelationDto("a", "BIRTH")), requestId = "r1")
 
-        assertEquals("u1", api.createUnionWithChild("t1", request).id)
+        assertEquals("u1", (api.createUnionWithChild("t1", request) as WriteResult.Applied).value.id)
         assertEquals("http://localhost:3000/api/v1/trees/t1/unions/with-child", seen.last().first)
         assertTrue("\"requestId\":\"r1\"" in sent.last().second.orEmpty())
 
-        val forbidden = assertFailsWith<ApiException> { api.createUnionWithChild("t1", request) }
-        assertEquals(ApiFailure.FORBIDDEN to "NEEDS_APPROVAL_COMBINED", forbidden.failure to forbidden.code)
+        // FT-122: both parts queued as one proposal.
+        assertEquals("p1", (api.createUnionWithChild("t1", request) as WriteResult.Queued).proposal.id)
+        val invalid = assertFailsWith<ApiException> { api.createUnionWithChild("t1", request) }
+        assertEquals(ApiFailure.INVALID to "RELATIONSHIP_CYCLE", invalid.failure to invalid.code)
         // A body that isn't an error response still gives the failure, with no code.
         val conflict = assertFailsWith<ApiException> { api.createUnionWithChild("t1", request) }
         assertEquals(ApiFailure.CONFLICT to null, conflict.failure to conflict.code)

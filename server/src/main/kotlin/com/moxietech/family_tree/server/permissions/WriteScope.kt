@@ -115,6 +115,9 @@ internal class WriteScope(
     /** FT-014 [WriteMode.PROPOSE]: why the write must be reviewed, once a check said so. */
     private var pending: ProposalReason? = null
 
+    /** FT-122: inside [together]: the parts change tentatively and one proposal covers them all. */
+    private var combining = false
+
     /** FT-014 [WriteMode.REVIEW]: the proposer, for a branch owner's approval. */
     private var proposer: WriteAccess.ProposerShadow? = null
 
@@ -274,12 +277,12 @@ internal class WriteScope(
             val scopedAfter = WriteAccess.scopedGrantsFor(treeUuid, grants)
             val after = WriteAccess.authorityFor(treeUuid, Uuid.parse(caller.value), membership, scopedAfter)
             if (authority.gainedBy(after, everyone).isNotEmpty()) {
-                if (mode == WriteMode.PROPOSE) throw ProposalNeeded(ProposalReason.WIDENS_REACH)
+                if (mode == WriteMode.PROPOSE) return needsReview(ProposalReason.WIDENS_REACH)
                 throw ForbiddenException(WriteAccess.widensReachMessage(tree.id.value))
             }
             val seenAfter = PersonVisibility.member(scopedAfter)
             if (visibleBefore.revealedBy(seenAfter, living, exempt = authority.ownUnattachedEditable).isNotEmpty()) {
-                if (mode == WriteMode.PROPOSE) throw ProposalNeeded(ProposalReason.REVEALS_PRIVATE)
+                if (mode == WriteMode.PROPOSE) return needsReview(ProposalReason.REVEALS_PRIVATE)
                 throw ForbiddenException(WriteAccess.revealsPrivateMessage(tree.id.value))
             }
             visibleAfter = seenAfter
@@ -303,6 +306,9 @@ internal class WriteScope(
      * the other modes [change] simply runs.
      */
     fun <T> tentatively(draft: () -> ProposalDraft, change: () -> T): WriteOutcome<T> {
+        // FT-122: a part of a combined write changes even when pending, so the next part is
+        // checked against it; [together] rolls every part back and stores one proposal.
+        if (combining) return WriteOutcome.Applied(change())
         pending?.let { return WriteOutcome.Proposed(propose(draft(), it)) }
         if (mode != WriteMode.PROPOSE) return WriteOutcome.Applied(change())
         val savepoint = withJdbc { it.setSavepoint() }
@@ -315,6 +321,42 @@ internal class WriteScope(
             visibleAfter = null
             WriteOutcome.Proposed(propose(draft(), needed.reason))
         }
+    }
+
+    /**
+     * FT-122: several writes ([change] calls their `…In` bodies) reviewed as one: in
+     * [WriteMode.PROPOSE] every part runs and is checked against the parts before it inside
+     * one savepoint, even when an earlier part is pending; if any part needs review, all of
+     * them are rolled back and [draft] is stored as one proposal (its subjects every person
+     * any part touched), so it is approved or rejected as a whole. In the other modes [change]
+     * simply runs (a [WriteMode.REVIEW] replay applies every part or, failing, none).
+     */
+    fun <T> together(draft: () -> ProposalDraft, change: () -> T): WriteOutcome<T> {
+        if (mode != WriteMode.PROPOSE) return WriteOutcome.Applied(change())
+        check(!combining) { "Combined writes don't nest" }
+        val savepoint = withJdbc { it.setSavepoint() }
+        combining = true
+        val value = try {
+            change()
+        } finally {
+            combining = false
+        }
+        val reason = pending ?: run {
+            withJdbc { it.releaseSavepoint(savepoint) }
+            return WriteOutcome.Applied(value)
+        }
+        withJdbc { it.rollback(savepoint) }
+        visibleAfter = null
+        return WriteOutcome.Proposed(propose(draft(), reason))
+    }
+
+    /**
+     * A [WriteMode.PROPOSE] change found to need review after it was made: rolled back by
+     * [tentatively] (thrown), or, inside [together], marked so the combined write is (FT-122).
+     */
+    private fun needsReview(reason: ProposalReason) {
+        if (!combining) throw ProposalNeeded(reason)
+        markPending(reason)
     }
 
     /** Stores [draft] as a pending proposal by this caller and audits it, in this transaction. */

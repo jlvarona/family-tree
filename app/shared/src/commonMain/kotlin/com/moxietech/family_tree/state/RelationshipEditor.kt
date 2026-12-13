@@ -118,9 +118,6 @@ enum class EditorError {
     /** The child is already in that family (the server's check). */
     DUPLICATE_LINK,
 
-    /** A new family with a child needs approval and can't be queued as one change yet (FT-113, until FT-122). */
-    NEEDS_APPROVAL_COMBINED,
-
     /** A `409` the editor can't explain: someone changed the family meanwhile. */
     CHANGED,
 

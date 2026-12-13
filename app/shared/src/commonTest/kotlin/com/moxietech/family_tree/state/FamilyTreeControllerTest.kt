@@ -356,15 +356,19 @@ class FamilyTreeControllerTest {
         val addChildErrors = ArrayDeque<ApiException>()
         val withChildErrors = ArrayDeque<Throwable>()
 
-        override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): UnionDto {
+        /** FT-122: the one-step save is queued as one proposal. */
+        var queueWithChild = false
+
+        override suspend fun createUnionWithChild(treeId: String, request: CreateUnionWithChildRequest): WriteResult<UnionDto> {
             calls += "withChild:${request.partner1Id}+${request.partner2Id}:${request.type}:${request.childId}:${relationText(request.parents)}"
             withChildRequests += request
             withChildGate?.await()
             withChildErrors.removeFirstOrNull()?.let { throw it }
+            if (queueWithChild) return queued("CREATE_UNION_WITH_CHILD")
             val created = unionOf("u-new-${++unionCount}", request.partner1Id, request.partner2Id, type = request.type)
                 .copy(children = listOf(UnionChildDto(request.childId, request.parents)))
             graph = graph.copy(unions = graph.unions + created)
-            return created
+            return WriteResult.Applied(created)
         }
 
         override suspend fun addChild(treeId: String, unionId: String, request: AddUnionChildRequest): WriteResult<UnionDto> {
@@ -851,14 +855,29 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun aNewFamilyWithAChildThatNeedsApprovalIsSubmittedAsOneChange() = runTest {
+        api.queueWithChild = true
+        val controller = openTree()
+        childOfMum(controller, ChildRelation.ADOPTED)
+        val before = api.graph
+        controller.saveRelationship()
+        runCurrent()
+        assertNull(controller.state.value.editor, "the editor closes")
+        assertEquals(Notice.RelationshipQueued, controller.state.value.treeScreen?.notice, "Submitted for approval")
+        assertEquals(1, api.calls.count { it.startsWith("withChild:") }, "one request")
+        assertTrue(api.calls.none { it.startsWith("createUnion") || it.startsWith("addChild") }, "never sent in two parts")
+        assertEquals(before, api.graph)
+        assertNull(controller.state.value.treeScreen?.selectedFamily, "nothing new is drawn or selected")
+    }
+
+    @Test
     fun theServersRefusalsAreExplainedAndKeepTheDraft() = runTest {
-        api.withChildErrors += ApiException(ApiFailure.FORBIDDEN, ApiErrorCodes.NEEDS_APPROVAL_COMBINED)
         api.withChildErrors += ApiException(ApiFailure.INVALID, ApiErrorCodes.RELATIONSHIP_CYCLE)
         api.withChildErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.DUPLICATE_CHILD_LINK)
         api.withChildErrors += ApiException(ApiFailure.CONFLICT, ApiErrorCodes.REQUEST_ALREADY_APPLIED)
         val controller = openTree()
         childOfMum(controller, ChildRelation.ADOPTED)
-        listOf(EditorError.NEEDS_APPROVAL_COMBINED, EditorError.CYCLE, EditorError.DUPLICATE_LINK, EditorError.CHANGED).forEach { expected ->
+        listOf(EditorError.CYCLE, EditorError.DUPLICATE_LINK, EditorError.CHANGED).forEach { expected ->
             controller.saveRelationship()
             runCurrent()
             assertEquals(expected, controller.state.value.editor?.error)

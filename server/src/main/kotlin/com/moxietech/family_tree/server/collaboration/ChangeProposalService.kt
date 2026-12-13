@@ -10,6 +10,7 @@ import com.moxietech.family_tree.api.ChangeProposalDto
 import com.moxietech.family_tree.api.CreateCitationRequest
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
+import com.moxietech.family_tree.api.CreateUnionWithChildRequest
 import com.moxietech.family_tree.api.DecideProposalRequest
 import com.moxietech.family_tree.api.UpdateEventRequest
 import com.moxietech.family_tree.api.UpdatePersonRequest
@@ -305,6 +306,9 @@ internal object ChangeProposalService {
             ProposalOperation.DELETE_EVENT -> EventService.deleteEventIn(scope, treeUuid, Uuid.parse(target!!), deleteVersion)
             ProposalOperation.CREATE_CITATION ->
                 CitationService.createCitationIn(scope, treeUuid, ProposalPayloads.request<CreateCitationRequest>(record.payload, null))
+            // FT-122: both parts, or (a part refused) neither.
+            ProposalOperation.CREATE_UNION_WITH_CHILD ->
+                UnionService.createUnionWithChildIn(scope, treeUuid, ProposalPayloads.request<CreateUnionWithChildRequest>(record.payload, null))
         }
     }
 

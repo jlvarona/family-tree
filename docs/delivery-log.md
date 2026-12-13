@@ -9,6 +9,51 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-13 — FT-122 Queue a new family with its child as one proposal
+
+Status: **Done** on `claude/FT-122-combined-proposal`.
+
+- **Problem.** FT-113's one-step save (a new family and a child's link to it) was refused
+  with `403 NEEDS_APPROVAL_COMBINED` whenever either part needed approval, because a
+  proposal held one write. A contributor outside the branch couldn't propose "a new family
+  with this child" at all.
+- **User decisions (2026-12-13, the recommendations).** Once approved, the two parts revert
+  per part (the link, then the family), like a live one-step save; a graph changed since
+  queuing refuses approval with the replayed write's usual error (`400` cycle, `404` gone,
+  `409` conflict), as single proposals do. The backlog review's atomic-undo refinement was
+  not adopted.
+- **Server.** New proposal operation `CREATE_UNION_WITH_CHILD` (`:core` `ProposalOperation`,
+  one `RECORD` field; V18 extends `change_proposal_operation_check`). `WriteScope.together`
+  runs both parts inside one savepoint in `PROPOSE` mode, the child link checked against the
+  new family even when the family part is pending (a reach or reveal found after a part
+  marks the whole write pending instead of throwing), then rolls both back and stores one
+  proposal (subjects: everyone either part touched; no `requestId` or confirmation stored).
+  Approval replays `UnionService.createUnionWithChildIn` in `REVIEW` mode, so reviewer scope
+  and the branch owner's proposer-exposure checks cover both parts and a refused part writes
+  neither. Retries return the same proposal through `WriteRequests`.
+- **Apps.** `FamilyTreeApi.createUnionWithChild` returns a `WriteResult`; a queued save closes
+  the editor with **Submitted for approval** (`Notice.RelationshipQueued`) and draws nothing.
+  The editor's combined-approval refusal (`EditorError.NEEDS_APPROVAL_COMBINED` and its
+  string) is gone; `NEEDS_APPROVAL_COMBINED` remains for FT-132's mixed person saves. The
+  proposals pane shows "Add a new family with a child" as **The new family** (partners, type,
+  dates) and **The child** (the child and each parent's relationship), names from the tree
+  through `ProposalContext`, so hidden people stay "Private" and no ID is shown. EN/ES.
+- **Docs.** Decisions table row "Combined relationship proposals (FT-122)"; ARCHITECTURE
+  (one-step save, proposals pane); relationship editing (editor states, API table); this
+  log's board, story and database design (V18).
+- **Tests.** Server (`OneStepFamilySaveTest`): a combined save queues once per request ID
+  with nothing in the graph changed and no request ID stored, also when only the child is
+  outside the branch; a branch owner approves it whole and each part then reverts; one that
+  widens the proposer's reach is a `403` for a branch owner with neither part written, and the
+  tree owner approves it; reject and withdraw leave the graph unchanged; a cycle made since
+  queuing refuses approval with nothing written. Apps: the controller submits once and shows
+  Submitted for approval; the HTTP client reads a `202` as queued; a rendered proposals-pane
+  test with a hidden child.
+- **Verification.** `gradlew :core:jvmTest :app:shared:jvmTest :app:shared:wasmJsTest
+  :app:shared:testAndroidHostTest :server:test --continue`: core 153 (JVM), server 318
+  (Testcontainers), shared JVM 507, Wasm browser 402, Android host 414; none failed or
+  skipped. No live browser walkthrough of a contributor's combined save was done.
+
 ## 2026-12-12 — FT-112 and FT-142 Per-parent relationships, stored, edited and shown
 
 Status: **Done** on `claude/FT-112-per-parent-relationships` (FT-142 built in the same change).
@@ -4623,7 +4668,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (67)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (8)**
+**Done (68)** · **In progress (1)** · **To do (17)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
 before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4704,7 +4749,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
 | — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
-| 24 | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | To do |
+| — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
 | 27 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
@@ -5574,7 +5619,7 @@ child* form requires choosing a parent, optional other parent, union, child, and
 child type from scratch. It also creates unions inside that child-link flow;
 users need a clear way to create a partnership even when no child is being added.
 
-**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111, FT-112 and FT-142 are Done (per-parent relationships modelled, stored, edited and shown, 2026-12-12). The user approved FT-122 on 2026-12-06: it is `To do · P2 · #24`, after the per-parent work and before FT-121 #26. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
+**Status and scope.** The web and Android Milestone A workflow is implemented; FT-118 (iOS) is deferred pending a Mac, and FT-121 remains in progress for Milestone B. FT-111, FT-112 and FT-142 are Done (per-parent relationships modelled, stored, edited and shown, 2026-12-12), and FT-122 is Done (combined proposals, 2026-12-13); FT-121 #26 follows. FT-118 is #25 and FT-030 is #27. The entries below distinguish proposed acceptance criteria from shipped behavior.
 The interaction direction was accepted by the user on 2026-12-02. Detailed model,
 migration, navigation, and delivery decisions below are reviewable proposals.
 Existing architecture and the database reference later in this document continue
@@ -5593,9 +5638,8 @@ usability fix does not wait for the model change:
   shared editor gains per-parent fields (FT-114 is built so that is a small change),
   FT-120 edits each parent's type, and FT-121's Milestone B walkthrough. This is what
   records "biological child of Ana, stepchild of Luis" in one family.
-- **Combined proposals (FT-122)** can follow either milestone; until it ships, a
-  relationship save that needs approval *and* a new family is refused with a clear
-  message (FT-113).
+- **Combined proposals (FT-122)** are Done (2026-12-13): a relationship save that needs
+  approval *and* a new family is queued as one proposal, approved or rejected whole.
 - **Outside E8:** FT-119 (a signed-in native desktop host) is a standalone story; it
   reuses E8's shared editor when it lands and does not block closing E8.
 
@@ -5943,7 +5987,11 @@ written, and revert.
 
 #### FT-122 — Queue a combined relationship change as one proposal
 
-`To do · P2 · #24 · E8` · **Depends on:** FT-113; scheduled after FT-111 → FT-112 → FT-142. **Tracking:** [#72](https://github.com/jlvarona/family-tree/issues/72).
+`Done · P2 · E8` · **Depends on:** FT-113; scheduled after FT-111 → FT-112 → FT-142. **Tracking:** [#72](https://github.com/jlvarona/family-tree/issues/72).
+
+**Outcome (2026-12-13):** built as specified; see the session entry "FT-122 Queue a new
+family with its child as one proposal". User decisions: revert per part, and a graph
+changed since queuing refuses approval with the replayed write's usual error.
 
 **User story.** As a contributor outside the branch, I can propose "a new family with
 this child" in one step, and the reviewer approves or rejects it as a whole.
@@ -6977,7 +7025,8 @@ columns on `person` (`AGENTS.md`: *"Union model"*). Source of truth, in order:
 migration in `server/src/main/kotlin/db/migration`, found by Flyway on the classpath),
 [`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141),
 [`V16__person_save_requests.sql`](../server/src/main/resources/db/migration/V16__person_save_requests.sql) (FT-132),
-[`V17__per_parent_relationships.sql`](../server/src/main/resources/db/migration/V17__per_parent_relationships.sql) (FT-112).
+[`V17__per_parent_relationships.sql`](../server/src/main/resources/db/migration/V17__per_parent_relationships.sql) (FT-112),
+[`V18__combined_relationship_proposals.sql`](../server/src/main/resources/db/migration/V18__combined_relationship_proposals.sql) (FT-122).
 
 ### Entity-relationship diagram
 
@@ -7256,8 +7305,8 @@ indexes on the name columns backing the fuzzy duplicate-check.
 **`place`** — `tree_id → tree`; shared within a tree, referenced by `event.place_id`.
 
 **`change_proposal`** (V10, FT-014) — `tree_id → tree`; proposer and reviewer are
-same-tree members (`(tree_id, account_id) → membership`). `operation` (12 values, one per
-proposable write), `target_id` (text: person, union or event ID, `union:child`, or the
+same-tree members (`(tree_id, account_id) → membership`). `operation` (13 values, one per
+proposable write; V18 adds `CREATE_UNION_WITH_CHILD`, FT-122's new family with its child), `target_id` (text: person, union or event ID, `union:child`, or the
 union of a new child link; null for other creates), `base_version`, `payload` (the write's
 JSON body without `version`), `subject_ids uuid[]` (non-empty; no foreign keys), `reason`
 (`OUTSIDE_BRANCH`/`WIDENS_REACH`/`REVEALS_PRIVATE`), `status`

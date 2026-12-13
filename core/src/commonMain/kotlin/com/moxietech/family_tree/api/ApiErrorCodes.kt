@@ -27,10 +27,9 @@ object ApiErrorCodes {
     const val REQUEST_ALREADY_APPLIED = "REQUEST_ALREADY_APPLIED"
 
     /**
-     * `403`: a new family with a child needs approval, and a proposal holds one change only
-     * (until FT-122). Someone who can approve it must create the family first. FT-132: also a
-     * person save whose parts would be partly live and partly queued (only possible for a
-     * person hidden from the caller); nothing was written or queued.
+     * `403`: a person save whose parts would be partly live and partly queued (FT-132; only
+     * possible for a person hidden from the caller); nothing was written or queued. FT-113's
+     * one-step family save sent it until FT-122, which queues that save as one proposal.
      */
     const val NEEDS_APPROVAL_COMBINED = "NEEDS_APPROVAL_COMBINED"
 

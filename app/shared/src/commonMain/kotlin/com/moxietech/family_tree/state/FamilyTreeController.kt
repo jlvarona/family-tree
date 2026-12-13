@@ -867,19 +867,17 @@ class FamilyTreeController(
             plan.unionId,
             AddUnionChildRequest(plan.child, parentDtos(plan.parents), requestId, plan.confirm),
         )
-        // §3.3: a family recorded from parenthood has an unknown type; never queued (FT-113).
-        is SavePlan.NewFamilyWithChild -> WriteResult.Applied(
-            api.createUnionWithChild(
-                treeId,
-                CreateUnionWithChildRequest(
-                    partner1Id = plan.partner1,
-                    partner2Id = plan.partner2,
-                    type = UnionType.UNKNOWN.name,
-                    childId = plan.child,
-                    parents = parentDtos(plan.parents),
-                    requestId = requestId,
-                    confirmBiologicalParents = plan.confirm,
-                ),
+        // §3.3: a family recorded from parenthood has an unknown type; FT-122: queued as one proposal when it needs approval.
+        is SavePlan.NewFamilyWithChild -> api.createUnionWithChild(
+            treeId,
+            CreateUnionWithChildRequest(
+                partner1Id = plan.partner1,
+                partner2Id = plan.partner2,
+                type = UnionType.UNKNOWN.name,
+                childId = plan.child,
+                parents = parentDtos(plan.parents),
+                requestId = requestId,
+                confirmBiologicalParents = plan.confirm,
             ),
         )
         is SavePlan.UpdatePartnership -> api.updateUnion(
@@ -2664,7 +2662,6 @@ class FamilyTreeController(
 
         /** FT-114: the server's error code first, when it names something the editor explains. */
         internal fun editorErrorFor(e: ApiException): EditorError = when (e.code) {
-            ApiErrorCodes.NEEDS_APPROVAL_COMBINED -> EditorError.NEEDS_APPROVAL_COMBINED
             ApiErrorCodes.RELATIONSHIP_CYCLE -> EditorError.CYCLE
             ApiErrorCodes.SAME_PERSON -> EditorError.SAME_PERSON
             ApiErrorCodes.DUPLICATE_CHILD_LINK -> EditorError.DUPLICATE_LINK
