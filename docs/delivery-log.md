@@ -9,6 +9,33 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-12 — Review remaining story definitions and drafts
+
+Reviewed all 33 unfinished stories (20 To do, 1 In progress, 12 Draft).
+[The backlog review](backlog-review-2026-12-12.md) records readiness and refinements
+for the current queue, proposed definitions and acceptance criteria for thirteen
+scheduled placeholders, and a next step for each of the twelve drafts. It also
+identifies inconsistent status/priority summaries, approved-but-unscheduled GEDCOM
+scope, missing platform prerequisites and uncovered product scope.
+
+Corrected the local epic-table/E9 summaries and README's mobile status, and aligned
+FT-112's integration criteria and FT-149's Try again requirement with their existing
+GitHub issues. GitHub issues were read but not edited.
+
+**User decisions after review:** adopt explicit display-name selection, searchable
+alternate names, birth/married/former/alias/other categories, unknown/overlapping dates
+and existing contributor/proposal rules. Optional partnership links remain undecided.
+Defer native desktop and the existing-realm theme rollout; record Mac availability
+as the blocker for FT-118/FT-126. Queue FT-031 → FT-127 → FT-128 at #27–#29,
+after the relationship milestone and before billing; later slots shift by three.
+Keep later placeholder work unready and prioritize the current queue. Name-history
+implementation remains unscheduled; parent-model answers are still pending.
+
+This review changes no application behavior or priorities. Unanswered choices remain
+proposals. Validation: documentation and current GitHub issue/PR metadata review;
+no application tests run. No open draft PRs were found; the draft review concerns
+backlog stories. FT-145 PR #78 remains open and was not code-reviewed in this audit.
+
 ## 2026-12-12 — FT-145 Put a calendar icon and a format example inside the date field
 
 Status: **Done** on `claude/FT-145-date-field-icon`.
@@ -4432,7 +4459,21 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
 ### Status board
 
-**Done (63)** · **In progress (1)** · **To do (20)** · **Blocked (0)** · **Draft (12)**
+**Definition readiness:** see the [2026-12-12 backlog review](backlog-review-2026-12-12.md)
+for every unfinished story and proposed acceptance criteria for the thirteen brief
+placeholders. `To do` records scheduling; it does not imply that unresolved product
+decisions have been approved. Existing approved story criteria still apply.
+
+**Done (63)** · **In progress (1)** · **To do (22)** · **Blocked (2)** · **Draft (8)**
+
+**Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
+before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
+explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
+subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
+and FT-124 remain unscheduled drafts, deferred by the user. Later placeholder slots
+are future reservations: their proposed criteria and unresolved decisions must be
+refined before implementation. Name-history policy is partly approved, with no slots
+assigned and the optional partnership-link choice still open.
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -4505,28 +4546,28 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | 22 | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | To do |
 | 23 | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | To do |
 | 24 | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | To do |
-| 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | To do |
+| 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
-| 27 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 28 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 29 | FT-040 | Comments | E5 | P3 | To do |
-| 30 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
-| 31 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
-| 32 | FT-051 | Memory prompts | E6 | P3 | To do |
-| 33 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
-| 34 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
-| 35 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 36 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
-| 37 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
-| 38 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 39 | FT-018 | Depth control for side views | E2 | P3 | To do |
+| 27 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
+| 28 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
+| 29 | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
+| 30 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
+| 31 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 32 | FT-040 | Comments | E5 | P3 | To do |
+| 33 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
+| 34 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
+| 35 | FT-051 | Memory prompts | E6 | P3 | To do |
+| 36 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
+| 37 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
+| 38 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 39 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
+| 40 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
+| 41 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 42 | FT-018 | Depth control for side views | E2 | P3 | To do |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
-| — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Draft |
-| — | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | Draft |
-| — | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | Draft |
-| — | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | Draft |
+| — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Blocked |
 | — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
 | — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
 | — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
@@ -4534,16 +4575,16 @@ the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 | — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
-are confirmed. FT-129 (collapse), FT-134 (failure recovery) and FT-130 (fixed actions)
-were done first at the user's request (2026-12-04); the remaining drafts have no
-execution slots yet. The date work was split on 2026-12-04 (user decision): suggested
+are confirmed and all its stories are Done. FT-129 (collapse), FT-134 (failure recovery)
+and FT-130 (fixed actions) were done first at the user's request (2026-12-04).
+The date work was split on 2026-12-04 (user decision):
 sequence FT-140 (ISO 8601 storage and API validation, done 2026-12-04) → FT-141
 (date-format preference, done 2026-12-04) → FT-131 (picker and entry, done 2026-12-04) →
 FT-132 (life dates, done 2026-12-04) → FT-133 (dates on tree cards, done 2026-12-04).
 This does not reorder existing scheduled stories or authorize their implementation.
 
-Start with the API security fixes. Complete FT-072 before
-using real family data or enabling invitations. FT-017 and FT-061 remain deferred
+The API security fixes and FT-072 are Done; their checks remain prerequisites
+for using real family data or enabling invitations. FT-017 and FT-061 remain deferred
 until their stories identify a concrete need.
 
 ### Epics
@@ -4551,16 +4592,16 @@ until their stories identify a concrete need.
 | Epic | Theme | Depends on | Status |
 | --- | --- | --- | --- |
 | **E0** | Phase 1 server foundation | — | Done (2026-11-13) |
-| **E1** | Close out Phase 1 — Foundations | E0 | To do |
-| **E2** | Phase 2 — Branches and sharing | E1 | To do |
-| **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | To do |
+| **E1** | Close out Phase 1 — Foundations | E0 | Done — all listed stories delivered |
+| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; FT-017/FT-018 deferred |
+| **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
 | **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
-| **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | To do |
-| **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | Draft — user review |
-| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | In progress — FT-129, FT-134, FT-130, FT-140, FT-141 and FT-131 done (2026-12-04); the other stories are unscheduled drafts |
-| **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — display and scope decisions pending |
+| **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | Core hardening delivered; FT-061 deferred and FT-124 rollout draft |
+| **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | In progress — web/Android Milestone A delivered; iOS and Milestone B remain |
+| **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
+| **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | To do — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -4758,10 +4799,10 @@ desktop/shared build repair.
   latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
   adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
   entry).
-- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #37` — the defense-in-depth
+- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #40` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
-- **FT-018 Depth control for side views.** `To do · P3 · #39` — a "generations up" control
+- **FT-018 Depth control for side views.** `To do · P3 · #42` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -4783,23 +4824,26 @@ desktop/shared build repair.
 - **FT-125 Validate themed sign-in on Android.** `Draft · P2` — actual Custom Tab,
   keyboard/accessibility and callback/cancellation walkthrough. [Full acceptance criteria](#ft-125--validate-themed-sign-in-on-android)
   are grouped with the login-theme stories below.
-- **FT-126 Validate themed sign-in on iOS.** `Draft · P2` — Mac build and actual
+- **FT-126 Validate themed sign-in on iOS.** `Blocked · P2` — Mac build and actual
   authentication-sheet, keyboard/VoiceOver and callback/dismissal walkthrough.
   [Full acceptance criteria](#ft-126--validate-themed-sign-in-on-ios) are grouped below.
 
 ### E4 — Phase 4: Billing and import
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #27`
+  `To do · P3 · #30`
 - **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
   The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
-- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #28`
+  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29,
+  after the relationship milestone and before billing. Parent-specific mapping is
+  refined against the FT-111 contract; settled import product choices are not reopened.
+- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #31`
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`Draft · P3 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+`To do · P3 · #27 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
 parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
@@ -4898,7 +4942,7 @@ rendered test of the report.
 
 #### FT-127 — Import a GEDCOM file as a new tree
 
-`Draft · P3 · E4` · **Depends on:** FT-031.
+`To do · P3 · #28 · E4` · **Depends on:** FT-031.
 
 **User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
 my own, with its people, families, facts and sources.
@@ -4932,7 +4976,7 @@ completely, audit and activity entries; a client test from preview to the opened
 
 #### FT-128 — Merge a GEDCOM file into an existing tree
 
-`Draft · P3 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+`To do · P3 · #29 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
 
 **User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
 already there are recognised and filled in from the file, and the rest are added, without
@@ -5064,19 +5108,19 @@ duplicates.
 
 ### E5 — Phase 5: Collaboration depth
 
-- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #29`
+- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #32`
 - **FT-041 Live presence / WebSocket-pushed updates**, so collaborators see each
-  other's edits without refreshing. `To do · P3 · #30`
+  other's edits without refreshing. `To do · P3 · #33`
 
 ### E6 — Phase 6: Delight
 
-- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #31`
+- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #34`
 - **FT-051 Memory prompts** — text and voice answers added to a person's bio.
-  `To do · P3 · #32`
-- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #33`
-- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #34`
-- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #35`
-- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #36`
+  `To do · P3 · #35`
+- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #36`
+- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #37`
+- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #38`
+- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #39`
 
 ### E7 — Hardening & housekeeping
 
@@ -5144,6 +5188,9 @@ authentication policy. No schema migration.
 
 `Draft · P2 · E7` · **Depends on:** FT-123 review/merge and selection of the target deployment.
 
+**Review decision (2026-12-12):** rollout deferred until a target environment and
+operator are identified. No environment selection or deployment is authorized here.
+
 **User story.** As the operator, I can enable the reviewed theme in the existing
 Family Tree realm and roll back its appearance while preserving accounts and sign-in.
 
@@ -5198,7 +5245,10 @@ alone is insufficient. **Current evidence:** not run on Android for this theme.
 
 #### FT-126 — Validate themed sign-in on iOS
 
-`Draft · P2 · E3` · **Depends on:** FT-123, a runnable FT-021 build on a Mac, and a reachable test realm with the theme installed.
+`Blocked · P2 · E3` · **Depends on:** FT-123, a runnable FT-021 build on a Mac, and a reachable test realm with the theme installed.
+
+**Review decision (2026-12-12):** defer device validation pending Mac/build availability.
+Name a test owner and record the device and themed realm before resuming.
 
 **User story.** As an iOS user, I can use the branded page in the system sign-in
 sheet, return to Family Tree after sign-in, or dismiss the sheet and try again.
@@ -5230,7 +5280,7 @@ remains a dependency, as documented for FT-021.
   status without bearer tokens, request bodies, or SQL bind values containing
   names, dates, locations, or notes.
 - **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
-  `To do · P3 · #38` — once something actually needs to query into them (deferred
+  `To do · P3 · #41` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 - **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
   decision (decisions table, "Source types (FT-062)"): the original seven stay, and
@@ -5651,6 +5701,9 @@ relationships reliably; obsolete test data need not be carried into the new mode
   Never invent parent-specific assertions from ambiguous old family values.
 - Implement repositories and read projections for new and existing records; show
   mixed types accurately on tree/person views without leaking hidden people.
+- Persist versioned, audited writes and cover retry/stale behavior, proposals and
+  approval, activity/revert and offline-cache compatibility (also required by
+  tracking issue #59). FT-142 owns the user-facing per-parent editor.
 - Update topology writers, union-partner edits/deletes, person merges, and cache
   invalidation so no parent detail points at an adult outside its family record.
 - Document the schema deployment and any test-data reset/discard step. Keep the
@@ -5898,7 +5951,11 @@ resize, failed requests, and process recreation during editing/saving.
 
 #### FT-118 — iOS: tap-to-connect, dismissal, and VoiceOver
 
-`To do · P2 · #25 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+`Blocked · P2 · #25 · E8 (Milestone A)` · **Depends on:** FT-114, FT-115; verify FT-120 when integrated.
+
+**Review decision (2026-12-12):** defer iOS work pending a Mac and runnable build.
+Keep its slot, record platform acceptance as deferred, and continue web/Android
+milestone work without implying that iOS was validated.
 
 **User story.** As an iPhone/iPad user, I can connect family members with taps and
 leave a sheet or return to the tree without accidentally discarding my draft.
@@ -6001,6 +6058,9 @@ here for context; it is not part of the epic and does not block closing it.
 
 `Draft · P2 · standalone (outside E8)` · **Depends on:** a desktop sign-in and
 session-storage decision; uses E8's shared editor (FT-114/FT-115) once available.
+
+**Review decision (2026-12-12):** native desktop deferred. OS coverage, authentication
+and protected storage proposals are not adopted; settle them if this story resumes.
 
 **Why separate.** JVM desktop still mounts the starter UI. A desktop app that signs in
 (browser sign-in with a loopback redirect or similar, session storage, API settings,
@@ -6346,20 +6406,21 @@ than replacements that erase what came before. This is planned work only.
 surnames. The audit log records edits but is not a user-maintained name history:
 the date somebody entered a correction is not when a person began using a name.
 
-**Proposed contract for review (not yet a recorded design decision):** each name
+**Contract direction (partly approved, 2026-12-12):** each name
 retains structured parts, optional dates of use, a category/reason and optional notes
 and evidence. A return to a previous name can be recorded as another period of use.
 Unknown dates stay unknown; overlapping usage may be legitimate. Relationship events
 must not infer a new surname from a partner's name, sex or relationship status.
 
-**Open user choices (asked in chat):**
+**Approved user choices (2026-12-12):** explicitly choose the display name per person;
+show other names on the person page and make them searchable; support birth, married,
+former, alias and other names; allow unknown or overlapping dates. Contributors use
+the existing write/proposal rules. No automatic latest-name selection or inferred
+married surname. Name-history implementation remains unscheduled.
 
-1. Heading/card name: explicitly choose a display name per person (recommended),
-   always use the birth name, or select the latest dated name automatically.
-2. Include nicknames, professional names and spelling variants now, or limit this
-   epic to birth names and changes over time.
-3. Optionally link a change to a relationship record as well as an optional reason
-   and date (recommended), or keep reasons/dates without relationship links.
+**Open user choice (asked separately in chat):** optionally link a change to a
+partnership as supporting context, or retain reasons/dates without relationship links.
+The answer to the general name-history question does not settle this separate choice.
 
 **Suggested delivery:** FT-135 → FT-136 → FT-137 → FT-138. FT-139 follows the relevant
 GEDCOM import/export stories; it does not block manually maintained name history.
@@ -6367,7 +6428,7 @@ No implementation slots are assigned and the current roadmap is unchanged.
 
 #### FT-135 — Agree the person name-history model and display rules
 
-`Draft · P2 · E10` · **Depends on:** the open user choices above.
+`Draft · P2 · E10` · **Depends on:** the optional partnership-link choice and completion of the detailed model contract.
 
 **User story.** As a family historian, I can represent the names a person used at
 different times without losing their identity or inventing dates or reasons.
@@ -6717,7 +6778,7 @@ Observed in the FT-121 walkthrough (2026-12-05, Chrome): the invitee opened the 
 **Acceptance criteria:**
 
 - After a successful redeem, the tree, its bundle and capabilities load fresh; no earlier failure or cached answer is reused (web, and the apps' cache-aware loads).
-- A refusal page for a tree (`403`/`404`) keeps its way back, and opening the same tree again after the membership changes loads it again.
+- A refusal page for a tree (`403`/`404`) offers *Try again* and its way back, and opening the same tree again after the membership changes loads it again.
 - No extra requests for other trees; FT-011's link handling (the token never in a route or the state) is unchanged.
 
 **Verification:** a controller test (the tree read fails with `403`, the invitation is redeemed, the tree loads); a browser check of the observed sequence.
