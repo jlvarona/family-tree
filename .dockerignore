@@ -1,0 +1,21 @@
+# Only deployment inputs belong in the build context.
+**
+!gradlew
+!*.gradle.kts
+!gradle.properties
+!gradle/**
+!kotlin-js-store/**
+!app/*/build.gradle.kts
+!app/shared/src/**
+!app/webApp/src/**
+!app/webApp/webpack.config.d/**
+!core/build.gradle.kts
+!core/src/**
+!server/build.gradle.kts
+!server/src/main/**
+!ops/keycloak/themes/family-tree/**
+!ops/railway/**
+**/.env*
+**/local.properties
+**/build/**
+**/node_modules/**

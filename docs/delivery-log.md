@@ -9,6 +9,31 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-26 — Prepare a dedicated Railway deployment
+
+The user requested configuration, documentation and a PR only. No Railway project,
+domain, database or bucket was created, and no hosted deployment was attempted.
+
+- [Railway IaC and operator guide](../.railway/README.md) target a separate
+  `family-tree` production project in the Mappy Roadmap workspace. The operator
+  must supply the new UUID and public web/auth origins before planning. The
+  definition rejects mismatched projects and environments.
+- Added production images for Wasm/Caddy, Ktor and Keycloak with a user-free
+  web realm. Each backend has a separate PostgreSQL 16 volume. Photo uploads
+  use a private Railway bucket. Added a Ktor `/health/live` probe outside the
+  public proxy. No schema or local development configuration changes.
+- Local validation passed for the five offline IaC tests, TypeScript checks,
+  Ktor `ApplicationTest`, both Gradle distributions and all three Docker builds.
+  A disposable stack applied V1–V18, served Wasm and runtime settings, returned
+  401 on unauthenticated `/api/v1/me` and kept the probe private. A temporary
+  user completed Keycloak PKCE login with the expected issuer, audience and email.
+  The hosted plan, bucket rules, upload round trip and backups remain unverified.
+- PR #84 follow-up. The Windows [PowerShell preflight](../.railway/README.md#windows-powershell-preflight)
+  finds the native CLI when only npm launchers are on `PATH`. Reproduced the
+  SDK lookup failure with Railway 5.91.2 and Node 24.19.0, then verified the
+  same offline evaluation returned all eight resources. All six checks passed
+  on Windows, including missing-binary handling and repeated setup.
+
 ## 2026-12-13 — FT-122 Queue a new family with its child as one proposal
 
 Status: **Done** on `claude/FT-122-combined-proposal`.

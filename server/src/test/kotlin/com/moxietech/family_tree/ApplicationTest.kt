@@ -9,6 +9,14 @@ import kotlin.test.*
 class ApplicationTest {
 
     @Test
+    fun `deployment probe works without a token`() = testApplication {
+        application { module() }
+        val response = client.get("/health/live")
+        assertEquals(HttpStatusCode.OK, response.status)
+        assertEquals("ok", response.bodyAsText())
+    }
+
+    @Test
     fun `unauthenticated request to a protected route is rejected`() = testApplication {
         application {
             module()

@@ -32,6 +32,29 @@ the starter screen. See the delivery log for the exact cut line.
 | [`app/androidApp/`](./app/androidApp), [`app/desktopApp/`](./app/desktopApp), [`app/webApp/`](./app/webApp), [`app/iosApp/`](./app/iosApp) | Thin per-platform entry points. |
 | [`docs/`](./docs) | Product concept, decisions log, delivery log, desktop mockups. |
 | [`ops/keycloak/`](./ops/keycloak) | The seeded Keycloak realm used by local dev. |
+| [`.railway/`](.railway/README.md), [`ops/railway/`](ops/railway/) | Railway project definition, runbook, production Dockerfiles, proxy and web realm. |
+
+## Deploying to Railway
+
+Follow the [Railway deployment runbook](.railway/README.md) to set up the dedicated
+`family-tree` project in the existing Mappy Roadmap workspace. Only the Railway account
+and workspace are shared. The project UUID and two HTTPS origins are intentionally
+blank until provisioning. No deployment runs when you validate the definition.
+
+```powershell
+# From the repository root with Node 24 and npm
+Push-Location .railway
+npm ci --ignore-scripts
+npm run check
+Pop-Location
+```
+
+Before planning or applying from Windows, run the
+[PowerShell preflight](.railway/README.md#windows-powershell-preflight) in that
+session so the Railway SDK can find `railway.exe`.
+
+See the [deployment architecture](ARCHITECTURE.md#infrastructure) for the network
+boundaries. Keep the development realm, local credentials and Compose files local.
 
 ## Prerequisites
 
@@ -440,7 +463,8 @@ origin (open the app on exactly that origin, `http://localhost:3000`, not
 failure escaped as an uncaught "Failed to fetch" error with a stack trace, every time,
 for exactly the people with a photo.
 
-**Deployment (not set up by this story).** Use a private S3 bucket with Block Public
+**Railway** uses a [private S3-compatible bucket](.railway/README.md#4-variables-and-storage).
+**For Amazon S3**, use a private S3 bucket with Block Public
 Access, default encryption, the same CORS rules for the production origin, and a
 lifecycle rule expiring `uploads/` after one day (it removes uploads that were never
 finalized or whose cleanup failed). The task role needs `s3:PutObject`,
@@ -598,9 +622,8 @@ Open http://localhost:3000 and sign in as `dev@example.com` / `devpassword`.
 **Dev server and API routing.** [`app/webApp/webpack.config.d/devServer.js`](./app/webApp/webpack.config.d/devServer.js)
 serves the app on port 3000 (Kotlin's default, 8080, is the API's) and proxies `/api`
 to `http://localhost:8080`. The browser calls the API on its own origin, so the server
-needs no CORS settings. **Production** must do the same: serve the static bundle and
-route `/api/*` to the Ktor server on one origin (for example CloudFront or ALB path
-routing). Otherwise set `apiBaseUrl` and add CORS to the server, which FT-005 doesn't do.
+needs no CORS settings. On Railway, [Caddy](ops/railway/Caddyfile) serves the
+static bundle and proxies `/api/*` to the private Ktor service on the same origin.
 
 **Configuration** is read at startup from `config.json` next to `index.html`
 ([`app/webApp/src/webMain/resources/config.json`](./app/webApp/src/webMain/resources/config.json)),
