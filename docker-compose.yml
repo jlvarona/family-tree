@@ -1,5 +1,5 @@
-# Local development dependencies only. Production runs on RDS PostgreSQL and a
-# deployed Keycloak instance (see ARCHITECTURE.md). Both services here exercise
+# Local development dependencies only. Railway uses separate PostgreSQL and
+# Keycloak services (see .railway/README.md). Both services here exercise
 # the same protocols the server talks to in production: real Postgres wire
 # protocol and a real OIDC authorization-code flow, not a bypass/stub.
 #

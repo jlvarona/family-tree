@@ -1,0 +1,15 @@
+{
+  "name": "family-tree-infrastructure",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsc --noEmit && node --experimental-strip-types --test railway.test.ts"
+  },
+  "dependencies": {
+    "railway": "3.20.3"
+  },
+  "devDependencies": {
+    "@types/node": "24.13.3",
+    "typescript": "6.0.2"
+  }
+}

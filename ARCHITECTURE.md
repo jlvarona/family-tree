@@ -20,10 +20,10 @@ flowchart TB
   S --> C["core: domain model, branch + permission rules, DTOs (KMP, no I/O)"]
   Clients -- "HTTPS REST + WebSocket, JWT" --> B["server: Ktor modular monolith"]
   B --> C
-  B --> PG[(PostgreSQL / RDS)]
-  B --> S3[S3 + CloudFront]
+  B --> PG[(PostgreSQL)]
+  B --> S3[S3-compatible object storage]
   B --> AU["Auth: Keycloak OIDC"]
-  B --> SES[Amazon SES]
+  B -. planned .-> SES[Amazon SES]
   Clients -. presigned photo upload .-> S3
 ```
 
@@ -204,8 +204,23 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
 
 ## Infrastructure
 
-AWS: ECS Fargate (server + worker), RDS PostgreSQL, S3 + CloudFront, SES, SQS; Terraform. Launch is free and
-invitation-only; billing (per-tree subscription or paid storage) comes later.
+The [Railway runbook and deployment diagram](.railway/README.md#what-runs-where)
+describe the dedicated `family-tree` production project. The account and workspace
+also host Mappy Roadmap. All services, credentials, domains and stored data are
+separate. The [project definition](.railway/railway.ts) checks the project UUID,
+name and environment before returning its desired resources.
+
+- Railway terminates HTTPS for Caddy and Keycloak. Caddy serves Compose Wasm and
+  the public OIDC settings and forwards `/api/*` over private DNS to Ktor.
+  The API listens on 8080 after Flyway migration. Its `/health/live` probe stays private.
+- Ktor and Keycloak each use a private PostgreSQL 16 service with its own volume.
+  The web client uses authorization code with S256 PKCE. Ktor validates tokens
+  against the exact public issuer, its signing keys and `family-tree-server` audience.
+  The production realm contains no development users or mobile client registrations.
+- A private Railway bucket receives presigned uploads. The API verifies and
+  finalizes them. Only the API receives storage credentials. Sharing stays off by
+  default. Workers, email delivery, a CDN and the earlier AWS infrastructure proposal
+  are outside this deployment.
 
 ## Open decisions
 

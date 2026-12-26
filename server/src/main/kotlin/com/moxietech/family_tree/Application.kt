@@ -37,6 +37,8 @@ import io.ktor.server.netty.Netty
 import io.ktor.server.plugins.calllogging.CallLogging
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.plugins.statuspages.StatusPages
+import io.ktor.server.response.respondText
+import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.runBlocking
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
@@ -140,6 +142,8 @@ fun Application.module(
     }
 
     routing {
+        // The listener starts only after Flyway has completed. Private deployment probe.
+        get("/health/live") { call.respondText("ok") }
         accountRoutes()
         treeRoutes(sharingEnabled = proposals.enabled)
         personRoutes(proposals)

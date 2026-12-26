@@ -139,10 +139,10 @@ flowchart TB
     M5[Media] ~~~ M6[Collaboration] ~~~ M7[Import / export] ~~~ M8[Billing, notify]
     WK["Background worker: grant scopes, thumbnails, email"]
   end
-  B --> PG[(RDS PostgreSQL)]
-  B --> S3[S3 + CloudFront]
+  B --> PG[(PostgreSQL)]
+  B --> S3[S3-compatible object storage]
   B --> AU["Auth (OIDC)"]
-  B --> SES[Amazon SES]
+  B -. planned .-> SES[Amazon SES]
   Clients -. "presigned photo upload" .-> S3
 ```
 
@@ -153,14 +153,14 @@ Every request passes through the Permissions module; photos upload straight from
 | Layer | Choice | Why |
 | --- | --- | --- |
 | API server | Kotlin + Ktor, REST + OpenAPI, coroutines | Lightweight, shares kotlinx.serialization DTOs with the clients |
-| Persistence | PostgreSQL 16, Exposed, Flyway. RDS for deployment | Recursive CTEs for branch queries. Row-level security is planned |
+| Persistence | PostgreSQL 16, Exposed, Flyway. Separate Railway volumes for API and Keycloak | Recursive CTEs for branch queries. Row-level security is planned |
 | Search | Postgres full-text + pg_trgm | Fuzzy name search and duplicate check without another system |
-| Media | Amazon S3 + CloudFront, presigned uploads, thumbnail worker | Photos never pass through the API server |
+| Media | Private S3-compatible Railway bucket with presigned uploads and downloads | Clients transfer photos directly to storage |
 | Background jobs | Amazon SQS (or a Postgres job table) + worker | Grant-scope rebuilds, thumbnails, emails |
 | Real-time | WebSocket or SSE per tree | Collaborators see edits live |
 | Auth | Keycloak OIDC with JWTs. Google and Apple sign-in are planned | Self-hosted provider for local development and production |
 | Email | Amazon SES | Invites, notifications |
-| Hosting | AWS: ECS Fargate, RDS PostgreSQL, S3 + CloudFront, Terraform | Simple to start, scales horizontally |
+| Hosting | [Railway deployment](../.railway/README.md) in a dedicated project | One workspace with independent infrastructure for each product |
 | Billing (later) | Stripe Checkout + webhooks | Per-tree subscription or paid storage |
 
 **Backend modules**: identity, trees & membership, genealogy graph, permissions, media, collaboration (proposals, audit, activity), import/export, billing, notifications.
@@ -238,7 +238,7 @@ Launch is free and invitation-only; trees are private, with no linking between f
 | Merge integrity (FT-007) | Profile fields are given names, each surname part, sex, living status and bio; an empty and a missing optional value are the same, and empty against a value is a difference that needs a choice. The server takes both reviewed versions with the choices as one decision (`409` if either person changed, `400` unless the choices name exactly the differing fields). Partner positions, child links, events, membership and person citations move to the survivor in one transaction. Unions, events and citations keep their IDs. A moved child link takes the composite key of the survivor. Every changed row with a version receives a new one, and the retired person is deleted. Two identical child links in one union collapse into the survivor's. A merge is a `409` that writes nothing when one person is a partner, parent or ancestor of the other, when both are children of one union with different relations, or when both are linked to member accounts. Since FT-008 the profile photo is one of the profile fields: different photos, or a photo against none, need an explicit choice, and the photo not chosen stays stored as unattached media (owner-readable only). Two unions with the same partners, or the merged person belonging to two families as a child, are allowed as before. Audit records the decision (`PersonMerge`) and every changed row. A per-tree advisory lock serializes merges with writers that add person references or ancestry edges |
 | Languages | Spanish and English at launch |
 | Sources and citations | Supported in the MVP |
-| Cloud | AWS |
+| Cloud | On 2026-12-26 the user requested a distinct Family Tree project in the existing Mappy Roadmap Railway workspace, with files, documentation and a PR only. The deployment definition uses separate web, API, Keycloak and PostgreSQL services plus a private Railway bucket. The previous AWS hosting proposal remains an alternative. Provisioning and rollout are separate operator steps. |
 | Photo upload verification (FT-008) | Verify presigned photo uploads with a local S3-compatible service. Use runtime configuration for the photo store. AWS bucket, IAM and deployment configuration will be set separately. The local service and test fixture is SeaweedFS `weed mini` (`ghcr.io/chrislusf/seaweedfs:4.54`, loopback only, local-only credentials from the shell or, since FT-146, a git-ignored `.env`). Locally it is opt-in (Compose profile `media`) and refuses to start without both credentials; the server's bucket/CORS bootstrap only runs against an explicit local endpoint. The AWS S3 design is unchanged |
 | Photo uploads (FT-008) | Owner-only presign and finalize, by tree. Clients send bytes straight to the store with presigned URLs; the API never carries them and never accepts a storage key. Finalization checks the exact declared size, the format, every pixel and the dimensions (JPEG baseline/progressive or PNG, up to 20 MiB and 50 MP), removes location and other hidden metadata (keeping only the Exif orientation), stores the cleaned file and only then marks it `READY`; it is safe to retry and a failure never makes anything readable. Unverified and rejected uploads are never readable. Readers get a 5-minute presigned `GET` only when they can see the photo's person or every person its citation is about; an unattached image is the owner's only. A media row is attached at most once and only for the purpose it was uploaded for |
 | Local photo store credentials (FT-146) | User decision, 2026-12-11 (the recommendation). The local store's key pair lives in the git-ignored `.env` at the repository root, which Docker Compose reads for the store and `:server:run` hands to the server (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `MEDIA_S3_BUCKET`; a variable set in the environment wins, as in Compose), so both always use the same key from any shell or IDE. The server reads the file with Compose's rules (`LocalDotEnv`: inline comments, quotes, `export`; checked against `docker compose config`) and ignores, with a startup warning, a value Compose would rewrite (a backslash, or `$` outside single quotes) rather than read it differently from the store. With an explicit `MEDIA_S3_ENDPOINT` the server takes credentials only from the environment (or the SDK's JVM system properties), never a `~/.aws` profile or instance role: a profile's key belongs to another account, which the store refuses for every upload and image, and must not be sent to it. Amazon S3 (no endpoint) keeps the SDK's default chain and the task role. At startup the server checks a local store (`HeadBucket`) and logs one warning naming the problem (no key pair, refused, bucket missing, not answering) without stopping; the `MEDIA_S3_CREATE_BUCKET` bootstrap runs only when the store accepts it. Rejected: built-in default credentials, which would reverse FT-008's no-built-in-key choice; shell variables alone, which caused the failure |
