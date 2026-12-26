@@ -49,6 +49,10 @@ npm run check
 Pop-Location
 ```
 
+Before planning or applying from Windows, run the
+[PowerShell preflight](.railway/README.md#windows-powershell-preflight) in that
+session so the Railway SDK can find `railway.exe`.
+
 See the [deployment architecture](ARCHITECTURE.md#infrastructure) for the network
 boundaries. Keep the development realm, local credentials and Compose files local.
 

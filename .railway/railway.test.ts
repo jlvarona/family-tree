@@ -1,9 +1,37 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
 import { createRailwayContext, project } from 'railway/iac';
 import definition, { familyTree } from './railway.ts';
 import { production } from './target.ts';
+
+test('PowerShell finds the global npm binary once and rejects a launcher-only install',
+  { skip: process.platform !== 'win32' }, (t) => {
+    const prefix = mkdtempSync(join(tmpdir(), 'family tree cli '));
+    t.after(() => rmSync(prefix, { recursive: true, force: true }));
+    const bin = join(prefix, 'node_modules', '@railway', 'cli', 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(prefix, 'railway.cmd'), '@echo railway 5.91.2');
+    const run = () => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `
+      $ErrorActionPreference = 'Stop'
+      $env:Path = ($env:Path -split ';' | Where-Object { $_ -and !(Test-Path -LiteralPath "$_\\railway.exe") }) -join ';'
+      $env:Path = "$env:npm_config_prefix;$env:Path"
+      & ./prepare-cli.ps1
+      $first = $env:Path
+      & ./prepare-cli.ps1
+      if ($first -ne $env:Path) { throw 'PATH changed twice' }
+      (Get-Command railway.exe -CommandType Application).Source
+    `], { cwd: new URL('.', import.meta.url), env: { ...process.env, npm_config_prefix: prefix },
+      encoding: 'utf8', stdio: 'pipe' }).trim();
+
+    assert.throws(run, /railway\.exe not found/);
+    const native = join(bin, 'railway.exe');
+    writeFileSync(native, ''); // Discoverability only. Never execute the fixture.
+    assert.equal(run(), native);
+  });
 
 const target = {
   projectId: '11111111-2222-3333-4444-555555555555',

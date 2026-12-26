@@ -57,7 +57,8 @@ or bucket policies. Grant Railway's GitHub app access to `jlvarona/family-tree`.
 Wait for the Dockerfiles to reach `main` before connecting the production source.
 
 Run from the Family Tree repository root in PowerShell. The checks use a
-synthetic target and run offline after installing the dependencies.
+synthetic target and run offline after installing the dependencies. On Windows
+they also test executable discovery with a temporary npm directory.
 
 ```powershell
 Push-Location .railway
@@ -65,6 +66,27 @@ npm ci --ignore-scripts
 npm run check
 Pop-Location
 ```
+
+### Windows PowerShell preflight
+
+Run this once per PowerShell session before using Railway. Stay in that
+session for planning and applying changes.
+
+```powershell
+.\.railway\prepare-cli.ps1
+Get-Command railway.exe
+node -e "console.log(require('node:child_process').execFileSync('railway',['--version'],{encoding:'utf8'}))"
+```
+
+Expect the path to `railway.exe` and the installed CLI version. Stop if either
+check fails. PowerShell can run npm's launchers even when the SDK cannot start
+the executable directly. This can produce a misleading minimum-version error.
+[prepare-cli.ps1](prepare-cli.ps1) keeps any native CLI already on `PATH`.
+Otherwise it checks for `@railway/cli/bin/railway.exe` under `npm root -g` and
+prepends that directory to the current session's `PATH` only. If the binary
+is missing, install the CLI or add its native directory and repeat the check.
+
+### Local image checks
 
 To check the images locally with Docker Desktop running, use the repository root
 as the context. The allowlist in [.dockerignore](../.dockerignore) excludes local
@@ -123,6 +145,9 @@ before planning. Choose the permanent issuer now. Accounts are keyed by issuer a
 subject. A later issuer change needs an explicit account migration.
 
 ## 3. Review and apply
+
+In a new Windows session, repeat the [PowerShell preflight](#windows-powershell-preflight)
+before either command.
 
 ```powershell
 railway status
@@ -212,8 +237,9 @@ curl.exe -sS -o NUL -w "%{http_code}" "$web/health/live"           # 404
 
 - GitHub pushes to the connected branch trigger application builds. Changes to the
   infrastructure definition require another reviewed `railway config plan` and
-  `railway config apply`. There is no automatic apply job. Run `railway status`
-  first. Out-of-band variables need an explicit declaration or `preserve()` in
+  `railway config apply`. There is no automatic apply job. Follow
+  [step 3](#3-review-and-apply) for the preflight and project check.
+  Out-of-band variables need an explicit declaration or `preserve()` in
   code before the next apply. See [CLI configuration](https://docs.railway.com/cli/config).
 - Before migrations or upgrades record working deployment IDs and take backups.
   For an app-only failure redeploy the last compatible image in Railway and revert

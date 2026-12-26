@@ -28,6 +28,11 @@ domain, database or bucket was created, and no hosted deployment was attempted.
   401 on unauthenticated `/api/v1/me` and kept the probe private. A temporary
   user completed Keycloak PKCE login with the expected issuer, audience and email.
   The hosted plan, bucket rules, upload round trip and backups remain unverified.
+- PR #84 follow-up. The Windows [PowerShell preflight](../.railway/README.md#windows-powershell-preflight)
+  finds the native CLI when only npm launchers are on `PATH`. Reproduced the
+  SDK lookup failure with Railway 5.91.2 and Node 24.19.0, then verified the
+  same offline evaluation returned all eight resources. All six checks passed
+  on Windows, including missing-binary handling and repeated setup.
 
 ## 2026-12-13 — FT-122 Queue a new family with its child as one proposal
 
