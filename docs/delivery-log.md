@@ -9,6 +9,36 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-27 — FT-150 Pan the tree by dragging and zoom with the wheel
+
+Status: done; client only, no API or schema change.
+
+- **Panning.** Dragging with the main mouse button from empty canvas, a line or a card moves
+  the tree with the pointer in both directions; a press that moves less than 4 dp is still a
+  click. A connection handle keeps its own drag (FT-116). The cursor is a grab hand over the
+  canvas and a closed hand during a drag.
+- **Wheel.** It zooms continuously between 50% and 150% at the pointer; Shift+wheel moves
+  sideways. The event is always consumed, so the browser page neither scrolls nor zooms. The
+  zoom buttons now go to the next step from an in-between zoom.
+- **Room and limit.** Half a window of room on every side lets anyone reach the middle. Part of
+  the drawn tree (a card or a line, not just the drawing's rectangle, whose corners are often
+  empty) stays in view, also after the zoom buttons, a pinch or a resize. Touch scrolls as
+  before; if it ends where nothing is drawn, the canvas moves back.
+- **Found in the walkthrough and fixed:** the closed hand never showed, because its modifier was
+  added during the press; it is now always present and only changes its icon.
+- **Verification.** `TreeNavigationTest` (rendered: drag, click against drag, handle, other
+  buttons, everyone to the middle at three zooms, the limits, wheel at a point and at both zoom
+  limits, 120 small steps without drift, no in-between frame, one-person tree, touch),
+  `TreeVisibilityTest` and `WheelUnitWebTest`; the FT-129 offset tests pass unchanged. With
+  the visibility rule, the same-pass offset and the drag's consume checks removed in a
+  throwaway copy, 8 of the new tests failed. `TreeCanvasTest`'s off-screen family check now
+  counts the room. Shared JVM, Wasm, JS and Android host tests and the Android debug build pass.
+  Chrome walkthrough on a disposable stack with a 134-person and a one-person tree: panning
+  (also with the editor open and while picking), wheel zoom, cursors, the limit, and the wheel
+  over the person search.
+- **Not verified:** a physical trackpad (its small wheel steps were simulated in Chrome), Firefox
+  and Safari, and iOS (not compiled; no Mac).
+
 ## 2026-12-27 — Bloodline view: two stories
 
 Status: planning only; no application change.
@@ -4736,7 +4766,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (68)** · **In progress (1)** · **To do (25)** · **Blocked (2)** · **Draft (8)**
+**Done (69)** · **In progress (1)** · **To do (24)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4816,7 +4846,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
 | — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
-| 18 | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | To do |
+| — | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
 | 19 | FT-151 | Center the canvas on the chosen person | E12 | P1 | To do |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
 | 21 | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | To do |
@@ -7159,7 +7189,7 @@ Code inspection: after redeeming, `FamilyTreeController` reloads the tree list a
 
 **Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
 
-**Requested:** 2026-12-27. Planning only; nothing here is built.
+**Requested:** 2026-12-27. FT-150 is built; the other stories are planned.
 
 Anyone can reach every person in a tree larger than the window at a readable zoom, without
 zooming out first.
@@ -7190,7 +7220,7 @@ FT-152's zoom controls.
 
 #### FT-150 — Pan the tree by dragging and zoom with the wheel
 
-`To do · P1 · #18 · E12` · **Tracking:** [#86](https://github.com/jlvarona/family-tree/issues/86) · **Depends on:** FT-115 hit testing, FT-116 handles, FT-129 offsets.
+`Done · P1 · E12` · **Tracking:** [#86](https://github.com/jlvarona/family-tree/issues/86) · **Depends on:** FT-115 hit testing, FT-116 handles, FT-129 offsets.
 
 As someone viewing a large tree on the web, I drag the canvas to move around it at the zoom I'm reading at.
 
@@ -7218,6 +7248,9 @@ the room at each edge, wheel zoom at a point (also at both zoom limits),
 and a one-person tree zoomed from 50% to 150% with the pointer far from the card, which must
 stay in view; the FT-129 offset tests
 still pass. Chrome walkthrough with a tree larger than the window, with a mouse and a trackpad.
+
+**Outcome (2026-12-27):** built; see the session entry "FT-150 Pan the tree by dragging and zoom
+with the wheel". Still owed: a check with a physical trackpad.
 
 #### FT-151 — Center the canvas on the chosen person
 
