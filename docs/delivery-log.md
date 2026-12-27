@@ -5102,8 +5102,9 @@ to *that* parent is recorded as Biological; the relationship to the other parent
 
 - Siblings, half-siblings, aunts, uncles and cousins by blood are included. Adoptive, step and
   foster links are never followed, and neither are partnerships.
-- A half-sibling's other parent is left out. A partner who is also a blood relative (cousins who
-  married) is included as a relative.
+- Reaching a half-sibling never starts a walk up to their other parent, so an unrelated one is left
+  out. Anyone also reached by a biological path of their own stays in: a half-sibling's mother who
+  is the chosen person's aunt, or a partner who is a cousin.
 - Someone with both biological and adoptive or step parents follows only the biological ones. An
   adopted person with no biological parent recorded gets themselves and their biological
   descendants.
@@ -5117,9 +5118,10 @@ to *that* parent is recorded as Biological; the relationship to the other parent
   *Ancestors* and *Descendants* keep following every kind of link.
 - Repeated ancestors and loops in the data end the walk; each person appears once.
 
-**Verification:** `:core` tests for full and half siblings, cousins, cousins who married, adoption,
+**Verification:** `:core` tests for full and half siblings, a half-sibling's other parent who is unrelated and
+one who is the chosen person's aunt, cousins, cousins who married, adoption,
 the blended family of FT-142, Not specified counts, repeated ancestors and a loop; server tests
-that the route and `:core` agree, for tenant isolation, a non-member and hidden living people.
+that the route and `:core` agree on the same cases, for tenant isolation, a non-member and hidden living people.
 
 #### FT-157 — Bloodline view on the tree
 
@@ -5137,9 +5139,15 @@ As a member, I choose *Bloodline* and a person, and see only the people related 
   come from the blood parent alone; the panel and family details still name the other parent.
   Partners who are both blood relatives are drawn as a couple.
 - Only biological lines are drawn: someone in the view with a step or adoptive link to another
-  person in it shows no line for that link.
+  person in it shows no line for that link. When both partners are drawn but only one is the
+  child's biological parent, the couple keeps their line and the child's line is solid, starts
+  from the biological parent alone and has no "Step" label; family details still show both
+  relationships.
 - When Not specified links were left out, a notice says how many and that recording them as
   Biological adds those people. With none, there is no notice.
+- The cards, the lines and that number always come from the same copy of the tree, online and
+  offline, never from a list of people saved or loaded at another time. FT-156's `:core` rule can
+  compute all three from the loaded tree.
 - A person with no blood relatives recorded sees their own card and a message saying so.
 - Hidden living people stay "Private" placeholders, as in *Side*.
 - Selecting, editing, connecting, dates on cards and the side panel work as in the other views. A
@@ -5149,8 +5157,12 @@ As a member, I choose *Bloodline* and a person, and see only the people related 
 - Not included: showing partners in this view, and limiting the generations (FT-018 covers *Side*).
 
 **Verification:** slicing and layout tests for a one-parent line, a couple who are both blood
-relatives, half-siblings and a mixed family; controller tests for the URL, changing the person, a
-late response and a retry; an offline test; rendered tests for the notice and the empty message.
+relatives, half-siblings and a mixed family; a rendered test of two cousins who are partners with
+one's biological child who is the other's stepchild (couple line, solid line from the biological
+parent alone, both relationships in family details); controller tests for the URL, changing the person, a
+late response and a retry; an offline test, including Bloodline viewed,
+the only biological link to a child changed to Step in Whole tree, then Bloodline opened offline
+(the child, their line and the count all follow the newer tree); rendered tests for the notice and the empty message.
 Chrome walkthrough with a blended family, and an Android check.
 
 ### E3 — Phase 3: Mobile
