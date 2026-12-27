@@ -9,6 +9,33 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-27 — FT-151 Center the canvas on the chosen person
+
+Status: done; client only, no API or schema change.
+
+- **Centering.** *Center tree here*, the *Centered on* / *Side of* picker, *Side of [parent]*,
+  *Show in tree* and a link that names a root person glide the canvas until that person is in the
+  middle, at the current zoom. A branch view is rebuilt first. Pressing again after moving away
+  centers again. A drag, the wheel or a finger stops it for good.
+- **Into view only if hidden.** A relative chosen from the side panel's lists, and the person
+  *Back to tree* returns from. A tapped card moves nothing; nor does someone the view doesn't draw.
+- **Back to tree** lost the zoom and place, since the person page dropped them; they now last as
+  long as the tree screen.
+- **Phones.** The middle is that of the canvas above the person's sheet; a sheet pulled up over
+  the tree returns to half height first.
+- **Defaults, not user decisions:** the view chips leave the canvas where it is; browser Back or
+  Forward to another root or view centers its root person, as it can't be told from a link.
+- **Verification.** `CenterOnPersonTest` (rendered; the edges and the middle at three zooms, a
+  zoom on the way, every way to stop it, and through the real app: panel shown and hidden, a
+  branch view, *Back to tree*, the lists, a phone's sheet) and six controller tests, one or more
+  per entry point. Ignoring the sheet, leaving it pulled up, or dropping the viewport with the
+  screen each fails its test. Shared JVM (553), Wasm and JS (414 each)
+  and Android host (425) tests and the Android debug build pass. Chrome walkthrough on a
+  disposable stack with a 24-person tree: a link with a root, the reported case (twice, after
+  dragging away), *Back to tree*, a parent out of sight, *Descendants* and *Show in tree*.
+- **Not verified:** the phone layout outside the rendered tests (Chrome kept its window size; no
+  Android phone), and iOS (not compiled; no Mac).
+
 ## 2026-12-27 — FT-150 Pan the tree by dragging and zoom with the wheel
 
 Status: done; client only, no API or schema change.
@@ -4779,7 +4806,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (69)** · **In progress (1)** · **To do (24)** · **Blocked (2)** · **Draft (8)**
+**Done (70)** · **In progress (1)** · **To do (23)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4860,7 +4887,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
 | — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
 | — | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
-| 19 | FT-151 | Center the canvas on the chosen person | E12 | P1 | To do |
+| — | FT-151 | Center the canvas on the chosen person | E12 | P1 | Done |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
 | 21 | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | To do |
 | 22 | FT-153 | Find a person in the tree | E12 | P2 | To do |
@@ -7202,7 +7229,7 @@ Code inspection: after redeeming, `FamilyTreeController` reloads the tree list a
 
 **Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
 
-**Requested:** 2026-12-27. FT-150 is built; the other stories are planned.
+**Requested:** 2026-12-27. FT-150 and FT-151 are built; the other stories are planned.
 
 Anyone can reach every person in a tree larger than the window at a readable zoom, without
 zooming out first.
@@ -7267,7 +7294,7 @@ with the wheel". Still owed: a check with a physical trackpad.
 
 #### FT-151 — Center the canvas on the chosen person
 
-`To do · P1 · #19 · E12` · **Tracking:** [#87](https://github.com/jlvarona/family-tree/issues/87) · **Depends on:** FT-150 (room around the tree).
+`Done · P1 · E12` · **Tracking:** [#87](https://github.com/jlvarona/family-tree/issues/87) · **Depends on:** FT-150 (room around the tree).
 
 As someone who has chosen a person, I press *Center tree here* and see them in the middle of the canvas.
 
@@ -7293,6 +7320,9 @@ As someone who has chosen a person, I press *Center tree here* and see them in t
 **Verification:** controller tests for a repeated request and each entry point; in Whole tree the root
 changes as well as the position; rendered tests for a person at the middle and at each edge, at several zooms, in Whole tree and a branch view,
 with the side panel shown and hidden. Chrome walkthrough of the reported case.
+
+**Outcome (2026-12-27):** built; see the session entry "FT-151 Center the canvas on the chosen
+person". Still owed: a check on an Android phone.
 
 #### FT-152 — Fit the tree and keep the place while zooming
 

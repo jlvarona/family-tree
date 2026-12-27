@@ -79,7 +79,24 @@ data class TreeScreen(
      * Phones have no side panel and ignore it.
      */
     val sidebarCollapsed: Boolean = false,
+    /** FT-151: where the canvas still has to move, until it did ([FamilyTreeController.canvasMoved]). */
+    val move: CanvasMove? = null,
 )
+
+/**
+ * FT-151: the canvas is asked to show [personId]'s card. [id] tells one request from the next, so
+ * asking for the same person again moves the canvas again. It waits while the view's layout
+ * loads; a person that layout doesn't draw moves nothing.
+ */
+data class CanvasMove(val id: Long, val personId: String, val kind: Kind) {
+    enum class Kind {
+        /** To the middle of the visible canvas. */
+        CENTER,
+
+        /** The same, but only if the card is out of sight. */
+        REVEAL,
+    }
+}
 
 /**
  * FT-014: the change-proposal panel. [id] identifies this opening and [load] the latest

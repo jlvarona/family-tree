@@ -4083,6 +4083,104 @@ class FamilyTreeControllerTest {
         assertTrue(controller.closeTopPane())
         assertNull(controller.state.value.treeScreen?.selectedPersonId)
     }
+
+    // --- FT-151: the canvas goes to the chosen person ------------------------------------
+
+    private fun FamilyTreeController.move() = state.value.treeScreen?.move
+
+    private fun FamilyTreeController.takeMove(): Pair<String, CanvasMove.Kind>? =
+        move()?.let { canvasMoved(it.id); it.personId to it.kind }
+
+    @Test
+    fun centeringMakesThePersonTheRootAndAsksTheCanvasEachTime() = runTest {
+        val controller = openTree()
+        assertNull(controller.move(), "a link without a root person moves nothing")
+
+        controller.centerOn("kid")
+        val first = controller.move()!!
+        assertEquals("kid" to CanvasMove.Kind.CENTER, first.personId to first.kind)
+        assertEquals("kid", controller.state.value.treeScreen?.rootPersonId)
+        controller.canvasMoved(first.id)
+        assertNull(controller.move())
+
+        // Again, although the root person hasn't changed; the earlier move's late answer doesn't end it.
+        controller.centerOn("kid")
+        assertNotEquals(first.id, controller.move()?.id)
+        controller.canvasMoved(first.id)
+        assertEquals("kid" to CanvasMove.Kind.CENTER, controller.takeMove())
+    }
+
+    @Test
+    fun sideOfAParentCentersThatParentNotTheSelectedPerson() = runTest {
+        api.sideIds["dad"] = listOf("dad", "kid", "mum")
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.showSideOf("dad")
+        assertEquals("dad" to CanvasMove.Kind.CENTER, controller.takeMove())
+    }
+
+    @Test
+    fun aLinkThatNamesARootPersonCentersThemAlsoWithinTheOpenTree() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?root=kid"
+        val controller = controller()
+        signIn()
+        assertEquals("kid" to CanvasMove.Kind.CENTER, controller.takeMove())
+
+        bridge.changeHash("/trees/$TREE_ID?root=mum")
+        runCurrent()
+        assertEquals("mum" to CanvasMove.Kind.CENTER, controller.move()?.let { it.personId to it.kind })
+        bridge.changeHash("/trees/$TREE_ID")
+        runCurrent()
+        assertNull(controller.move(), "an address without a root person drops what was still waiting")
+    }
+
+    @Test
+    fun showInTreeCentersThePersonAndBackToTreeOnlyBringsThemIntoView() = runTest {
+        val controller = openTree()
+        controller.navigate(Route.Person(TREE_ID, "kid"))
+        runCurrent()
+        controller.showInTree()
+        assertEquals("kid" to CanvasMove.Kind.CENTER, controller.takeMove())
+
+        controller.navigate(Route.Person(TREE_ID, "mum"))
+        runCurrent()
+        controller.backToTree()
+        assertEquals("mum" to CanvasMove.Kind.REVEAL, controller.takeMove())
+        assertEquals("kid", controller.state.value.treeScreen?.rootPersonId)
+
+        // The browser's own Back to the same view leaves the canvas where it was.
+        controller.navigate(Route.Person(TREE_ID, "mum"))
+        runCurrent()
+        bridge.changeHash("/trees/$TREE_ID?root=kid")
+        runCurrent()
+        assertNull(controller.move())
+    }
+
+    @Test
+    fun backToATreeNeverOpenedCentersThePerson() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID/people/kid"
+        val controller = controller()
+        signIn()
+        controller.backToTree()
+        assertEquals("kid" to CanvasMove.Kind.CENTER, controller.takeMove())
+    }
+
+    @Test
+    fun aRelativeFromTheListsIsBroughtIntoViewButATappedCardMovesNothing() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        assertNull(controller.move())
+        controller.selectRelative("mum")
+        assertEquals("mum", controller.state.value.treeScreen?.selectedPersonId)
+        assertEquals("mum" to CanvasMove.Kind.REVEAL, controller.takeMove())
+
+        // While picking on the tree the list fills the draft's choice instead.
+        controller.openRelationshipEditor(EditorStart.Connect("mum"))
+        controller.editRelationship(EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+        controller.selectRelative("kid")
+        assertEquals("kid", controller.state.value.editor?.second)
+        assertNull(controller.move())
+    }
 }
 
 private fun birthOf(personId: String) = eventOf("e-$personId", personId, "BIRTH", "1990", "1990-01-01")

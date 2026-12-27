@@ -191,13 +191,17 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
             if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val panelHeight = maxHeight
+                // FT-115: zoom and scroll belong to the open tree, so they outlast the canvas leaving
+                // the screen (a pane over it, a reload after a save). FT-151: also a visit to a person
+                // page, so *Back to tree* shows the place left behind.
+                val treeViewport = remember(state.treeScreen?.instance) { TreeViewport() }
                 when (val account = state.account) {
                     Loadable.Loading -> LoadingPane()
                     is Loadable.Failed -> FailurePane(account.failure, onRetry = controller::retry)
                     is Loadable.Ready -> when (val route = state.route) {
                         Route.Trees -> TreeListScreen(state.trees, state.form, controller)
                         is Route.Tree -> state.treeScreen?.takeIf { it.treeId == route.treeId }
-                            ?.let { TreeScreenView(it, account.value, state, controller) }
+                            ?.let { TreeScreenView(it, account.value, state, controller, treeViewport) }
                             ?: LoadingPane()
                         is Route.Person -> state.personScreen
                             ?.takeIf { it.treeId == route.treeId && it.personId == route.personId }

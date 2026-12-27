@@ -97,7 +97,10 @@ import family_tree.app.shared.generated.resources.view_full
 import family_tree.app.shared.generated.resources.view_side
 import com.moxietech.family_tree.state.EditorStart
 import com.moxietech.family_tree.tree.CanvasTarget
+import com.moxietech.family_tree.state.BranchKey
 import com.moxietech.family_tree.state.EditorView
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.DisposableEffect
 import com.moxietech.family_tree.state.RelationshipKind
 import com.moxietech.family_tree.state.RelationshipEditor
 import com.moxietech.family_tree.tree.DraftDrawing
@@ -126,12 +129,9 @@ private enum class TreeDialog { ADD_PERSON }
 
 /** The desktop-first tree page from the mockup: toolbar, full-width canvas, selected-person panel. */
 @Composable
-internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppState, controller: FamilyTreeController) {
+internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppState, controller: FamilyTreeController, viewport: TreeViewport) {
     val tree = screen.tree
     val graphState = screen.graph
-    // FT-115: zoom and scroll belong to this tree screen, so they outlast the canvas leaving the
-    // screen (the editor pane on a phone) and the reload after a save.
-    val viewport = remember(screen.instance) { TreeViewport() }
     when {
         // FT-134: Try again, or back to the tree list.
         tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
@@ -239,7 +239,7 @@ private fun TreeContent(
                     peopleById = peopleById,
                     viewer = viewer,
                     label = label,
-                    onSelect = controller::selectPerson,
+                    onSelect = controller::selectRelative,
                     // PR #41 review: no leaving for a person page while picking on the tree.
                     onOpen = if (editor == null) ({ controller.navigate(Route.Person(screen.treeId, it)) }) else null,
                     onCenter = controller::centerOn,
@@ -283,7 +283,13 @@ private fun TreeContent(
                         details(Modifier.fillMaxWidth())
                     }
                 } else if (selected != null && editor == null) {
-                    ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, containerColor = Palette.surface) {
+                    // FT-151: the canvas centers people in the part this sheet leaves visible.
+                    val sheet = rememberModalBottomSheetState()
+                    DisposableEffect(sheet) {
+                        viewport.sheet = sheet
+                        onDispose { viewport.sheet = null }
+                    }
+                    ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, sheetState = sheet, containerColor = Palette.surface) {
                         panel(Modifier.fillMaxWidth())
                     }
                 }
@@ -470,6 +476,8 @@ private fun rememberCanvasContent(screen: TreeScreen, graph: TreeGraphDto, peopl
         TreeViewKind.FULL -> remember(graph) { TreeSlicer.full(graph) }
         else -> {
             if (root == null || root !in peopleById) return CanvasContent.ChooseRoot
+            // FT-151: another root's people are never laid out (or centered on) for this one.
+            if (screen.branchKey != BranchKey(screen.view, root)) return CanvasContent.Loading
             when (val branch = screen.branch) {
                 null, Loadable.Loading -> return CanvasContent.Loading
                 is Loadable.Failed -> return CanvasContent.Failed(branch.failure)
@@ -573,6 +581,8 @@ private fun CanvasArea(
             onTarget = controller::selectFamily,
             draft = draft,
             cardDates = cardDates,
+            move = screen.move,
+            onMoved = controller::canvasMoved,
             // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no
             // handle shows while a flow is open.
             connect = if (canEdit && !LocalCompact.current && !editorOpen && screen.dropMenu == null) {
