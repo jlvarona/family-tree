@@ -40,7 +40,8 @@ Status: planning only; no application change.
   wheel (Shift+wheel sideways) but draws no scrollbars, and a mouse drag does nothing.
   `FamilyTreeController.centerOn` only changes the route's root person; nothing scrolls the
   canvas to them, and the whole-tree layout doesn't depend on the root, so there the button
-  has no visible effect. `BringIntoView` handles only a selected family or child's line. The
+  updates the *Centered on* picker, the root card's border and the person the next branch view
+  opens on, but the canvas stays where it was. `BringIntoView` handles only a selected family or child's line. The
   scroll range ends at the content's edge, so a person near an edge couldn't be centered.
 - **User decisions.** Drag pans and the wheel zooms at the pointer; centering keeps the zoom;
   the mini-map, keyboard panning, fit/steady zoom and finding a person each get a story. The
@@ -7154,7 +7155,7 @@ zooming out first.
 | Report | Delivery story | Cause (code inspection) |
 | --- | --- | --- |
 | No panning on the web; someone outside the view is reachable only by zooming out | FT-150 | A mouse drag isn't handled, and no scrollbar shows that the canvas scrolls with the wheel |
-| *Center tree here* doesn't bring the person to the middle | FT-151 | `centerOn` changes only the route's root person; nothing scrolls the canvas, and the whole-tree layout ignores the root |
+| *Center tree here* doesn't bring the person to the middle | FT-151 | `centerOn` changes the root person (picker, root card's border, next branch view); nothing scrolls the canvas to them, and the whole-tree layout ignores the root |
 
 **Confirmed decisions (user, 2026-12-27):**
 
@@ -7171,8 +7172,9 @@ side panel (FT-129) and panes that replace the canvas (FT-115). Text and accessi
 in English and Spanish.
 
 **Sequence:** FT-150 first: it adds the room around the tree and the zoom-at-a-point
-calculation the others use. FT-151 follows; FT-152–FT-155 are independent of each other,
-except that FT-153 uses FT-151's centering.
+calculation the others use. FT-151 follows. After those two, FT-152, FT-153 and FT-155 are
+independent of each other; FT-153 and FT-154 use FT-151's centering, and FT-154 also waits for
+FT-152's zoom controls.
 
 #### FT-150 — Pan the tree by dragging and zoom with the wheel
 
@@ -7192,13 +7194,17 @@ As someone viewing a large tree on the web, I drag the canvas to move around it 
 - There is room around the tree, so any person, also one at an edge or in a tree smaller than
   the window, can be moved to the middle; the tree can't be lost entirely out of view.
 - The wheel zooms in or out continuously within the zoom limits, keeping the point under the
-  pointer in place. It doesn't scroll the canvas or zoom the browser page. Shift+wheel still
+  pointer in place until the tree would leave the view. The visibility limit wins then: the
+  offset is clamped so that part of the drawn tree stays visible, and the point under the
+  pointer moves. The wheel doesn't scroll the canvas or zoom the browser page. Shift+wheel still
   moves sideways (implementation default, not a user decision).
 - Over the side panel, menus and forms the wheel scrolls them as before.
 - Touch is unchanged: one finger pans, two fingers zoom.
 
 **Verification:** rendered `jvmTest` canvas tests for drag, click against drag, the handle,
-the room at each edge, and wheel zoom at a point (also at both limits); the FT-129 offset tests
+the room at each edge, wheel zoom at a point (also at both zoom limits),
+and a one-person tree zoomed from 50% to 150% with the pointer far from the card, which must
+stay in view; the FT-129 offset tests
 still pass. Chrome walkthrough with a tree larger than the window, with a mouse and a trackpad.
 
 #### FT-151 — Center the canvas on the chosen person
@@ -7212,19 +7218,22 @@ As someone who has chosen a person, I press *Center tree here* and see them in t
 - *Center tree here* scrolls the canvas smoothly until the person's card is in the middle of
   the visible canvas (beside the side panel, not under it), at the current zoom.
 - In Ancestors, Descendants and Side the view is rebuilt around the person, then centered once
-  its layout is ready. In Whole tree the drawing stays and only the canvas moves.
+  its layout is ready. In Whole tree the drawing stays and the canvas
+  moves; the person still becomes the root as today (the *Centered on* picker, the root card's
+  border and the person the next branch view opens on).
 - Pressing it again after moving away centers again, although the root person hasn't changed.
 - The *Centered on* / *Side of* picker, *Side of [parent]*, *Show in tree* on the person page and
   opening a link that names a root person center that person the same way.
 - *Back to tree* keeps the place left behind, bringing the selected person into view only if hidden.
-- Choosing a relative from the side panel's lists brings their card into view if it is hidden,
+- Choosing a relative from the side panel's lists brings their card into view if it is drawn in
+  the current view but off screen,
   like a family today (FT-115). Clicking a visible card moves nothing.
 - A person not drawn in the current view, or removed meanwhile, moves nothing and shows no error.
   Dragging or the wheel stops a centering in progress.
 - Works on phones, where the person sheet covers part of the canvas: center in the part left visible.
 
-**Verification:** controller tests for a repeated request and each entry point; rendered tests
-for a person at the middle and at each edge, at several zooms, in Whole tree and a branch view,
+**Verification:** controller tests for a repeated request and each entry point; in Whole tree the root
+changes as well as the position; rendered tests for a person at the middle and at each edge, at several zooms, in Whole tree and a branch view,
 with the side panel shown and hidden. Chrome walkthrough of the reported case.
 
 #### FT-152 — Fit the tree and keep the place while zooming
@@ -7240,11 +7249,12 @@ As someone exploring a tree, I can see all of it with one press, and zooming doe
 - Fitting may go below today's 50% minimum when the tree needs it. How far, and what cards show
   when their text is unreadable, is settled in the story.
 - The zoom buttons and the reset keep the middle of the canvas in place, and a pinch the point
-  between the fingers, instead of the top-left corner.
+  between the fingers, instead of the top-left corner. FT-150's visibility limit wins over both.
 - *Fit* is on phones too, is named for screen readers and works from the keyboard. Nothing fits
   automatically: opening, saving and hiding the panel keep the zoom.
 
-**Verification:** unit tests for the fit and anchoring calculations; rendered tests for small,
+**Verification:** unit tests for the fit and anchoring calculations, including where the
+visibility limit wins; rendered tests for small,
 wide and tall trees and each zoom control; Chrome and Android checks.
 
 #### FT-153 — Find a person in the tree
@@ -7272,7 +7282,7 @@ tests for a person inside and outside the view and with a draft open; Chrome wal
 
 #### FT-154 — Move around the tree with the keyboard
 
-`To do · P2 · #23 · E12` · **Tracking:** [#90](https://github.com/jlvarona/family-tree/issues/90) · **Depends on:** FT-150, FT-152.
+`To do · P2 · #23 · E12` · **Tracking:** [#90](https://github.com/jlvarona/family-tree/issues/90) · **Depends on:** FT-150, FT-151 (centering), FT-152 (zoom controls).
 
 As someone using the keyboard, I can move around and zoom the tree without a pointer.
 
