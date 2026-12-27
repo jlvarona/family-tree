@@ -9,6 +9,26 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-27 — Bloodline view: two stories
+
+Status: planning only; no application change.
+
+- **Request (user, 2026-12-27).** A view like *Side* that shows only blood relationships.
+- **Findings (code inspection).** *Side* follows every child link (`:core` `BranchResolution`)
+  and adds partners. Since FT-112 each child records a relationship per parent, so biological
+  links can be told apart without a schema change. `BranchDirection` also defines grants, so
+  this view needs a rule of its own rather than a new direction there.
+- **User decisions.** Every blood relative (biological ancestors on all sides and their
+  biological descendants); Not specified links are left out with a notice; partners who aren't
+  blood relatives are hidden; scheduled after the navigation stories as P2.
+- **Backlog.** Added to E2: [FT-156](#ft-156--resolve-a-persons-blood-relatives) #27 (the rule and
+  the server read) and [FT-157](#ft-157--bloodline-view-on-the-tree) #28 (the view). FT-031 and
+  everything after it move down two places (#27–#42 → #29–#44). To do 23 → 25.
+- **Verification:** board totals and order numbers counted from the rows and compared with each
+  story's own line. Tracked in GitHub as
+  [#93](https://github.com/jlvarona/family-tree/issues/93) and
+  [#94](https://github.com/jlvarona/family-tree/issues/94).
+
 ## 2026-12-27 — E12 Moving around the tree: epic and stories
 
 Status: planning only; no application change.
@@ -4715,10 +4735,10 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (68)** · **In progress (1)** · **To do (23)** · **Blocked (2)** · **Draft (8)**
+**Done (68)** · **In progress (1)** · **To do (25)** · **Blocked (2)** · **Draft (8)**
 
-**Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
-before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
+**Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
+before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
 subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
 and FT-124 remain unscheduled drafts, deferred by the user. Later placeholder slots
@@ -4805,22 +4825,24 @@ assigned and the optional partnership-link choice still open.
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
-| 27 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
-| 28 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
-| 29 | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
-| 30 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 31 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 32 | FT-040 | Comments | E5 | P3 | To do |
-| 33 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
-| 34 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
-| 35 | FT-051 | Memory prompts | E6 | P3 | To do |
-| 36 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
-| 37 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
-| 38 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 39 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
-| 40 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
-| 41 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 42 | FT-018 | Depth control for side views | E2 | P3 | To do |
+| 27 | FT-156 | Resolve a person's blood relatives | E2 | P2 | To do |
+| 28 | FT-157 | Bloodline view on the tree | E2 | P2 | To do |
+| 29 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
+| 30 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
+| 31 | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
+| 32 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
+| 33 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 34 | FT-040 | Comments | E5 | P3 | To do |
+| 35 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
+| 36 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
+| 37 | FT-051 | Memory prompts | E6 | P3 | To do |
+| 38 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
+| 39 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
+| 40 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 41 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
+| 42 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
+| 43 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 44 | FT-018 | Depth control for side views | E2 | P3 | To do |
 | — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
@@ -4850,7 +4872,7 @@ until their stories identify a concrete need.
 | --- | --- | --- | --- |
 | **E0** | Phase 1 server foundation | — | Done (2026-11-13) |
 | **E1** | Close out Phase 1 — Foundations | E0 | Done — all listed stories delivered |
-| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; FT-017/FT-018 deferred |
+| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; Bloodline view (FT-156/FT-157) scheduled 2026-12-27 as #27–#28; FT-017/FT-018 deferred |
 | **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
@@ -5057,13 +5079,78 @@ desktop/shared build repair.
   latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
   adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
   entry).
-- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #40` — the defense-in-depth
+- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #42` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
-- **FT-018 Depth control for side views.** `To do · P3 · #42` — a "generations up" control
+- **FT-018 Depth control for side views.** `To do · P3 · #44` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
+
+#### FT-156 — Resolve a person's blood relatives
+
+`To do · P2 · #27 · E2` · **Tracking:** [#93](https://github.com/jlvarona/family-tree/issues/93) · **Depends on:** FT-015 (side views), FT-112 (a relationship per parent).
+
+As a member, I can ask for everyone related by blood to a person I choose, so a view can show exactly them.
+
+**The rule:** the chosen person, their biological ancestors on every side, and all biological
+descendants of those people. A parent and child are joined only when that child's relationship
+to *that* parent is recorded as Biological; the relationship to the other parent doesn't matter.
+
+**Acceptance criteria:**
+
+- Siblings, half-siblings, aunts, uncles and cousins by blood are included. Adoptive, step and
+  foster links are never followed, and neither are partnerships.
+- A half-sibling's other parent is left out. A partner who is also a blood relative (cousins who
+  married) is included as a relative.
+- Someone with both biological and adoptive or step parents follows only the biological ones. An
+  adopted person with no biological parent recorded gets themselves and their biological
+  descendants.
+- Not specified links are not followed. The result also counts them: each parent and child
+  joined by a Not specified link that would have been followed if it were biological, counted
+  once, and only when it would bring in someone not already included.
+- The rule is a pure `:core` function; a server read returns the same people for a chosen person,
+  resolved in the tree and snapshot of the read and redacted like *Side*. Another tree's person
+  is the generic `404`.
+- It is a view only: no grant, home branch, permission or proposal rule changes, and *Side*,
+  *Ancestors* and *Descendants* keep following every kind of link.
+- Repeated ancestors and loops in the data end the walk; each person appears once.
+
+**Verification:** `:core` tests for full and half siblings, cousins, cousins who married, adoption,
+the blended family of FT-142, Not specified counts, repeated ancestors and a loop; server tests
+that the route and `:core` agree, for tenant isolation, a non-member and hidden living people.
+
+#### FT-157 — Bloodline view on the tree
+
+`To do · P2 · #28 · E2` · **Tracking:** [#94](https://github.com/jlvarona/family-tree/issues/94) · **Depends on:** FT-156; FT-151 (centering).
+
+As a member, I choose *Bloodline* and a person, and see only the people related to them by blood.
+
+**Acceptance criteria:**
+
+- *Bloodline* is a view beside *Side*, with its own *Bloodline of* person picker. The view and
+  person are in the URL, so reload, Back and a shared link restore them; the person is centered
+  like in the other branch views (FT-151).
+- The side panel offers *Bloodline of [name]* for the selected person.
+- Only blood relatives are drawn. A partner who isn't one is not, so their children's lines
+  come from the blood parent alone; the panel and family details still name the other parent.
+  Partners who are both blood relatives are drawn as a couple.
+- Only biological lines are drawn: someone in the view with a step or adoptive link to another
+  person in it shows no line for that link.
+- When Not specified links were left out, a notice says how many and that recording them as
+  Biological adds those people. With none, there is no notice.
+- A person with no blood relatives recorded sees their own card and a message saying so.
+- Hidden living people stay "Private" placeholders, as in *Side*.
+- Selecting, editing, connecting, dates on cards and the side panel work as in the other views. A
+  relative added who isn't by blood is saved but not drawn, and the editor says so (FT-115).
+- Android and iOS get the view through the shared screens, and it can be read offline once viewed
+  (FT-022). Text and accessible labels are in English and Spanish.
+- Not included: showing partners in this view, and limiting the generations (FT-018 covers *Side*).
+
+**Verification:** slicing and layout tests for a one-parent line, a couple who are both blood
+relatives, half-siblings and a mixed family; controller tests for the URL, changing the person, a
+late response and a retry; an offline test; rendered tests for the notice and the empty message.
+Chrome walkthrough with a blended family, and an Android check.
 
 ### E3 — Phase 3: Mobile
 
@@ -5089,19 +5176,19 @@ desktop/shared build repair.
 ### E4 — Phase 4: Billing and import
 
 - **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #30`
+  `To do · P3 · #32`
 - **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
   The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
-  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29,
+  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (#29–#31 since 2026-12-27),
   after the relationship milestone and before billing. Parent-specific mapping is
   refined against the FT-111 contract; settled import product choices are not reopened.
-- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #31`
+- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #33`
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`To do · P3 · #27 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+`To do · P3 · #29 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
 parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
@@ -5200,7 +5287,7 @@ rendered test of the report.
 
 #### FT-127 — Import a GEDCOM file as a new tree
 
-`To do · P3 · #28 · E4` · **Depends on:** FT-031.
+`To do · P3 · #30 · E4` · **Depends on:** FT-031.
 
 **User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
 my own, with its people, families, facts and sources.
@@ -5234,7 +5321,7 @@ completely, audit and activity entries; a client test from preview to the opened
 
 #### FT-128 — Merge a GEDCOM file into an existing tree
 
-`To do · P3 · #29 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+`To do · P3 · #31 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
 
 **User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
 already there are recognised and filled in from the file, and the rest are added, without
@@ -5366,19 +5453,19 @@ duplicates.
 
 ### E5 — Phase 5: Collaboration depth
 
-- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #32`
+- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #34`
 - **FT-041 Live presence / WebSocket-pushed updates**, so collaborators see each
-  other's edits without refreshing. `To do · P3 · #33`
+  other's edits without refreshing. `To do · P3 · #35`
 
 ### E6 — Phase 6: Delight
 
-- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #34`
+- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #36`
 - **FT-051 Memory prompts** — text and voice answers added to a person's bio.
-  `To do · P3 · #35`
-- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #36`
-- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #37`
-- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #38`
-- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #39`
+  `To do · P3 · #37`
+- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #38`
+- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #39`
+- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #40`
+- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #41`
 
 ### E7 — Hardening & housekeeping
 
@@ -5538,7 +5625,7 @@ remains a dependency, as documented for FT-021.
   status without bearer tokens, request bodies, or SQL bind values containing
   names, dates, locations, or notes.
 - **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
-  `To do · P3 · #41` — once something actually needs to query into them (deferred
+  `To do · P3 · #43` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 - **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
   decision (decisions table, "Source types (FT-062)"): the original seven stay, and
