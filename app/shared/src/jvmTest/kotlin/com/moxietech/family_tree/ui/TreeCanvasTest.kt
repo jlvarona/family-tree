@@ -194,11 +194,12 @@ class TreeCanvasTest {
 
         val density = this.density
         fun px(v: Float) = with(density) { v.dp.toPx() }
-        fun visible(scroll: androidx.compose.foundation.ScrollState, at: Float) =
-            px(at) >= scroll.value && px(at) <= scroll.value + scroll.viewportSize
-        assertTrue(viewport.horizontal.value > 0 && viewport.vertical.value > 0, "scrolled on both axes: ${viewport.horizontal.value}, ${viewport.vertical.value}")
-        assertTrue(visible(viewport.horizontal, far.junctionX), "the family is in view horizontally")
-        assertTrue(visible(viewport.vertical, far.junctionY), "the family is in view vertically")
+        // FT-150: the scrolled content starts with the room around the tree.
+        fun visible(scroll: androidx.compose.foundation.ScrollState, room: Int, at: Float) =
+            room + px(at) >= scroll.value && room + px(at) <= scroll.value + scroll.viewportSize
+        assertTrue(viewport.horizontal.value > viewport.room.x && viewport.vertical.value > viewport.room.y, "scrolled on both axes: ${viewport.horizontal.value}, ${viewport.vertical.value}")
+        assertTrue(visible(viewport.horizontal, viewport.room.x, far.junctionX), "the family is in view horizontally")
+        assertTrue(visible(viewport.vertical, viewport.room.y, far.junctionY), "the family is in view vertically")
     }
 
     // FT-147: Ana and Pedro divorced, Ana and Luis married since; Elena's partnership with a

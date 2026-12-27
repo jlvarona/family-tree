@@ -675,6 +675,8 @@ language settings and reload.
    the Milestone A walkthrough results are in [FT-121](docs/delivery-log.md#ft-121--relationship-workflow-walkthrough-per-milestone).
 2. Reload. The tab signs back in and the full tree shows the parents joined, with the
    child below.
+   Drag the canvas with the mouse to move around it, and turn the wheel to zoom at the
+   pointer (FT-150; Shift+wheel moves sideways).
 3. Select the child, choose *Center tree here*, then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.
    Side views (FT-015): choose *Side*, then pick a parent in *Side of*. The canvas shows

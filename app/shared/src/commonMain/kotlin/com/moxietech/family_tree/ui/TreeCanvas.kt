@@ -30,6 +30,12 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.runtime.rememberCoroutineScope
+import com.moxietech.family_tree.tree.TreeVisibility
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,7 +83,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -130,6 +135,9 @@ import family_tree.app.shared.generated.resources.relation_to_parent
 
 private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
 
+/** Closer to a step than this, the zoom counts as that step. */
+private const val ZOOM_TOLERANCE = 0.005f
+
 /** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at the smallest zoom. */
 private const val ENDED_DOT_SIZE = 3f
 private const val ENDED_DOT_GAP = 6f
@@ -140,60 +148,6 @@ private const val ENDED_HIGHLIGHT_DOT_GAP = 8f
 
 /** FT-147: a partnership whose ending is withheld from the viewer is drawn lighter. */
 private const val WITHHELD_ALPHA = 0.45f
-
-/**
- * FT-115: the tree's zoom and scroll position, kept by the screen rather than the canvas, so
- * they survive the canvas leaving the screen (an editor pane over it) and a reload after a save.
- */
-@Stable
-internal class TreeViewport {
-    var zoom by mutableStateOf(1f)
-    val horizontal = ScrollState(0)
-    val vertical = ScrollState(0)
-
-    /** FT-116: the person whose card takes the keyboard focus next (the source of a flow that closed). */
-    var returnFocusTo by mutableStateOf<String?>(null)
-
-    /**
-     * FT-129 (PR #48 review): the scroll offsets the user chose ([holdOffsetAcrossResizes]), kept
-     * here with the screen rather than in the canvas, so they outlast the canvas leaving the
-     * screen (the activity, proposals, a merge, the add-person form) while it is clamped. They
-     * belong to [offsetZoom]; another zoom starts from the offsets shown.
-     */
-    internal val wantedOffset = intArrayOf(-1, -1)
-    internal var offsetZoom = 1f
-}
-
-/**
- * FT-129 (PR #48 review): keeps the offset the user chose while the scroll range changes size.
- * A scroll state clamps its value when the viewport grows (the side panel hidden), and that
- * clamped value would stay after the viewport shrinks back. Here a scroll of the user's (or a
- * reveal's) is remembered, a clamp to the end of a smaller range is not, and every change of
- * the range scrolls back to the remembered offset as far as the new range allows. The offset
- * is kept in [store] at [axis] (the screen's [TreeViewport]), so a canvas composed again
- * continues from it.
- */
-internal suspend fun ScrollState.holdOffsetAcrossResizes(store: IntArray, axis: Int) {
-    // -1: nothing chosen yet (a new viewport, or a new zoom). Until the user scrolls, the offset
-    // shown is the choice, also after the zoom's own re-measure clamps it.
-    var adopting = store[axis] < 0
-    var lastValue = value
-    var lastMax = maxValue
-    snapshotFlow { value to maxValue }.collect { (current, max) ->
-        val resized = max != lastMax
-        val scrolled = !resized && current != lastValue
-        if (adopting) {
-            store[axis] = current
-            if (scrolled) adopting = false
-        } else if (scrolled && !(current == max && current < store[axis])) {
-            store[axis] = current
-        }
-        lastValue = current
-        lastMax = max
-        val target = store[axis].coerceAtMost(max)
-        if (resized && target != current) scrollTo(target)
-    }
-}
 
 /**
  * FT-116: the connection handles of a wider pointer layout. A handle shows on the selected,
@@ -216,7 +170,8 @@ internal class FamilyLabels(
 
 /**
  * Draws a [TreeLayout]: connectors on a Canvas, people as clickable cards on
- * top, scrollable in both directions, with zoom buttons as in the mockup.
+ * top, scrollable in both directions, with zoom buttons as in the mockup. FT-150: a mouse drag
+ * pans it and the wheel zooms at the pointer (`TreeNavigation.kt`).
  *
  * FT-115: each family has a couple's dot and each child's line a target for the keyboard and
  * screen readers (focusable, named); every tap that no card takes, on those targets too, is
@@ -268,39 +223,43 @@ internal fun TreeCanvas(
     }
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
-    // FT-129 (PR #48 review): a wider canvas (the side panel hidden) clamps the scroll offset;
-    // the offset the user chose comes back when the canvas narrows again. A zoom starts afresh.
-    LaunchedEffect(viewport, zoom) {
-        if (viewport.offsetZoom != zoom) {
-            viewport.offsetZoom = zoom
-            viewport.wantedOffset.fill(-1)
-        }
-        launch { viewport.horizontal.holdOffsetAcrossResizes(viewport.wantedOffset, 0) }
-        launch { viewport.vertical.holdOffsetAcrossResizes(viewport.wantedOffset, 1) }
-    }
     BringIntoView(layout, selectedFamily, viewport, config)
+    // FT-150: a whole window on every side, so the scroll range never ends before the tree would
+    // leave the view: only [TreeVisibility] limits a pan or moves the point the wheel zooms at.
+    // The window rather than the canvas: hiding the side panel then never changes it (FT-129).
+    val room = LocalWindowInfo.current.containerSize.let { IntOffset(it.width, it.height) }
+    val visibility = remember(layout, config) { TreeVisibility(layout, config) }
+    KeepInView(viewport, visibility)
+    val scope = rememberCoroutineScope()
+    var panning by remember { mutableStateOf(false) }
     Box(
         modifier
+            // Always here, as a modifier added during a press wouldn't know the pointer is over it.
+            .pointerHoverIcon(if (panning) grabbingCursor else PointerIcon.Default, overrideDescendants = panning)
             .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
-            .pinchToZoom(current = { viewport.zoom }, onZoom = { viewport.zoom = it }),
+            .pinchToZoom(current = { viewport.zoom }, onZoom = { viewport.zoom = it })
+            .wheelToZoom(viewport, scope),
     ) {
-        Box(Modifier.fillMaxSize().verticalScroll(viewport.vertical).horizontalScroll(viewport.horizontal)) {
-            Box(
-                Modifier.scaled(layout.width, layout.height, zoom)
-                    .pointerInput(index) {
-                        // Taps that no card or target took: inside the scaled content, so already in layout units (dp).
-                        detectTapGestures { offset ->
-                            val x = with(density) { offset.x.toDp().value }
-                            val y = with(density) { offset.y.toDp().value }
-                            when (val hit = index.at(x, y, viewport.zoom)) {
-                                CanvasHit.None -> onTarget(null)
-                                is CanvasHit.Single -> onTarget(hit.target)
-                                is CanvasHit.Ambiguous -> choices = Choices(x, y, hit.targets, onTarget)
-                            }
+        Box(
+            Modifier.fillMaxSize()
+                .mouseToPan(viewport, scope, onPanning = { panning = it })
+                .settled(viewport, room, visibility, density.density, zoom)
+                .verticalScroll(viewport.vertical).horizontalScroll(viewport.horizontal)
+                .pointerHoverIcon(grabCursor)
+                .pointerInput(index) {
+                    // Taps that no card or target took, also in the room around the tree.
+                    detectTapGestures { offset ->
+                        val (x, y) = viewport.toLayoutUnits(offset)
+                        when (val hit = index.at(x, y, viewport.zoom)) {
+                            CanvasHit.None -> onTarget(null)
+                            is CanvasHit.Single -> onTarget(hit.target)
+                            is CanvasHit.Ambiguous -> choices = Choices(x, y, hit.targets, onTarget)
                         }
-                    },
-            ) {
+                    }
+                },
+        ) {
+            Box(Modifier.scaled(layout.width, layout.height, zoom, room)) {
                 val highlighted = remember(layout, selectedFamily, dropTarget) {
                     highlightedSegments(layout, selectedFamily) + highlightedSegments(layout, dropTarget)
                 }
@@ -523,6 +482,7 @@ private fun ConnectHandle(
                 )
             }
             .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Default)
             .semantics { contentDescription = label }
             .clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onOpen),
         contentAlignment = Alignment.Center,
@@ -560,19 +520,17 @@ private fun BringIntoView(layout: TreeLayout, selected: CanvasTarget?, viewport:
     LaunchedEffect(pending, layout) {
         val target = pending ?: return@LaunchedEffect
         val point = targetPoint(layout, target, config) ?: return@LaunchedEffect
-        val zoom = viewport.zoom
-        val x = with(density) { (point.first * zoom).dp.toPx() }.roundToInt()
-        val y = with(density) { (point.second * zoom).dp.toPx() }.roundToInt()
-        suspend fun reveal(scroll: ScrollState, at: Int) {
-            // Before the canvas is measured there is nothing to scroll: wait for its size.
+        suspend fun reveal(scroll: ScrollState, units: Float, room: () -> Int) {
+            // Before the canvas is measured there is nothing to scroll (and no room yet): wait for its size.
             val size = snapshotFlow { scroll.viewportSize }.first { it > 0 }
+            val at = room() + with(density) { (units * viewport.zoom).dp.toPx() }.roundToInt()
             if (at < scroll.value || at > scroll.value + size) scroll.animateScrollTo((at - size / 2).coerceIn(0, scroll.maxValue))
         }
         // Both axes together; the target is consumed only once both have finished, since
         // clearing it (a key of this effect) earlier would cancel the running animations.
         coroutineScope {
-            launch { reveal(viewport.horizontal, x) }
-            launch { reveal(viewport.vertical, y) }
+            launch { reveal(viewport.horizontal, point.first) { viewport.room.x } }
+            launch { reveal(viewport.vertical, point.second) { viewport.room.y } }
         }
         pending = null
     }
@@ -830,13 +788,16 @@ private fun Modifier.pinchToZoom(current: () -> Float, onZoom: (Float) -> Unit):
 /** The zoom after a pinch by [factor], kept within the zoom steps. */
 internal fun pinchedZoom(zoom: Float, factor: Float): Float = (zoom * factor).coerceIn(ZOOM_STEPS.first(), ZOOM_STEPS.last())
 
-/** Lays the content out at its natural size and draws it scaled, reporting the scaled size to scrolling. */
-private fun Modifier.scaled(width: Float, height: Float, zoom: Float): Modifier = layout { measurable, _ ->
+/**
+ * Lays the content out at its natural size and draws it scaled, with [room] (px) on every side
+ * (FT-150), reporting the scaled size and the room to scrolling.
+ */
+private fun Modifier.scaled(width: Float, height: Float, zoom: Float, room: IntOffset): Modifier = layout { measurable, _ ->
     val w = width.dp.roundToPx().coerceAtLeast(0)
     val h = height.dp.roundToPx().coerceAtLeast(0)
     val placeable = measurable.measure(Constraints.fixed(w, h))
-    layout((w * zoom).roundToInt(), (h * zoom).roundToInt()) {
-        placeable.placeWithLayer(0, 0) {
+    layout((w * zoom).roundToInt() + 2 * room.x, (h * zoom).roundToInt() + 2 * room.y) {
+        placeable.placeWithLayer(room.x, room.y) {
             scaleX = zoom
             scaleY = zoom
             transformOrigin = TransformOrigin(0f, 0f)
@@ -866,6 +827,8 @@ private fun PersonCard(
             .background(if (dropTarget) Palette.noticeBackground else Palette.surface, shape)
             .border(BorderStroke(if (dropTarget) 3.dp else if (selected) 2.dp else 1.dp, borderColor), shape)
             .hoverable(interaction)
+            // FT-150: a card is pressed, so it doesn't show the canvas's grab hand.
+            .pointerHoverIcon(PointerIcon.Default)
             .clickable(interactionSource = interaction, indication = LocalIndication.current, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
@@ -951,7 +914,9 @@ private fun CardDatesLine(lines: CardDateLines) {
 
 @Composable
 private fun ZoomControls(zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier = Modifier) {
-    val index = ZOOM_STEPS.indexOfFirst { it >= zoom }.let { if (it < 0) ZOOM_STEPS.lastIndex else it }
+    // FT-150: the wheel leaves the zoom between two steps; each button goes to the next one its way.
+    val larger = ZOOM_STEPS.firstOrNull { it > zoom + ZOOM_TOLERANCE }
+    val smaller = ZOOM_STEPS.lastOrNull { it < zoom - ZOOM_TOLERANCE }
     val zoomIn = stringResource(Res.string.zoom_in)
     val zoomOut = stringResource(Res.string.zoom_out)
     val reset = stringResource(Res.string.zoom_reset)
@@ -962,13 +927,13 @@ private fun ZoomControls(zoom: Float, onZoom: (Float) -> Unit, modifier: Modifie
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         TextButton(
-            onClick = { onZoom(ZOOM_STEPS[(index + 1).coerceAtMost(ZOOM_STEPS.lastIndex)]) },
-            enabled = index < ZOOM_STEPS.lastIndex,
+            onClick = { larger?.let(onZoom) },
+            enabled = larger != null,
             modifier = Modifier.semantics { contentDescription = zoomIn },
         ) { Text("+", fontSize = 18.sp) }
         TextButton(
-            onClick = { onZoom(ZOOM_STEPS[(index - 1).coerceAtLeast(0)]) },
-            enabled = index > 0,
+            onClick = { smaller?.let(onZoom) },
+            enabled = smaller != null,
             modifier = Modifier.semantics { contentDescription = zoomOut },
         ) { Text("−", fontSize = 18.sp) }
         TextButton(
