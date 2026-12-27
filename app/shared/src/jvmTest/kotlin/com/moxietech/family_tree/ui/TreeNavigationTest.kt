@@ -28,6 +28,7 @@ import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.GraphSlice
 import com.moxietech.family_tree.tree.LayoutConfig
+import com.moxietech.family_tree.tree.Segment
 import com.moxietech.family_tree.tree.TreeLayout
 import com.moxietech.family_tree.tree.TreeLayoutEngine
 import com.moxietech.family_tree.union
@@ -114,10 +115,14 @@ class TreeNavigationTest {
         val canvas = Rect(20f, 20f, width - 20f, height - 20f)
         val first = layout.people.first()
         val origin = card(first.personId).topLeft - Offset(first.x, first.y) * zoom
-        val lines = layout.segments.map { s ->
-            Rect(origin + Offset(minOf(s.x1, s.x2), minOf(s.y1, s.y2)) * zoom, origin + Offset(maxOf(s.x1, s.x2) + 1, maxOf(s.y1, s.y2) + 1) * zoom)
+        // Points along each line itself: a diagonal's bounding box is mostly empty.
+        fun lineInView(s: Segment): Boolean {
+            val from = origin + Offset(s.x1, s.y1) * zoom
+            val to = origin + Offset(s.x2, s.y2) * zoom
+            val steps = (to - from).getDistance().toInt() + 1
+            return (0..steps).any { canvas.contains(from + (to - from) * (it / steps.toFloat())) }
         }
-        assertTrue((layout.people.map { card(it.personId) } + lines).any { it.overlaps(canvas) }, message)
+        assertTrue(layout.people.any { card(it.personId).overlaps(canvas) } || layout.segments.any(::lineInView), message)
     }
 
     @Test
@@ -202,6 +207,38 @@ class TreeNavigationTest {
     }
 
     @Test
+    fun besideADiagonalPartnerLineTheTreeStaysInView() = runComposeUiTest {
+        // PR #96 review: X is A's partner and also the partner of F, five generations below, so
+        // the two can't share a row and a long diagonal joins them with nothing under it.
+        val many = (1..16).map { "c$it" }
+        val unions = listOf(
+            union("U1", "a", "b", *many.toTypedArray()),
+            union("U2", "c16", null, "d"),
+            union("U3", "d", null, "e"),
+            union("U4", "e", null, "f"),
+            union("U5", "a", "x"),
+            union("U6", "x", "f"),
+        )
+        val layout = TreeLayoutEngine.layout(GraphSlice(listOf("a", "b") + many + listOf("d", "e", "f", "x"), unions), config)
+        val line = layout.segments.filter { it.x1 != it.x2 && it.y1 != it.y2 }.maxBy { abs(it.x1 - it.x2) }
+        assertTrue(abs(line.x1 - line.x2) > width && abs(line.y1 - line.y2) > 100f, "a long diagonal: $line")
+        val viewport = TreeViewport()
+        canvas(viewport, layout, unions)
+        val room = Offset(viewport.room.x.toFloat(), viewport.room.y.toFloat())
+        val left = minOf(line.x1, line.x2)
+        val right = maxOf(line.x1, line.x2)
+        fun yAt(x: Float) = line.y1 + (line.y2 - line.y1) * (x - line.x1) / (line.x2 - line.x1)
+        var x = left
+        while (x + width <= right) {
+            // Just under the line, still inside its bounding box.
+            runOnIdle { viewport.moveTo(room + Offset(x, maxOf(yAt(x), yAt(x + width)) + 5f)) }
+            waitForIdle()
+            assertPartInView(layout, 1f, "under the line at $x")
+            x += 50f
+        }
+    }
+
+    @Test
     fun aClickInTheRoomAroundTheTreeClearsTheSelection() = runComposeUiTest {
         canvas(TreeViewport())
         mouseDrag(Offset(100f, 100f), Offset(400f, 300f))
@@ -238,6 +275,30 @@ class TreeNavigationTest {
             assertNear(at, card("child2").topLeft, "at ${viewport.zoom}")
         }
         assertTrue(viewport.zoom !in listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f), "continuous, not in steps: ${viewport.zoom}")
+    }
+
+    @Test
+    fun zoomingOutWhereTheTreeWasPannedFarKeepsThePointInPlace() {
+        // PR #96 review: each card panned towards the opposite side, where the scroll range used
+        // to end before the point could stay under the pointer. The card stays fully on screen.
+        val last = wide.people.maxBy { it.x }.personId
+        for ((id, to) in listOf(
+            "child1" to Offset(480f, 200f), // the tree's left edge, far right
+            last to Offset(30f, 200f), // its right edge, far left
+            "ana" to Offset(250f, 420f), // its top, far down
+            "child6" to Offset(250f, 30f), // its bottom, far up
+        )) runComposeUiTest {
+            val viewport = TreeViewport()
+            canvas(viewport)
+            runOnIdle { viewport.moveTo(viewport.offset + card(id).topLeft - to) }
+            waitForIdle()
+            assertNear(to, card(id).topLeft, "$id panned there")
+            val at = card(id).bottomRight - Offset(12f, 12f)
+            repeat(8) { wheel(at, 1f) }
+            waitForIdle()
+            assertEquals(0.5f, viewport.zoom)
+            assertNear(at + (to - at) * 0.5f, card(id).topLeft, "$id still under the pointer")
+        }
     }
 
     @Test

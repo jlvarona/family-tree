@@ -20,12 +20,18 @@ Status: done; client only, no API or schema change.
 - **Wheel.** It zooms continuously between 50% and 150% at the pointer; Shift+wheel moves
   sideways. The event is always consumed, so the browser page neither scrolls nor zooms. The
   zoom buttons now go to the next step from an in-between zoom.
-- **Room and limit.** Half a window of room on every side lets anyone reach the middle. Part of
+- **Room and limit.** A whole window of room on every side lets anyone reach the middle. Part of
   the drawn tree (a card or a line, not just the drawing's rectangle, whose corners are often
   empty) stays in view, also after the zoom buttons, a pinch or a resize. Touch scrolls as
   before; if it ends where nothing is drawn, the canvas moves back.
 - **Found in the walkthrough and fixed:** the closed hand never showed, because its modifier was
   added during the press; it is now always present and only changes its icon.
+- **PR #96 review, fixed.** (1) A diagonal line between partners on different rows counted as its
+  bounding box, so the canvas could be panned to the empty space beside it; the line itself now
+  decides. (2) The room was half a window, so zooming out after panning far ran out of scroll
+  range and moved the zoom point while the tree was still in view; the room is now a whole
+  window. A finger can therefore scroll farther past the tree before the canvas moves back.
+  Three new tests fail on the code before the fixes.
 - **Verification.** `TreeNavigationTest` (rendered: drag, click against drag, handle, other
   buttons, everyone to the middle at three zooms, the limits, wheel at a point and at both zoom
   limits, 120 small steps without drift, no in-between frame, one-person tree, touch),

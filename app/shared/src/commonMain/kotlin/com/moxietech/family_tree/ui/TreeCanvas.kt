@@ -234,9 +234,10 @@ internal fun TreeCanvas(
         launch { viewport.vertical.holdOffsetAcrossResizes(viewport.wantedOffset, 1) }
     }
     BringIntoView(layout, selectedFamily, viewport, config)
-    // FT-150: half the window on every side, so a person at any edge can reach the middle. The
-    // window rather than the canvas: hiding the side panel then never changes it (FT-129).
-    val room = LocalWindowInfo.current.containerSize.let { IntOffset(it.width / 2, it.height / 2) }
+    // FT-150: a whole window on every side, so the scroll range never ends before the tree would
+    // leave the view: only [TreeVisibility] limits a pan or moves the point the wheel zooms at.
+    // The window rather than the canvas: hiding the side panel then never changes it (FT-129).
+    val room = LocalWindowInfo.current.containerSize.let { IntOffset(it.width, it.height) }
     val visibility = remember(layout, config) { TreeVisibility(layout, config) }
     KeepInView(viewport, visibility)
     val scope = rememberCoroutineScope()
