@@ -39,13 +39,17 @@ internal class TreeViewport {
     var returnFocusTo by mutableStateOf<String?>(null)
 
     /**
-     * FT-129 (PR #48 review): the scroll offsets the user chose ([holdOffsetAcrossResizes]), kept
-     * here with the screen rather than in the canvas, so they outlast the canvas leaving the
-     * screen (the activity, proposals, a merge, the add-person form) while it is clamped. They
-     * belong to [offsetZoom]; another zoom starts from the offsets shown.
+     * FT-129: the offset the user chose, while a smaller canvas (the side panel shown), a wider
+     * one or a changed tree can't show it: it comes back once the canvas can. It counts only
+     * while the canvas is still where [settle] put it instead ([shown]) and at the same zoom, so
+     * a scroll since is the new choice, and so is the offset shown after a zoom. Kept with the
+     * screen, so it outlasts the canvas leaving it (the activity, proposals, a merge, the
+     * add-person form).
      */
-    internal val wantedOffset = intArrayOf(-1, -1)
-    internal var offsetZoom = 1f
+    private class Held(val wanted: Offset, val shown: Offset)
+
+    private var held: Held? = null
+    private var settledZoom = 0f
 
     /** FT-150: the empty space around the tree, set as the canvas is measured. */
     internal var room = IntOffset.Zero
@@ -70,6 +74,7 @@ internal class TreeViewport {
 
     /** Moves the canvas to [target], as far as part of the tree stays in view. */
     fun moveTo(target: Offset) {
+        held = null
         if (requested != null) requested = target else apply(allowed(target))
     }
 
@@ -87,29 +92,28 @@ internal class TreeViewport {
     fun toLayoutUnits(point: Offset): Pair<Float, Float> =
         (point.x - room.x) / (zoom * density) to (point.y - room.y) / (zoom * density)
 
-    /** Before the content is measured: the room and the tree it will have. The tree stays where it is. */
+    /**
+     * Before the content is measured (which may clamp the scroll offsets): the room and the tree
+     * it will have, and the offset wanted. The tree stays where it is on screen.
+     */
     internal fun prepare(room: IntOffset, visibility: TreeVisibility, density: Float) {
         this.visibility = visibility
         this.density = density
         val moved = if (placed) room - this.room else room
-        if (moved != IntOffset.Zero) {
-            val from = offset
-            fun next(axis: Int, shown: Float, by: Int): Float {
-                if (wantedOffset[axis] < 0) return shown + by
-                wantedOffset[axis] = (wantedOffset[axis] + by).coerceAtLeast(0)
-                return wantedOffset[axis].toFloat()
-            }
-            requested = Offset(next(0, from.x, moved.x), next(1, from.y, moved.y))
-        }
+        val wanted = requested ?: held?.takeIf { settledZoom == zoom && it.shown == shown() }?.wanted ?: offset
+        requested = wanted + Offset(moved.x.toFloat(), moved.y.toFloat())
         this.room = room
         placed = true
     }
 
-    /** After the content is measured, before it is placed: the requested offset, in the new range. */
+    /** After the content is measured, before it is placed: the offset wanted, as far as the canvas can show it. */
     internal fun settle() {
-        val target = allowed(offset)
+        val wanted = offset
+        val target = allowed(wanted)
         requested = null
         if (!near(target, shown()) || precise != null) apply(target)
+        held = if (zoom != settledZoom || near(target, wanted)) null else Held(wanted, shown())
+        settledZoom = zoom
     }
 
     private fun apply(target: Offset) {
@@ -170,36 +174,5 @@ internal fun KeepInView(viewport: TreeViewport, visibility: TreeVisibility) {
                 if (abs(y - at.y) > 1) launch { viewport.vertical.animateScrollTo(y) }
             }
         }
-    }
-}
-
-/**
- * FT-129 (PR #48 review): keeps the offset the user chose while the scroll range changes size.
- * A scroll state clamps its value when the viewport grows (the side panel hidden), and that
- * clamped value would stay after the viewport shrinks back. Here a scroll of the user's (or a
- * reveal's) is remembered, a clamp to the end of a smaller range is not, and every change of
- * the range scrolls back to the remembered offset as far as the new range allows. The offset
- * is kept in [store] at [axis] (the screen's [TreeViewport]), so a canvas composed again
- * continues from it.
- */
-internal suspend fun ScrollState.holdOffsetAcrossResizes(store: IntArray, axis: Int) {
-    // -1: nothing chosen yet (a new viewport, or a new zoom). Until the user scrolls, the offset
-    // shown is the choice, also after the zoom's own re-measure clamps it.
-    var adopting = store[axis] < 0
-    var lastValue = value
-    var lastMax = maxValue
-    snapshotFlow { value to maxValue }.collect { (current, max) ->
-        val resized = max != lastMax
-        val scrolled = !resized && current != lastValue
-        if (adopting) {
-            store[axis] = current
-            if (scrolled) adopting = false
-        } else if (scrolled && !(current == max && current < store[axis])) {
-            store[axis] = current
-        }
-        lastValue = current
-        lastMax = max
-        val target = store[axis].coerceAtMost(max)
-        if (resized && target != current) scrollTo(target)
     }
 }

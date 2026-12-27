@@ -32,10 +32,17 @@ Status: done; client only, no API or schema change.
   range and moved the zoom point while the tree was still in view; the room is now a whole
   window. A finger can therefore scroll farther past the tree before the canvas moves back.
   Three new tests fail on the code before the fixes.
+- **PR #96 second review, fixed.** Showing the side panel again could leave the tree out of view:
+  FT-129's handler put the remembered offset back after the visibility rule had corrected it. The
+  handler (`holdOffsetAcrossResizes`) is gone; `TreeViewport.settle` now applies the visibility
+  rule to the remembered offset at the new size, on both axes in one pass, and keeps it for when
+  the panel hides again. Two new `SidePanelViewportTest` tests fail on the code before. Its
+  `aScrollWhileHiddenIsKeptWhenThePanelComesBack` used an offset that showed no part of the tree;
+  it now uses one that does.
 - **Verification.** `TreeNavigationTest` (rendered: drag, click against drag, handle, other
   buttons, everyone to the middle at three zooms, the limits, wheel at a point and at both zoom
   limits, 120 small steps without drift, no in-between frame, one-person tree, touch),
-  `TreeVisibilityTest` and `WheelUnitWebTest`; the FT-129 offset tests pass unchanged. With
+  `TreeVisibilityTest` and `WheelUnitWebTest`; the FT-129 offset tests pass (one changed in the second review, above). With
   the visibility rule, the same-pass offset and the drag's consume checks removed in a
   throwaway copy, 8 of the new tests failed. `TreeCanvasTest`'s off-screen family check now
   counts the room. Shared JVM, Wasm, JS and Android host tests and the Android debug build pass.

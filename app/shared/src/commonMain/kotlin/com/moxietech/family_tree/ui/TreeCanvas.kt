@@ -223,16 +223,6 @@ internal fun TreeCanvas(
     }
     val nameOf: (String) -> String = { id -> people[id]?.let(viewer::displayName) ?: privateLabel }
     val density = LocalDensity.current
-    // FT-129 (PR #48 review): a wider canvas (the side panel hidden) clamps the scroll offset;
-    // the offset the user chose comes back when the canvas narrows again. A zoom starts afresh.
-    LaunchedEffect(viewport, zoom) {
-        if (viewport.offsetZoom != zoom) {
-            viewport.offsetZoom = zoom
-            viewport.wantedOffset.fill(-1)
-        }
-        launch { viewport.horizontal.holdOffsetAcrossResizes(viewport.wantedOffset, 0) }
-        launch { viewport.vertical.holdOffsetAcrossResizes(viewport.wantedOffset, 1) }
-    }
     BringIntoView(layout, selectedFamily, viewport, config)
     // FT-150: a whole window on every side, so the scroll range never ends before the tree would
     // leave the view: only [TreeVisibility] limits a pan or moves the point the wheel zooms at.
