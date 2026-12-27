@@ -9,6 +9,29 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-27 — E12 Moving around the tree: epic and stories
+
+Status: planning only; no application change.
+
+- **Report (user, 2026-12-27).** On the web there is no way to pan around the tree: someone
+  outside the view is reachable only by zooming out, and *Center tree here* doesn't bring a
+  person to the middle of the screen.
+- **Findings (code inspection, not yet reproduced in a browser).** The canvas scrolls with the
+  wheel (Shift+wheel sideways) but draws no scrollbars, and a mouse drag does nothing.
+  `FamilyTreeController.centerOn` only changes the route's root person; nothing scrolls the
+  canvas to them, and the whole-tree layout doesn't depend on the root, so there the button
+  updates the *Centered on* picker, the root card's border and the person the next branch view
+  opens on, but the canvas stays where it was. `BringIntoView` handles only a selected family or child's line. The
+  scroll range ends at the content's edge, so a person near an edge couldn't be centered.
+- **User decisions.** Drag pans and the wheel zooms at the pointer; centering keeps the zoom;
+  the mini-map, keyboard panning, fit/steady zoom and finding a person each get a story. The
+  two fixes go first as P1.
+- **Backlog.** Added [E12](#e12--moving-around-the-tree) with FT-150 #18 and FT-151 #19 (P1,
+  before FT-149 #20), then FT-152 #21, FT-153 #22, FT-154 #23 and FT-155 #24 (P2, before
+  FT-118's reserved #25). No existing order changes. To do 17 → 23.
+- **Verification:** board totals counted from the rows; story anchors checked. Tracked in GitHub as
+  epic [#85](https://github.com/jlvarona/family-tree/issues/85) with one issue per story.
+
 ## 2026-12-26 — Prepare a dedicated Railway deployment
 
 The user requested configuration, documentation and a PR only. No Railway project,
@@ -4693,7 +4716,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (68)** · **In progress (1)** · **To do (17)** · **Blocked (2)** · **Draft (8)**
+**Done (68)** · **In progress (1)** · **To do (23)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #27–#29,
 before FT-030 (#30). FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4773,7 +4796,13 @@ assigned and the optional partnership-link choice still open.
 | — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
 | — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
 | — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
+| 18 | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | To do |
+| 19 | FT-151 | Center the canvas on the chosen person | E12 | P1 | To do |
 | 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
+| 21 | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | To do |
+| 22 | FT-153 | Find a person in the tree | E12 | P2 | To do |
+| 23 | FT-154 | Move around the tree with the keyboard | E12 | P2 | To do |
+| 24 | FT-155 | Mini-map of the tree | E12 | P2 | To do |
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
@@ -4832,6 +4861,7 @@ until their stories identify a concrete need.
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | To do — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
+| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27 as #18, #19 and #21–#24 |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -7026,6 +7056,188 @@ Observed in the FT-121 walkthrough (2026-12-05, Chrome): the invitee opened the 
 Code inspection: after redeeming, `FamilyTreeController` reloads the tree list and navigates to `Route.Tree`, which appears to reuse the earlier tree screen with its failed load. Unconfirmed; no application change in this planning story.
 
 ---
+### E12 — Moving around the tree
+
+**Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
+
+**Requested:** 2026-12-27. Planning only; nothing here is built.
+
+Anyone can reach every person in a tree larger than the window at a readable zoom, without
+zooming out first.
+
+| Report | Delivery story | Cause (code inspection) |
+| --- | --- | --- |
+| No panning on the web; someone outside the view is reachable only by zooming out | FT-150 | A mouse drag isn't handled, and no scrollbar shows that the canvas scrolls with the wheel |
+| *Center tree here* doesn't bring the person to the middle | FT-151 | `centerOn` changes the root person (picker, root card's border, next branch view); nothing scrolls the canvas to them, and the whole-tree layout ignores the root |
+
+**Confirmed decisions (user, 2026-12-27):**
+
+- Dragging the canvas pans it in every direction. The wheel zooms at the pointer instead of
+  scrolling. A trackpad's two-finger swipe reaches the browser as wheel events, so it zooms too.
+- Centering moves the canvas and keeps the zoom. Ancestors, Descendants and Side still rebuild
+  around the person first.
+- The mini-map, keyboard panning, fit/steady zoom and finding a person are separate stories.
+
+**Shared rules:** the canvas is shared code. Phones keep one-finger panning and pinch zoom; the
+other changes apply where each story says. Moving the view never changes the selection, a
+draft or any data, and adds no history entry of its own. The offset still survives hiding the
+side panel (FT-129) and panes that replace the canvas (FT-115). Text and accessible labels are
+in English and Spanish.
+
+**Sequence:** FT-150 first: it adds the room around the tree and the zoom-at-a-point
+calculation the others use. FT-151 follows. After those two, FT-152, FT-153 and FT-155 are
+independent of each other; FT-153 and FT-154 use FT-151's centering, and FT-154 also waits for
+FT-152's zoom controls.
+
+#### FT-150 — Pan the tree by dragging and zoom with the wheel
+
+`To do · P1 · #18 · E12` · **Tracking:** [#86](https://github.com/jlvarona/family-tree/issues/86) · **Depends on:** FT-115 hit testing, FT-116 handles, FT-129 offsets.
+
+As someone viewing a large tree on the web, I drag the canvas to move around it at the zoom I'm reading at.
+
+**Acceptance criteria:**
+
+- Pressing the main mouse button on empty canvas, a line or a card and dragging moves the tree
+  with the pointer, in both directions at once. The cursor shows a grab hand over empty canvas
+  and a closed hand while dragging.
+- A press that moves less than the drag threshold is still a click: selecting a person, dot or
+  line, clearing the selection and "Which one?" work as before. A drag selects nothing.
+- Dragging a connection handle still draws a connection (FT-116) and never pans. Panning also
+  works while the relationship editor is open and while picking on the tree.
+- There is room around the tree, so any person, also one at an edge or in a tree smaller than
+  the window, can be moved to the middle; the tree can't be lost entirely out of view.
+- The wheel zooms in or out continuously within the zoom limits, keeping the point under the
+  pointer in place until the tree would leave the view. The visibility limit wins then: the
+  offset is clamped so that part of the drawn tree stays visible, and the point under the
+  pointer moves. The wheel doesn't scroll the canvas or zoom the browser page. Shift+wheel still
+  moves sideways (implementation default, not a user decision).
+- Over the side panel, menus and forms the wheel scrolls them as before.
+- Touch is unchanged: one finger pans, two fingers zoom.
+
+**Verification:** rendered `jvmTest` canvas tests for drag, click against drag, the handle,
+the room at each edge, wheel zoom at a point (also at both zoom limits),
+and a one-person tree zoomed from 50% to 150% with the pointer far from the card, which must
+stay in view; the FT-129 offset tests
+still pass. Chrome walkthrough with a tree larger than the window, with a mouse and a trackpad.
+
+#### FT-151 — Center the canvas on the chosen person
+
+`To do · P1 · #19 · E12` · **Tracking:** [#87](https://github.com/jlvarona/family-tree/issues/87) · **Depends on:** FT-150 (room around the tree).
+
+As someone who has chosen a person, I press *Center tree here* and see them in the middle of the canvas.
+
+**Acceptance criteria:**
+
+- *Center tree here* scrolls the canvas smoothly until the person's card is in the middle of
+  the visible canvas (beside the side panel, not under it), at the current zoom.
+- In Ancestors, Descendants and Side the view is rebuilt around the person, then centered once
+  its layout is ready. In Whole tree the drawing stays and the canvas
+  moves; the person still becomes the root as today (the *Centered on* picker, the root card's
+  border and the person the next branch view opens on).
+- Pressing it again after moving away centers again, although the root person hasn't changed.
+- The *Centered on* / *Side of* picker, *Side of [parent]*, *Show in tree* on the person page and
+  opening a link that names a root person center that person the same way.
+- *Back to tree* keeps the place left behind, bringing the selected person into view only if hidden.
+- Choosing a relative from the side panel's lists brings their card into view if it is drawn in
+  the current view but off screen,
+  like a family today (FT-115). Clicking a visible card moves nothing.
+- A person not drawn in the current view, or removed meanwhile, moves nothing and shows no error.
+  Dragging or the wheel stops a centering in progress.
+- Works on phones, where the person sheet covers part of the canvas: center in the part left visible.
+
+**Verification:** controller tests for a repeated request and each entry point; in Whole tree the root
+changes as well as the position; rendered tests for a person at the middle and at each edge, at several zooms, in Whole tree and a branch view,
+with the side panel shown and hidden. Chrome walkthrough of the reported case.
+
+#### FT-152 — Fit the tree and keep the place while zooming
+
+`To do · P2 · #21 · E12` · **Tracking:** [#88](https://github.com/jlvarona/family-tree/issues/88) · **Depends on:** FT-150 (zoom at a point).
+
+As someone exploring a tree, I can see all of it with one press, and zooming doesn't lose my place.
+
+**Acceptance criteria:**
+
+- A *Fit* button beside the zoom buttons shows the whole drawn tree, centered with a margin. A
+  small tree isn't enlarged beyond 100%.
+- Fitting may go below today's 50% minimum when the tree needs it. How far, and what cards show
+  when their text is unreadable, is settled in the story.
+- The zoom buttons and the reset keep the middle of the canvas in place, and a pinch the point
+  between the fingers, instead of the top-left corner. FT-150's visibility limit wins over both.
+- *Fit* is on phones too, is named for screen readers and works from the keyboard. Nothing fits
+  automatically: opening, saving and hiding the panel keep the zoom.
+
+**Verification:** unit tests for the fit and anchoring calculations, including where the
+visibility limit wins; rendered tests for small,
+wide and tall trees and each zoom control; Chrome and Android checks.
+
+#### FT-153 — Find a person in the tree
+
+`To do · P2 · #22 · E12` · **Tracking:** [#89](https://github.com/jlvarona/family-tree/issues/89) · **Depends on:** FT-151.
+
+As someone looking for a relative, I type their name and the tree takes me to them.
+
+**Acceptance criteria:**
+
+- A *Find person* control on the tree screen searches everyone the viewer can see, by any part
+  of the name and ignoring accents and case, reusing the relationship editor's person search.
+  Results show dates when known, to tell namesakes apart.
+- Choosing a result selects the person and centers them (FT-151). The view and its root person
+  don't change.
+- If they aren't in the current branch view, say so and offer *Show in whole tree*; never switch
+  views silently.
+- Private placeholders never appear in the results or reveal that a name exists.
+- Works with the keyboard alone (open, arrows, Enter, Escape), with screen readers and on phones.
+  It sends no request: the names are already in the loaded tree.
+- Finding someone keeps an unsaved relationship draft (FT-129 rules).
+
+**Verification:** search tests (accents, both surnames, namesakes, hidden people); controller
+tests for a person inside and outside the view and with a draft open; Chrome walkthrough.
+
+#### FT-154 — Move around the tree with the keyboard
+
+`To do · P2 · #23 · E12` · **Tracking:** [#90](https://github.com/jlvarona/family-tree/issues/90) · **Depends on:** FT-150, FT-151 (centering), FT-152 (zoom controls).
+
+As someone using the keyboard, I can move around and zoom the tree without a pointer.
+
+**Acceptance criteria:**
+
+- With the focus on the canvas or a card, the arrow keys move the view by a step, Page Up and
+  Page Down by most of a screen, Home centers the root person (or the selected person if there
+  is none), and `+`, `-` and `0` zoom in, zoom out and reset.
+- Tab still goes through cards, dots, lines and handles; a card, dot or line that takes the
+  focus is brought into view if hidden.
+- Keys typed in a field, menu or form never move the tree. Escape and browser Back behave as in
+  FT-116, and browser shortcuts such as Ctrl+`+` stay the browser's.
+- The shortcuts can be discovered from the screen and by a screen reader.
+- Moving from relative to relative with the arrow keys is not part of this story.
+
+**Verification:** rendered key tests with the focus on the canvas, a card and a text field;
+Chrome keyboard-only walkthrough.
+
+#### FT-155 — Mini-map of the tree
+
+`To do · P2 · #24 · E12` · **Tracking:** [#91](https://github.com/jlvarona/family-tree/issues/91) · **Depends on:** FT-150.
+
+As someone in a large tree, I see where I am in the whole drawing and jump elsewhere.
+
+**Acceptance criteria:**
+
+- On wider layouts a small map in a corner of the canvas shows the people drawn in the current
+  view as shapes without names, marks the selected and root person, and outlines the visible area.
+- Clicking the map centers the canvas there; dragging moves the view as the pointer moves. The
+  outline follows panning, zooming and resizing.
+- It hides itself when the whole tree is visible, and can be hidden and shown again; that choice
+  is remembered on the device like *Show dates*.
+- It never covers the zoom buttons, takes a connection drop or shows more than the canvas does
+  about private people. Phones don't show it.
+- Screen readers skip it: the keyboard (FT-154) and *Find person* (FT-153) cover the same need.
+- Panning stays smooth on a large synthetic tree; record its size and the result.
+
+**Verification:** unit tests for the map's scale and positions; rendered tests for click, drag,
+hiding and the remembered choice; Chrome walkthrough on a large tree.
+
+---
+
 ## Database design
 
 PostgreSQL 16. One schema. Every tenant-owned table carries `tree_id` (`union_child`
