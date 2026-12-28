@@ -23,14 +23,24 @@ Status: done; client only, no API or schema change.
   person page; it had only the way back. Opening a tree that couldn't be loaded loads it again;
   one already loaded isn't read again. Other refusals keep only their way back.
 - **Unchanged:** the token stays out of routes and the state; no other tree is read.
+- **PR #98 review, fixed.** (1) A refusal still on its way replaced a tree that *Try again* or
+  opening it again had since loaded; only the latest load's answer is now taken, also for the
+  branch view, the capabilities (a late one closed an open editor) and the tree list. (2) On the
+  apps, a refusal or tree list asked for before joining deleted the joined tree's new offline copy;
+  it now deletes nothing saved since. A refusal of the tree still deletes everything when one of
+  its people was refused meanwhile. A saved tree list no longer deletes anything. (3) *Try again*
+  on a page of one tree also read a failed tree, and failed photos, left behind; it now reads only
+  what the page on screen shows.
 - **Verification.** Controller tests: accepting after a refusal (each read once, no other tree), a
   late refusal from before joining, a load that fails after accepting, going back to the tree or a
   person or away before the answer, and opening a refused or a loaded tree again. An offline test
   that a copy saved before joining is never shown and another tree's stays; a rendered test of the
-  refusal pages. Removing each part of the fix fails at least one of them. Shared JVM (567), Wasm
-  and JS (423 each) and Android host (434) tests and the Android debug build pass. Chrome on a
+  refusal pages; for the review, late refusals, capabilities, branch and tree list, and the requests
+  *Try again* sends. Removing each part of the fix fails at least one of them. Shared JVM (577), Wasm
+  and JS (429 each) and Android host (440) tests and the Android debug build pass. Chrome on a
   disposable stack with a second account: the tree refused (`403`, *Try again* too), the invitation
-  accepted, then the tree, bundle and capabilities each read once (`200`) and the tree shown.
+  accepted, then the tree, bundle and capabilities each read once (`200`) and the tree shown (before the
+  review fixes; not repeated after them).
 - **Not verified:** the apps on a device (the offline part is tested on the JVM); iOS not compiled
   (no Mac).
 

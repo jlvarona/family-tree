@@ -344,11 +344,13 @@ class FamilyTreeController(
 
     fun dismissUnexpectedFailure() = _state.update { it.copy(unexpectedFailure = false) }
 
+    /** Fetches what failed on the page on screen again; FT-149: nothing of another tree left behind. */
     fun retry() {
         val current = _state.value
+        val routeTree = treeOf(current.route)
         if (current.account is Loadable.Failed) loadAccount()
         if (current.trees is Loadable.Failed) loadTrees()
-        current.treeScreen?.let { screen ->
+        current.treeScreen?.takeIf { current.route is Route.Tree }?.let { screen ->
             if (screen.tree is Loadable.Failed || screen.graph is Loadable.Failed) {
                 loadTreeScreen(screen.instance)
             } else if (screen.branch is Loadable.Failed) {
@@ -359,7 +361,7 @@ class FamilyTreeController(
         // FT-008: images that failed to load are fetched again (a fresh short-lived link each time).
         // FT-022: an open citation scan is fetched again online-only, like the first time.
         val scans = current.personScreen?.let { page -> page.openScans.map { PhotoKey(page.treeId, it) } }.orEmpty().toSet()
-        current.photos.filterValues { it is Loadable.Failed }.keys.forEach { key ->
+        current.photos.filterValues { it is Loadable.Failed }.keys.filter { routeTree != null && Route.sameId(it.treeId, routeTree) }.forEach { key ->
             _state.update { it.copy(photos = it.photos - key) }
             loadPhoto(key.treeId, key.mediaId, keepOffline = key !in scans)
         }
@@ -1974,11 +1976,7 @@ class FamilyTreeController(
         // FT-011: the invitation lives only as long as its join page.
         if (route !is Route.JoinTree) dropInvitation()
         // FT-114: a draft belongs to its tree; leaving the tree drops it (nothing was saved).
-        val routeTree = when (route) {
-            is Route.Tree -> route.treeId
-            is Route.Person -> route.treeId
-            else -> null
-        }
+        val routeTree = treeOf(route)
         _state.update { state ->
             // PR #41 review: picking on the tree ends when the tree screen does; the draft
             // returns to its form (as Back would), so Save works on the person page.
@@ -2031,6 +2029,12 @@ class FamilyTreeController(
         }
     }
 
+    private fun treeOf(route: Route): String? = when (route) {
+        is Route.Tree -> route.treeId
+        is Route.Person -> route.treeId
+        else -> null
+    }
+
     private fun loadAccount() = inSession { owner ->
         val started = dateFormatChanges
         val result = load { api.me() }
@@ -2052,22 +2056,30 @@ class FamilyTreeController(
         }
     }
 
-    private fun loadTrees() = inSession { owner ->
-        val result = load { api.trees().sortedBy { it.name.lowercase() } }
-        applyIf(owner) { it.copy(trees = result) }
+    /** FT-149: the latest [loadTrees]; a list asked for earlier (before joining a tree) never replaces its answer. */
+    private var treesLoad = 0L
+
+    private fun loadTrees() {
+        val load = ++treesLoad
+        inSession { owner ->
+            val result = load { api.trees().sortedBy { it.name.lowercase() } }
+            if (treesLoad == load) applyIf(owner) { it.copy(trees = result) }
+        }
     }
 
     private fun loadTreeScreen(instance: Long) {
         val screen = currentScreen(instance) ?: return
-        updateTreeScreen(instance) { it.copy(tree = Loadable.Loading, graph = Loadable.Loading, capabilities = Loadable.Loading) }
+        val load = nextInstance++
+        updateTreeScreen(instance) { it.copy(tree = Loadable.Loading, graph = Loadable.Loading, capabilities = Loadable.Loading, treeLoad = load) }
         inSession { owner ->
             val tree = load { api.tree(screen.treeId) }
-            updateScreen(owner, instance) { it.copy(tree = tree) }
+            updateScreen(owner, instance) { if (it.treeLoad == load) it.copy(tree = tree) else it }
         }
         // FT-014: the server's capability snapshot decides which controls show; a failure
         // leaves only the owner's controls (the server authorizes every write regardless).
         inSession { owner ->
             val capabilities = load { api.capabilities(screen.treeId).also { requireRoute(it.treeId, screen.treeId) } }
+            if (currentScreen(instance)?.treeLoad != load) return@inSession
             updateScreen(owner, instance) { it.copy(capabilities = capabilities) }
             // FT-114 (§3.6): losing edit access closes an open relationship editor; nothing writes after it.
             if (isCurrent(owner) && capabilities.valueOrNull?.canEdit == false) dropEditorOf(screen.treeId)
@@ -2359,13 +2371,16 @@ class FamilyTreeController(
      * Reloads the bundle (and branch) after opening or changing the tree. The
      * current graph stays on screen while it loads; a failure replaces it, so a
      * tree the caller can no longer read (403/404) or can't reach isn't left
-     * showing with live controls, and the failure offers a retry.
+     * showing with live controls, and the failure offers a retry. An answer to an
+     * earlier request is dropped (FT-149).
      */
     private fun refreshTree(instance: Long) {
         val screen = currentScreen(instance) ?: return
+        val load = nextInstance++
+        updateTreeScreen(instance) { it.copy(graphLoad = load) }
         inSession { owner ->
             val graph = load { sortedGraph(api.graph(screen.treeId)) }
-            updateScreen(owner, instance) { it.copy(graph = graph) }
+            updateScreen(owner, instance) { if (it.graphLoad == load) it.copy(graph = graph) else it }
         }
         loadBranch(instance, force = true)
     }
@@ -2373,8 +2388,8 @@ class FamilyTreeController(
     /**
      * Fetches the root's ancestors, descendants or side (FT-015: the side anchored at the
      * root, with direct partners) for the current view, when it needs them. A response
-     * for another view or root than the one now on screen is dropped (`branchKey`), and
-     * requests run in the session, so signing out cancels them.
+     * for another view or root than the one now on screen is dropped (`branchKey`), as is one
+     * to an earlier request for the same (`branchLoad`, FT-149), and requests run in the session, so signing out cancels them.
      */
     private fun loadBranch(instance: Long, force: Boolean) {
         val screen = currentScreen(instance) ?: return
@@ -2385,8 +2400,9 @@ class FamilyTreeController(
         }
         val key = BranchKey(screen.view, root)
         if (!force && screen.branchKey == key && screen.branch !is Loadable.Failed) return
+        val load = nextInstance++
         updateTreeScreen(instance) {
-            it.copy(branchKey = key, branch = if (it.branchKey == key && it.branch is Loadable.Ready) it.branch else Loadable.Loading)
+            it.copy(branchKey = key, branchLoad = load, branch = if (it.branchKey == key && it.branch is Loadable.Ready) it.branch else Loadable.Loading)
         }
         inSession { owner ->
             val result = load {
@@ -2399,7 +2415,7 @@ class FamilyTreeController(
                 people.map { it.id }.toSet()
             }
             updateScreen(owner, instance) { current ->
-                if (current.branchKey == key) current.copy(branch = result) else current
+                if (current.branchKey == key && current.branchLoad == load) current.copy(branch = result) else current
             }
         }
     }
