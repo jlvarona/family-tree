@@ -30,13 +30,15 @@ Status: done; client only, no API or schema change.
   it now deletes nothing saved since. A refusal of the tree still deletes everything when one of
   its people was refused meanwhile. A saved tree list no longer deletes anything. (3) *Try again*
   on a page of one tree also read a failed tree, and failed photos, left behind; it now reads only
-  what the page on screen shows.
+  what the page on screen shows. (4) A tree list asked for before joining, answered after the new
+  one, was still saved over it, so *My trees* offline missed the joined tree; no saved answer is
+  now replaced by one asked for earlier.
 - **Verification.** Controller tests: accepting after a refusal (each read once, no other tree), a
   late refusal from before joining, a load that fails after accepting, going back to the tree or a
   person or away before the answer, and opening a refused or a loaded tree again. An offline test
   that a copy saved before joining is never shown and another tree's stays; a rendered test of the
   refusal pages; for the review, late refusals, capabilities, branch and tree list, and the requests
-  *Try again* sends. Removing each part of the fix fails at least one of them. Shared JVM (577), Wasm
+  *Try again* sends. Removing each part of the fix fails at least one of them. Shared JVM (580), Wasm
   and JS (429 each) and Android host (440) tests and the Android debug build pass. Chrome on a
   disposable stack with a second account: the tree refused (`403`, *Try again* too), the invitation
   accepted, then the tree, bundle and capabilities each read once (`200`) and the tree shown (before the

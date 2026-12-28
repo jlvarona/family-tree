@@ -37,7 +37,8 @@ import kotlin.time.Clock
  * on its way (each tree has a generation, noted before the request and advanced by every deletion
  * of the tree's data), so a late answer never brings back data that was deleted. FT-149: nor does
  * a late refusal or tree list delete what was saved after the whole tree was deleted (joining it
- * by invitation, say): it is about the access from before. Failures of the
+ * by invitation, say): it is about the access from before. And an answer never replaces one that
+ * was asked for later. Failures of the
  * cache itself never fail a request: it then just answers as if nothing were saved.
  */
 class OfflineCache(
@@ -63,6 +64,12 @@ class OfflineCache(
 
     /** Per tree, advanced whenever its saved data is deleted. Only read or changed under [lock]. */
     private val generations = mutableMapOf<String, Generation>()
+
+    /** FT-149: numbers the reads in the order they are asked. Only changed under [lock]. */
+    private var requests = 0L
+
+    /** FT-149: per key, the read whose answer is saved. Only read or changed under [lock]. */
+    private val savedRequests = mutableMapOf<String, Long>()
 
     /** A session for [subject] started (or was restored): other accounts' data goes. */
     fun onSignedIn(subject: String) {
@@ -93,6 +100,7 @@ class OfflineCache(
         call: suspend () -> T,
     ): T {
         val owner = account ?: return call()
+        val request = guarded { ++requests }
         val generation = treeId?.let { generationOf(it) }
         val value = try {
             call()
@@ -107,7 +115,13 @@ class OfflineCache(
             }
         }
         val body = json.encodeToString(serializer, value)
-        write(owner, treeId, generation) { saveResponse(owner, key, treeId, body, now()) }
+        write(owner, treeId, generation) {
+            // The same read asked again (after joining a tree, say) may have been answered first.
+            if (request != null && request > (savedRequests[key] ?: 0L)) {
+                saveResponse(owner, key, treeId, body, now())
+                savedRequests[key] = request
+            }
+        }
         return value
     }
 

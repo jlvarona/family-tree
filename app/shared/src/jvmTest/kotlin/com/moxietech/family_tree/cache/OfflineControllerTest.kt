@@ -106,7 +106,10 @@ class OfflineControllerTest {
 
         override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
 
-        override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
+        /** When set, holds the tree list until the test completes it. */
+        var treesGate: CompletableDeferred<List<TreeDto>>? = null
+
+        override suspend fun trees() = treesGate?.await() ?: online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
 
         /** Citations only: false makes just that endpoint unreachable. */
         var citationsReachable = true
@@ -224,6 +227,38 @@ class OfflineControllerTest {
         restarted.navigate(Route.Tree(TREE_ID))
         assertEquals(server.bundle, restarted.state.value.treeScreen?.graph?.valueOrNull)
         assertEquals(TREE_ID, restarted.state.value.treeScreen?.tree?.valueOrNull?.id)
+    }
+
+    /** PR #98 review: *My trees* offline lists the tree joined, whichever list was answered first. */
+    @Test
+    fun theTreeJoinedIsListedOfflineWhicheverListIsAnsweredFirst() = runTest {
+        for (oldListFirst in listOf(true, false)) {
+            val server = Server().apply { reachableAfterJoining = true }
+            val bridge = FakeBridge()
+            val setup = setup()
+            val before = CompletableDeferred<List<TreeDto>>().also { server.treesGate = it }
+            val controller = setup.controller(server, bridge = bridge)
+            controller.start()
+            assertEquals(Loadable.Loading, controller.state.value.trees)
+
+            bridge.changeHash("/trees/$TREE_ID/join?token=${"A".repeat(42)}b")
+            val after = CompletableDeferred<List<TreeDto>>().also { server.treesGate = it }
+            controller.acceptInvitation()
+            val joined = listOf(TreeDto(TREE_ID, "Joined", "a1", 1))
+            if (oldListFirst) before.complete(emptyList())
+            after.complete(joined)
+            if (!oldListFirst) before.complete(emptyList())
+            assertEquals(joined, controller.state.value.trees.valueOrNull, "oldListFirst=$oldListFirst")
+
+            server.treesGate = null
+            server.reachable = false
+            val restarted = setup.controller(server)
+            restarted.start()
+            assertEquals(joined, restarted.state.value.trees.valueOrNull, "oldListFirst=$oldListFirst")
+            restarted.navigate(Route.Tree(TREE_ID))
+            assertEquals(TREE_ID, restarted.state.value.treeScreen?.tree?.valueOrNull?.id)
+            assertEquals(server.bundle, restarted.state.value.treeScreen?.graph?.valueOrNull)
+        }
     }
 
     @Test

@@ -64,6 +64,35 @@ class OfflineCacheTest {
         assertEquals("newer" to 5_000L, origin { cache.text("k", call = offline) })
     }
 
+    /** PR #98 review: the same read asked twice, the first answered last. */
+    @Test
+    fun anAnswerNeverReplacesOneAskedForLater() = runTest {
+        for (tree in listOf(null, "t1")) {
+            val cache = newCache()
+            cache.onSignedIn("user-1")
+            val release = CompletableDeferred<String>()
+            val first = async { cache.text("k", tree) { release.await() } }
+            runCurrent()
+            cache.text("k", tree) { "newer" }
+            release.complete("older")
+            assertEquals("older", first.await())
+            assertEquals("newer", cache.text("k", tree, call = offline), "tree=$tree")
+        }
+    }
+
+    @Test
+    fun aLateAnswerIsStillSavedWhenTheReadAskedForLaterFailed() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<String>()
+        val first = async { cache.text("k", tree = null) { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("k", tree = null, call = offline) }
+        release.complete("late")
+        first.await()
+        assertEquals("late", cache.text("k", tree = null, call = offline))
+    }
+
     @Test
     fun nothingSavedMeansTheFailureStands() = runTest {
         val cache = newCache()
