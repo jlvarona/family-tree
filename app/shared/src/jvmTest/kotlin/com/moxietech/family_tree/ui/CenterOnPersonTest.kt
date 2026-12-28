@@ -11,6 +11,8 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -324,5 +326,76 @@ class CenterOnPersonTest {
         pressCenter()
         assertEquals(half, button(), "half way again")
         assertTrue(abs(200f - card("child9").center.x) <= 1.5f && card("child9").bottom <= 400f, "above it: ${card("child9")}")
+    }
+
+    // --- PR #97 review ---------------------------------------------------------------------
+
+    private fun ComposeUiTest.sheetTop() = onNodeWithContentDescription("Drag handle").fetchSemanticsNode().positionInRoot.y
+
+    @Test
+    fun aRelativeChosenFromASheetPulledUpIsUncovered() = runDesktopComposeUiTest(400, 800) {
+        val harness = AppHarness(graph)
+        setContent { FamilyTreeApp(harness.controller) }
+        harness.controller.selectPerson("child12")
+        waitForIdle()
+        val half = sheetTop()
+        onNodeWithText("Center tree here").performTouchInput { swipeUp(startY = 0f, endY = -350f) }
+        waitForIdle()
+        assertTrue(sheetTop() < half - 100f, "pulled up from $half: ${sheetTop()}")
+        onNode(hasText("Ana") and !hasText("Deceased")).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        assertEquals("ana", harness.controller.state.value.treeScreen?.selectedPersonId)
+        val canvasTop = onNodeWithText("Activity").fetchSemanticsNode().boundsInRoot.bottom
+        assertEquals(half, sheetTop(), "half way again")
+        // In sight means its middle is, as everywhere (the story moves nobody already in sight).
+        assertTrue(card("ana").top >= canvasTop && card("ana").center.y <= sheetTop(), "between $canvasTop and ${sheetTop()}: ${card("ana")}")
+    }
+
+    @Test
+    fun inAShortWindowTheToolbarGivesWayToThePersonUntilTheSheetCloses() {
+        // 640: a few pixels are left above the sheet, but no room for a card.
+        for (height in listOf(400, 500, 600, 640)) runDesktopComposeUiTest(400, height) {
+            val harness = AppHarness(graph)
+            setContent { FamilyTreeApp(harness.controller) }
+            waitForIdle()
+            val before = card("ana")
+            harness.controller.selectPerson("ana")
+            waitForIdle()
+            assertEquals(before, card("ana"), "$height: choosing a card moves nothing")
+            val header = onNodeWithText("Account").fetchSemanticsNode().boundsInRoot.bottom
+
+            fun assertUncovered(id: String) = card(id).let {
+                assertTrue(it.top >= header && it.bottom <= sheetTop(), "$id at $height, between $header and ${sheetTop()}: $it")
+            }
+            pressCenter()
+            assertUncovered("ana")
+            assertTrue(abs(200f - card("ana").center.x) <= 1.5f, "$height: ${card("ana")}")
+            onNode(hasText("Child12") and !hasText("Deceased")).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            assertUncovered("child12")
+
+            onNodeWithText("Activity").assertIsNotDisplayed()
+            harness.controller.selectPerson(null)
+            waitForIdle()
+            onNodeWithText("Activity").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aRelativeChosenWhileAViewFailedDoesNotMoveAnotherView() = runComposeUiTest {
+        val harness = AppHarness(graph) // no "ancestors" answer: that view fails
+        setContent { FamilyTreeApp(harness.controller) }
+        harness.controller.centerOn("ana")
+        waitForIdle()
+        harness.controller.selectPerson("ana")
+        waitForIdle()
+        val before = card("child12")
+        harness.controller.showView(TreeViewKind.ANCESTORS)
+        waitForIdle()
+        harness.controller.selectRelative("child12")
+        waitForIdle()
+        harness.controller.showView(TreeViewKind.FULL)
+        waitForIdle()
+        assertEquals(before, card("child12"))
     }
 }

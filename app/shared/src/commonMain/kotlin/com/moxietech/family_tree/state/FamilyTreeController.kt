@@ -2003,12 +2003,8 @@ class FamilyTreeController(
                     updateTreeScreen(screen.instance) { it.copy(view = route.view, rootPersonId = route.rootPersonId) }
                     // FT-151: so does one followed within the same tree. Back to the view and root
                     // already here (from a person page) keeps the place left behind.
-                    if (fromAddress && (route.view != screen.view || route.rootPersonId != screen.rootPersonId)) {
-                        if (route.rootPersonId != null) {
-                            moveCanvas(route.rootPersonId, CanvasMove.Kind.CENTER)
-                        } else {
-                            updateTreeScreen(screen.instance) { it.copy(move = null) }
-                        }
+                    if (fromAddress && route.rootPersonId != null && (route.view != screen.view || route.rootPersonId != screen.rootPersonId)) {
+                        moveCanvas(route.rootPersonId, CanvasMove.Kind.CENTER)
                     }
                     loadBranch(screen.instance, force = false)
                 }
@@ -2533,7 +2529,7 @@ class FamilyTreeController(
     /** Changes the tree screen if it is still [instance] (any screen when null). */
     private fun updateTreeScreen(instance: Long?, change: (TreeScreen) -> TreeScreen) = _state.update { state ->
         val screen = state.treeScreen
-        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen))
+        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen).withoutStaleMove(screen))
     }
 
     private fun updateScreen(owner: CoroutineScope, instance: Long, change: (TreeScreen) -> TreeScreen) {

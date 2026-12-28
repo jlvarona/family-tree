@@ -34,6 +34,9 @@ import kotlin.math.roundToInt
 /** FT-150: how much of the canvas's edge doesn't count as seeing the tree, in dp on screen. */
 private const val VISIBLE_MARGIN_DP = 24f
 
+/** FT-151: the space above and below a card, in dp, that counts as room for it over a phone's sheet. */
+private const val CARD_MARGIN_DP = 8f
+
 /** FT-151: how long the canvas takes to reach a person, however far. */
 private const val MOVE_MILLIS = 450
 
@@ -83,6 +86,12 @@ internal class TreeViewport {
     /** FT-151: a phone's selected-person sheet while it is open, and the canvas's top in the window (px). */
     internal var sheet by mutableStateOf<SheetState?>(null)
     internal var canvasTop = 0f
+
+    /**
+     * FT-151: in a short window the toolbar leaves the canvas no room above the sheet, so it gives
+     * way ([givesWayTo]) until the sheet closes. Behind the sheet it can't be used anyway.
+     */
+    internal var toolbarAway by mutableStateOf(false)
 
     /** FT-151: the move to a person in progress. */
     internal var moving: Job? = null
@@ -166,13 +175,25 @@ internal class TreeViewport {
         return if (dx == 0f && dy == 0f) start else inRange(start + Offset(dx, dy) * (zoom * density))
     }
 
+    /** From the canvas's top to the person sheet's (px; negative if the sheet starts above it), or null without one. */
+    private fun aboveSheet(): Float? =
+        // The sheet's offset is from the window's top. Pulled up over the whole canvas, it counts
+        // as half way (the room is the window's size), where it goes back to.
+        sheet?.takeIf { it.isVisible }?.let { maxOf(it.requireOffset(), room.y / 2f) - canvasTop }
+
     /** The height (px) of the canvas that the person sheet leaves visible. */
     private fun visibleHeight(): Float {
         val height = vertical.viewportSize.toFloat()
-        // The sheet's offset is from the window's top. Pulled up over the whole canvas, it counts
-        // as half way (the room is the window's size), where it goes back to.
-        val top = sheet?.takeIf { it.isVisible }?.let { maxOf(it.requireOffset(), room.y / 2f) } ?: return height
-        return (top - canvasTop).takeIf { it > 0f }?.coerceAtMost(height) ?: height
+        return aboveSheet()?.takeIf { it > 0f }?.coerceAtMost(height) ?: height
+    }
+
+    /** Makes room above the sheet for a card [cardHeight] (layout units) high, if there isn't. */
+    internal suspend fun makeRoom(cardHeight: Float) {
+        val above = aboveSheet() ?: return
+        if (toolbarAway || above >= (cardHeight * zoom + 2 * CARD_MARGIN_DP) * density) return
+        toolbarAway = true
+        // The next frame measures the canvas without the toolbar; the one after sees it.
+        repeat(2) { withFrameNanos {} }
     }
 
     /**
@@ -222,6 +243,12 @@ internal fun Modifier.settled(viewport: TreeViewport, room: IntOffset, visibilit
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
 
+/** FT-151: takes no height while the canvas needs it ([TreeViewport.toolbarAway]), keeping the content's state. */
+internal fun Modifier.givesWayTo(viewport: TreeViewport): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    if (viewport.toolbarAway) layout(placeable.width, 0) {} else layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
+
 /**
  * FT-150: touch and other scrolling run freely, as before; if they end with nothing of the tree
  * in view (an empty corner of the room), the canvas moves back until part of it is.
@@ -267,9 +294,10 @@ internal fun MoveToPerson(
                     // By the next frame the canvas is measured with this layout and its new size.
                     withFrameNanos {}
                     val center = move.kind == CanvasMove.Kind.CENTER
-                    // Pulled up to full height, the sheet hides the person it is asked to center.
-                    viewport.sheet?.takeIf { center && it.currentValue == SheetValue.Expanded && it.hasPartiallyExpandedState }?.partialExpand()
+                    // Pulled up to full height, the sheet hides whoever the canvas is asked to show.
+                    viewport.sheet?.takeIf { it.currentValue == SheetValue.Expanded && it.hasPartiallyExpandedState }?.partialExpand()
                     snapshotFlow { viewport.sheet?.let { it.isVisible && it.currentValue == it.targetValue && !it.isAnimationRunning } != false }.first { it }
+                    viewport.makeRoom(config.cardHeight)
                     viewport.glideTo(Offset(point.first, point.second), onlyIfHidden = !center)
                 }
             }

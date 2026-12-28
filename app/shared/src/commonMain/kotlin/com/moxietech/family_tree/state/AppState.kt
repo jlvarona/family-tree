@@ -81,7 +81,21 @@ data class TreeScreen(
     val sidebarCollapsed: Boolean = false,
     /** FT-151: where the canvas still has to move, until it did ([FamilyTreeController.canvasMoved]). */
     val move: CanvasMove? = null,
-)
+) {
+    /**
+     * FT-151: a move still waiting (its view may never have been drawn) ends with what it was asked
+     * for: bringing someone into view with their selection, the view and its root; a centering
+     * once its person is no longer the root. The same view tried again still carries it out.
+     */
+    internal fun withoutStaleMove(before: TreeScreen): TreeScreen {
+        val waiting = move?.takeIf { it.id == before.move?.id } ?: return this
+        val stale = when (waiting.kind) {
+            CanvasMove.Kind.CENTER -> rootPersonId != before.rootPersonId && waiting.personId != rootPersonId
+            CanvasMove.Kind.REVEAL -> selectedPersonId != waiting.personId || view != before.view || rootPersonId != before.rootPersonId
+        }
+        return if (stale) copy(move = null) else this
+    }
+}
 
 /**
  * FT-151: the canvas is asked to show [personId]'s card. [id] tells one request from the next, so

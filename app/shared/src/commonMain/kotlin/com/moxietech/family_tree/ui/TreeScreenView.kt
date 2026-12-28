@@ -227,10 +227,12 @@ private fun TreeContent(
         null -> Column(Modifier.fillMaxSize()) {
             // FT-114 (PR #41 review): while picking on the tree only the views and the banner
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
-            Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
-            if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
-            if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
-            if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
+            Column(Modifier.givesWayTo(viewport)) {
+                Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
+                if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
+                if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
+                if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
+            }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
                 SelectedPersonPanel(
@@ -287,7 +289,10 @@ private fun TreeContent(
                     val sheet = rememberModalBottomSheetState()
                     DisposableEffect(sheet) {
                         viewport.sheet = sheet
-                        onDispose { viewport.sheet = null }
+                        onDispose {
+                            viewport.sheet = null
+                            viewport.toolbarAway = false
+                        }
                     }
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, sheetState = sheet, containerColor = Palette.surface) {
                         panel(Modifier.fillMaxWidth())

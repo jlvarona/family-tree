@@ -4181,6 +4181,43 @@ class FamilyTreeControllerTest {
         assertEquals("kid", controller.state.value.editor?.second)
         assertNull(controller.move())
     }
+
+    @Test
+    fun aWaitingRevealEndsWithItsViewRootOrSelection() = runTest {
+        // PR #97 review: the branch failed, so no canvas carried it out.
+        val leave = mapOf<String, FamilyTreeController.() -> Unit>(
+            "another view" to { showView(TreeViewKind.FULL) },
+            "a link without a root" to { bridge.changeHash("/trees/$TREE_ID?view=ancestors") },
+            "deselected" to { selectPerson(null) },
+            "a card tapped" to { selectPerson("dad") },
+        )
+        for ((name, action) in leave) {
+            val controller = openTree()
+            controller.centerOn("kid")
+            controller.showView(TreeViewKind.ANCESTORS)
+            controller.takeMove()
+            controller.selectRelative("mum")
+            controller.retry()
+            runCurrent()
+            assertEquals("mum" to CanvasMove.Kind.REVEAL, controller.move()?.let { it.personId to it.kind }, "$name: the same view tried again still waits")
+            controller.action()
+            runCurrent()
+            assertNull(controller.move(), name)
+            bridge.changeHash("/trees/$TREE_ID")
+            runCurrent()
+        }
+    }
+
+    @Test
+    fun aWaitingCenteringStaysWithItsRootAcrossViews() = runTest {
+        val controller = openTree()
+        controller.centerOn("kid")
+        controller.showView(TreeViewKind.ANCESTORS)
+        controller.selectPerson("mum")
+        assertEquals("kid" to CanvasMove.Kind.CENTER, controller.move()?.let { it.personId to it.kind })
+        controller.centerOn("mum")
+        assertEquals("mum" to CanvasMove.Kind.CENTER, controller.takeMove())
+    }
 }
 
 private fun birthOf(personId: String) = eventOf("e-$personId", personId, "BIRTH", "1990", "1990-01-01")

@@ -23,14 +23,20 @@ Status: done; client only, no API or schema change.
   long as the tree screen.
 - **Phones.** The middle is that of the canvas above the person's sheet; a sheet pulled up over
   the tree returns to half height first.
+- **PR #97 review, fixed.** (1) Choosing a relative from a sheet pulled all the way up left their
+  card behind it; the sheet now returns to half height for that too. (2) In a short window (400 ×
+  600) the half-height sheet covered the whole canvas and the person was centered behind it. When a
+  card doesn't fit above the sheet, the toolbar (unusable behind it) gives way until it closes.
+  (3) A relative chosen while a branch view had failed moved the next view opened. That request
+  now ends with its selection, view or root. Four new tests fail on the code before the fixes.
 - **Defaults, not user decisions:** the view chips leave the canvas where it is; browser Back or
   Forward to another root or view centers its root person, as it can't be told from a link.
 - **Verification.** `CenterOnPersonTest` (rendered; the edges and the middle at three zooms, a
   zoom on the way, every way to stop it, and through the real app: panel shown and hidden, a
-  branch view, *Back to tree*, the lists, a phone's sheet) and six controller tests, one or more
+  branch view, *Back to tree*, the lists, a phone's sheet, windows 400 to 800 high) and eight controller tests, one or more
   per entry point. Ignoring the sheet, leaving it pulled up, or dropping the viewport with the
-  screen each fails its test. Shared JVM (553), Wasm and JS (414 each)
-  and Android host (425) tests and the Android debug build pass. Chrome walkthrough on a
+  screen each fails its test. Shared JVM (558), Wasm and JS (416 each)
+  and Android host (427) tests and the Android debug build pass. Chrome walkthrough on a
   disposable stack with a 24-person tree: a link with a root, the reported case (twice, after
   dragging away), *Back to tree*, a parent out of sight, *Descendants* and *Show in tree*.
 - **Not verified:** the phone layout outside the rendered tests (Chrome kept its window size; no
