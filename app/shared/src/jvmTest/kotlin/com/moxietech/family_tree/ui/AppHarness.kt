@@ -46,7 +46,7 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
         }
     }
 
-    private val api = Proxy.newProxyInstance(FamilyTreeApi::class.java.classLoader, arrayOf(FamilyTreeApi::class.java), InvocationHandler { proxy, method, args ->
+    private val answering = Proxy.newProxyInstance(FamilyTreeApi::class.java.classLoader, arrayOf(FamilyTreeApi::class.java), InvocationHandler { proxy, method, args ->
         when (method.name) {
             "toString" -> "AppHarness.api"
             "hashCode" -> System.identityHashCode(proxy)
@@ -56,6 +56,23 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
             else -> answers[method.name] ?: throw ApiException(ApiFailure.UNAVAILABLE)
         }
     }) as FamilyTreeApi
+
+    /** FT-149: an [ApiFailure] as the answer refuses the read. Thrown here, as the proxy wraps what it throws. */
+    private val api = object : FamilyTreeApi by answering {
+        private fun refused(read: String) {
+            (answers[read] as? ApiFailure)?.let { throw ApiException(it) }
+        }
+
+        override suspend fun tree(treeId: String): TreeDto {
+            refused("tree")
+            return answering.tree(treeId)
+        }
+
+        override suspend fun graph(treeId: String): TreeGraphDto {
+            refused("graph")
+            return answering.graph(treeId)
+        }
+    }
 
     val bridge = FakeBridge("http://localhost:3000/#/trees/$TREE_ID")
 

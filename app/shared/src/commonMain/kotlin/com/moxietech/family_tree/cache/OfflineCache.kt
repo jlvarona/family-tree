@@ -115,6 +115,18 @@ class OfflineCache(
         }
     }
 
+    /** FT-149: everything saved of [treeId], and answers on their way, when the account's access to it changed. */
+    suspend fun forgetTree(treeId: String) {
+        val owner = account ?: return
+        write(owner) {
+            forgetTrees(listOf(treeId))
+            transaction {
+                deleteTreeResponses(owner, treeId)
+                deleteTreePhotos(owner, treeId)
+            }
+        }
+    }
+
     /** A profile photo's bytes from [fetch], kept for offline use; or the kept copy when offline. */
     suspend fun photo(treeId: String, mediaId: String, fetch: suspend () -> ByteArray): ByteArray {
         val owner = account ?: return fetch()

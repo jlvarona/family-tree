@@ -230,7 +230,7 @@ internal fun PersonPage(screen: PersonScreen, account: AccountDto, controller: F
     val person = screen.person
     when {
         // FT-134: a page that couldn't load offers Try again and a way back to its tree.
-        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
+        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) }, retryRefusal = true)
         person is Loadable.Failed -> FailurePane(person.failure, onRetry = controller::retry, backLabel = Res.string.back_to_tree, onBack = { controller.navigate(Route.Tree(screen.treeId)) })
         tree is Loadable.Ready && person is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }

@@ -9,6 +9,31 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-28 — FT-149 Open the tree after accepting an invitation
+
+Status: done; client only, no API or schema change.
+
+- **Cause** (the story's lead, confirmed): accepting navigated to the tree, whose screen still held
+  the refusal from before; an open tree screen was reused and only its branch view was loaded.
+- **After accepting,** everything read of that tree before is dropped and it loads fresh, once: the
+  screen, a late answer to an earlier request and, on the apps, the offline copy. Someone who went
+  back to the tree, or to a person in it, before the answer came sees that page load again.
+  Accepting isn't repeated if the load then fails: *Try again* only reads the tree.
+- **A refused tree** (`403`/`404`) now offers *Try again* beside *Back to your trees*, also on a
+  person page; it had only the way back. Opening a tree that couldn't be loaded loads it again;
+  one already loaded isn't read again. Other refusals keep only their way back.
+- **Unchanged:** the token stays out of routes and the state; no other tree is read.
+- **Verification.** Controller tests: accepting after a refusal (each read once, no other tree), a
+  late refusal from before joining, a load that fails after accepting, going back to the tree or a
+  person or away before the answer, and opening a refused or a loaded tree again. An offline test
+  that a copy saved before joining is never shown and another tree's stays; a rendered test of the
+  refusal pages. Removing each part of the fix fails at least one of them. Shared JVM (567), Wasm
+  and JS (423 each) and Android host (434) tests and the Android debug build pass. Chrome on a
+  disposable stack with a second account: the tree refused (`403`, *Try again* too), the invitation
+  accepted, then the tree, bundle and capabilities each read once (`200`) and the tree shown.
+- **Not verified:** the apps on a device (the offline part is tested on the JVM); iOS not compiled
+  (no Mac).
+
 ## 2026-12-27 — FT-151 Center the canvas on the chosen person
 
 Status: done; client only, no API or schema change.
@@ -4812,7 +4837,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (70)** · **In progress (1)** · **To do (23)** · **Blocked (2)** · **Draft (8)**
+**Done (71)** · **In progress (1)** · **To do (22)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4894,7 +4919,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
 | — | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
 | — | FT-151 | Center the canvas on the chosen person | E12 | P1 | Done |
-| 20 | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | To do |
+| — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Done |
 | 21 | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | To do |
 | 22 | FT-153 | Find a person in the tree | E12 | P2 | To do |
 | 23 | FT-154 | Move around the tree with the keyboard | E12 | P2 | To do |
@@ -4958,7 +4983,7 @@ until their stories identify a concrete need.
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | In progress — web/Android Milestone A delivered; iOS and Milestone B remain |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
-| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | To do — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
+| **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27 as #18, #19 and #21–#24 |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -7033,7 +7058,7 @@ stories are reused, with six new stories completing the scope.
 | Photos cannot be shown | FT-146 | **Fixed (2026-12-11):** a server started without the local store's key pair signed photo links with a `~/.aws` profile's key, which the store refused; the server now shares `.env` with the store, never uses a profile for it, and warns at startup. Reproduced and re-checked in Chrome |
 | Ended partnerships should use dotted lines; current partnerships solid | FT-147 | **Fixed (2026-12-12):** the line between partners is round dots once an end date or reason is recorded, solid otherwise, lighter when the ending is withheld; the status is also named for screen readers |
 | Web sign-out leaves the Keycloak session, so the next sign-in is silent as the same user (FT-121 walkthrough, 2026-12-05) | FT-148 | **Fixed (2026-12-06):** sign-out removed the Account panel's history marker with `history.back()`, cancelling the end-session navigation; now unmarked in place first. Browser re-check passed (2026-12-06) |
-| Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | Seen once in Chrome; redeem succeeded; cause not established (lead: the failed tree screen is reused) |
+| Accepting an invitation after the tree had answered 403 keeps showing the refusal (FT-121 walkthrough, 2026-12-05) | FT-149 | **Fixed (2026-12-28):** the refused tree screen was reused after accepting; it is now dropped and the tree loads fresh. Re-checked in Chrome |
 
 **Confirmed decisions:** relationships belong to each child/parent pair, while
 family membership remains grouped through Union/UnionChild. Creating a blended
@@ -7212,7 +7237,7 @@ Code inspection: `SessionManager.signOut` navigates to the end-session endpoint 
 
 #### FT-149 — Open the tree after accepting an invitation, even after an earlier refusal
 
-`To do · P2 · #20 · E11` · **Tracking:** [#69](https://github.com/jlvarona/family-tree/issues/69).
+`Done · P2 · E11` · **Tracking:** [#69](https://github.com/jlvarona/family-tree/issues/69).
 
 **Depends on:** FT-011 web join page; FT-005 tree loading; FT-022 cache-aware loads on the apps.
 
@@ -7229,6 +7254,8 @@ Observed in the FT-121 walkthrough (2026-12-05, Chrome): the invitee opened the 
 **Verification:** a controller test (the tree read fails with `403`, the invitation is redeemed, the tree loads); a browser check of the observed sequence.
 
 Code inspection: after redeeming, `FamilyTreeController` reloads the tree list and navigates to `Route.Tree`, which appears to reuse the earlier tree screen with its failed load. Unconfirmed; no application change in this planning story.
+
+**Outcome (2026-12-28):** the lead was the cause; see the session entry "FT-149 Open the tree after accepting an invitation".
 
 ---
 ### E12 — Moving around the tree

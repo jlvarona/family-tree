@@ -8,6 +8,8 @@ import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.MediaDownloadDto
+import com.moxietech.family_tree.api.MemberDto
+import com.moxietech.family_tree.api.RedeemInvitationResponse
 import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.TreeDto
@@ -95,6 +97,11 @@ class OfflineControllerTest {
 
         private fun <T> online(value: () -> T): T = if (reachable) value() else throw unavailable
 
+        /** FT-149: joining succeeds, then the server can't be reached. */
+        override suspend fun redeemInvitation(treeId: String, token: String) = online {
+            RedeemInvitationResponse(MemberDto(treeId, "a1", "Dev", null, "ACTIVE", 1), emptyList())
+        }.also { reachable = false }
+
         override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
 
         override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
@@ -133,8 +140,8 @@ class OfflineControllerTest {
         return Setup(OfflineCache(driver, io = dispatcher, scope = scope, now = { 42_000L }), OfflineDatabase(driver), scope)
     }
 
-    private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer()) =
-        FamilyTreeController(session, CachingFamilyTreeApi(server, cache), FakeBridge(), scope, transfer = transfer, offline = cache)
+    private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer(), bridge: FakeBridge = FakeBridge()) =
+        FamilyTreeController(session, CachingFamilyTreeApi(server, cache), bridge, scope, transfer = transfer, offline = cache)
 
     @Test
     fun reviewingAConflictOfflineKeepsTheConflictAndNeverTakesTheSavedCopyForTheLatest() = runTest {
@@ -165,6 +172,32 @@ class OfflineControllerTest {
         controller.saveRelationship()
         assertEquals(listOf(3L, 4L), server.updateVersions)
         assertNull(controller.state.value.editor)
+    }
+
+    @Test
+    fun aCopySavedBeforeJoiningIsNeverShownAsTheTreeJoined() = runTest {
+        val server = Server()
+        val bridge = FakeBridge()
+        val controller = setup().controller(server, bridge = bridge)
+        controller.start()
+        controller.navigate(Route.Tree("t1"))
+        controller.navigate(Route.Tree(TREE_ID))
+        bridge.changeHash("/trees/$TREE_ID/join?token=${"A".repeat(42)}b")
+        controller.acceptInvitation()
+
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.graph)
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.tree)
+
+        server.reachable = true
+        controller.retry()
+        assertEquals(server.bundle, controller.state.value.treeScreen?.graph?.valueOrNull)
+
+        // Another tree's copy is still there offline.
+        server.reachable = false
+        controller.navigate(Route.Tree("t1"))
+        assertEquals(42_000L, controller.state.value.offlineSince)
+        assertEquals(server.bundle, controller.state.value.treeScreen?.graph?.valueOrNull)
     }
 
     @Test

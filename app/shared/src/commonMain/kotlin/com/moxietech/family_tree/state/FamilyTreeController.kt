@@ -1312,7 +1312,8 @@ class FamilyTreeController(
     /**
      * Accepts the invitation on the join page with the signed-in account; the server
      * decides who that is (token issuer and subject) and checks everything again. On
-     * success the trees are reloaded and the tree opens.
+     * success the trees are reloaded and the tree opens. FT-149: everything read of that tree
+     * before joining (a refusal, an answer still on its way, an offline copy) is dropped first.
      */
     fun acceptInvitation() {
         val screen = _state.value.joinScreen ?: return
@@ -1324,9 +1325,17 @@ class FamilyTreeController(
             try {
                 api.redeemInvitation(link.treeId, link.token)
                 if (invitation === link) dropInvitation()
+                offline?.forgetTree(link.treeId)
                 if (!isCurrent(owner)) return@inSession
                 loadTrees()
-                if (_state.value.joinScreen?.instance == screen.instance) navigate(Route.Tree(link.treeId))
+                _state.update { if (Route.sameId(it.treeScreen?.treeId.orEmpty(), link.treeId)) it.copy(treeScreen = null) else it }
+                val route = _state.value.route
+                if (_state.value.joinScreen?.instance == screen.instance) {
+                    navigate(Route.Tree(link.treeId))
+                } else if ((route is Route.Tree && Route.sameId(route.treeId, link.treeId)) || (route is Route.Person && Route.sameId(route.treeId, link.treeId))) {
+                    // The user went back to the tree before the answer came: its page loads again.
+                    showRoute(route)
+                }
             } catch (t: Throwable) {
                 val e = t.asApiFailure()
                 val retryable = e.failure in RETRYABLE_JOIN_FAILURES
@@ -2006,7 +2015,12 @@ class FamilyTreeController(
                     if (fromAddress && route.rootPersonId != null && (route.view != screen.view || route.rootPersonId != screen.rootPersonId)) {
                         moveCanvas(route.rootPersonId, CanvasMove.Kind.CENTER)
                     }
-                    loadBranch(screen.instance, force = false)
+                    // FT-149: opened again after it couldn't be loaded (access may have changed since).
+                    if (screen.tree is Loadable.Failed || screen.graph is Loadable.Failed) {
+                        loadTreeScreen(screen.instance)
+                    } else {
+                        loadBranch(screen.instance, force = false)
+                    }
                 }
             }
             is Route.Person -> {

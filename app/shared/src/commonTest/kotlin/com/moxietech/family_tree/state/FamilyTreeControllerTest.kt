@@ -157,8 +157,12 @@ class FamilyTreeControllerTest {
 
         override suspend fun createTree(name: String) = tree.also { calls += "createTree:$name" }
 
+        /** FT-149: each tree read fails with the next queued failure, if any. */
+        val treeFailures = ArrayDeque<ApiFailure>()
+
         override suspend fun tree(treeId: String): TreeDto {
             calls += "tree:$treeId"
+            treeFailures.removeFirstOrNull()?.let { throw ApiException(it) }
             // Like the server: any accepted spelling of the ID, answered with the canonical one.
             if (!Route.sameId(treeId, tree.id)) throw ApiException(ApiFailure.NOT_FOUND)
             return tree
@@ -3288,6 +3292,138 @@ class FamilyTreeControllerTest {
         assertTrue("trees" in api.calls)
         assertTrue(api.calls.none { invitationToken in it })
         assertTrue(invitationToken !in returned.state.value.toString())
+    }
+
+    // --- FT-149: the tree after accepting, whatever was read of it before ----------------
+
+    /** The tree opened before joining: refused, as the server does for someone who isn't a member. */
+    private fun TestScope.openRefusedTree(): FamilyTreeController {
+        api.treeFailures += ApiFailure.FORBIDDEN
+        api.graphFailures += ApiFailure.FORBIDDEN
+        return openTree().also { assertEquals(Loadable.Failed(ApiFailure.FORBIDDEN), it.state.value.treeScreen?.tree) }
+    }
+
+    private fun TestScope.openJoinLink() {
+        bridge.changeHash("/trees/$TREE_ID/join?token=$invitationToken")
+        runCurrent()
+    }
+
+    private val treeReads = listOf("tree:$TREE_ID", "graph:$TREE_ID", "capabilities:$TREE_ID")
+
+    private fun FamilyTreeController.assertTreeShown() {
+        val screen = state.value.treeScreen!!
+        assertEquals(api.tree, screen.tree.valueOrNull)
+        assertEquals(api.graph.people.size, screen.graph.valueOrNull?.people?.size)
+        assertEquals(api.capabilities, screen.capabilities.valueOrNull)
+    }
+
+    @Test
+    fun acceptingAfterARefusalLoadsTheTreeOnceAndNoOther() = runTest {
+        val controller = openRefusedTree()
+        openJoinLink()
+        api.calls.clear()
+        controller.acceptInvitation()
+        runCurrent()
+
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        controller.assertTreeShown()
+        assertEquals((treeReads + "redeem:$TREE_ID" + "trees").sorted(), api.calls.sorted())
+        assertTrue(invitationToken !in controller.state.value.toString())
+    }
+
+    @Test
+    fun anAnswerFromBeforeJoiningNeverReplacesTheTree() = runTest {
+        val gate = CompletableDeferred<Unit>()
+        api.graphGates += gate
+        val controller = openTree()
+        openJoinLink()
+        controller.acceptInvitation()
+        runCurrent()
+        controller.assertTreeShown()
+
+        api.graphFailures += ApiFailure.FORBIDDEN
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(api.graphFailures.isEmpty(), "the refusal arrived")
+        controller.assertTreeShown()
+    }
+
+    @Test
+    fun aTreeThatFailsAfterAcceptingIsTriedAgainWithoutAcceptingAgain() = runTest {
+        val controller = openRefusedTree()
+        openJoinLink()
+        api.graphFailures += ApiFailure.UNAVAILABLE
+        controller.acceptInvitation()
+        runCurrent()
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.graph)
+
+        controller.retry()
+        runCurrent()
+        controller.assertTreeShown()
+        assertEquals(1, api.redemptions.size)
+    }
+
+    /** The user accepts, then goes to [address], still refused, before the answer comes. */
+    private fun TestScope.acceptThenGoTo(address: String): FamilyTreeController {
+        val controller = openRefusedTree()
+        openJoinLink()
+        val gate = CompletableDeferred<Unit>().also { api.redeemGate = it }
+        controller.acceptInvitation()
+        runCurrent()
+        api.treeFailures += ApiFailure.FORBIDDEN
+        bridge.changeHash(address)
+        runCurrent()
+        assertTrue(api.treeFailures.isEmpty(), "refused again")
+        val route = controller.state.value.route
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(route, controller.state.value.route, "it stays where the user went")
+        return controller
+    }
+
+    @Test
+    fun aTreeReturnedToBeforeTheAnswerLoadsAgainOnceAccepted() = runTest {
+        acceptThenGoTo("/trees/$TREE_ID").assertTreeShown()
+    }
+
+    @Test
+    fun aPersonPageReturnedToBeforeTheAnswerLoadsAgainOnceAccepted() = runTest {
+        val controller = acceptThenGoTo("/trees/$TREE_ID/people/kid")
+        assertEquals("kid", controller.state.value.personScreen?.person?.valueOrNull?.id)
+    }
+
+    @Test
+    fun anotherPageOpenedBeforeTheAnswerStaysAndLoadsNothingOfTheTree() = runTest {
+        val controller = openRefusedTree()
+        openJoinLink()
+        val gate = CompletableDeferred<Unit>().also { api.redeemGate = it }
+        controller.acceptInvitation()
+        controller.navigate(Route.Trees)
+        runCurrent()
+        api.calls.clear()
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals(Route.Trees, controller.state.value.route)
+        assertEquals(listOf("trees"), api.calls)
+    }
+
+    @Test
+    fun aRefusedTreeOpenedAgainLoadsAgainButALoadedOneDoesNot() = runTest {
+        val controller = openRefusedTree()
+        bridge.changeHash("/trees/$TREE_ID/people/kid")
+        runCurrent()
+        api.calls.clear()
+        bridge.changeHash("/trees/$TREE_ID")
+        runCurrent()
+        assertEquals(treeReads.sorted(), api.calls.sorted())
+        controller.assertTreeShown()
+
+        bridge.changeHash("/trees/$TREE_ID/people/kid")
+        runCurrent()
+        api.calls.clear()
+        bridge.changeHash("/trees/$TREE_ID")
+        runCurrent()
+        assertEquals(emptyList(), api.calls)
     }
 
     @Test
