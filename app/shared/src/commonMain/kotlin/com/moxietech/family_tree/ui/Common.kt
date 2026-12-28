@@ -179,8 +179,10 @@ internal fun FailurePane(
     modifier: Modifier = Modifier,
     backLabel: StringResource? = null,
     onBack: (() -> Unit)? = null,
+    /** FT-149: also offered after a `403`/`404`, for a tree: the account may have been given access since. */
+    retryRefusal: Boolean = false,
 ) {
-    val retryable = failure != ApiFailure.NOT_FOUND && failure != ApiFailure.FORBIDDEN
+    val retryable = retryRefusal || (failure != ApiFailure.NOT_FOUND && failure != ApiFailure.FORBIDDEN)
     MessagePane(
         message = failureMessage(failure),
         modifier = modifier.announced(stringResource(failureMessage(failure))),

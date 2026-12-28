@@ -64,6 +64,35 @@ class OfflineCacheTest {
         assertEquals("newer" to 5_000L, origin { cache.text("k", call = offline) })
     }
 
+    /** PR #98 review: the same read asked twice, the first answered last. */
+    @Test
+    fun anAnswerNeverReplacesOneAskedForLater() = runTest {
+        for (tree in listOf(null, "t1")) {
+            val cache = newCache()
+            cache.onSignedIn("user-1")
+            val release = CompletableDeferred<String>()
+            val first = async { cache.text("k", tree) { release.await() } }
+            runCurrent()
+            cache.text("k", tree) { "newer" }
+            release.complete("older")
+            assertEquals("older", first.await())
+            assertEquals("newer", cache.text("k", tree, call = offline), "tree=$tree")
+        }
+    }
+
+    @Test
+    fun aLateAnswerIsStillSavedWhenTheReadAskedForLaterFailed() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<String>()
+        val first = async { cache.text("k", tree = null) { release.await() } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("k", tree = null, call = offline) }
+        release.complete("late")
+        first.await()
+        assertEquals("late", cache.text("k", tree = null, call = offline))
+    }
+
     @Test
     fun nothingSavedMeansTheFailureStands() = runTest {
         val cache = newCache()
@@ -116,6 +145,50 @@ class OfflineCacheTest {
         release.complete(byteArrayOf(7))
         pending.await()
         assertFailsWith<ApiException> { cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) } }
+    }
+
+    private val refused: suspend () -> Nothing = { throw ApiException(ApiFailure.FORBIDDEN) }
+
+    /** PR #98 review: refusals asked for before the tree was forgotten (joined) and read again. */
+    @Test
+    fun aRefusalFromBeforeTheTreeWasForgottenDeletesNothingSavedSince() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<Unit>()
+        val pending = listOf(
+            async { runCatching { cache.text("graph/t1", treeRecord = true) { release.await(); refused() } } },
+            async { runCatching { cache.text("person/t1/p1") { release.await(); refused() } } },
+            async { runCatching { cache.photo("t1", "m1") { release.await(); refused() } } },
+        )
+        runCurrent()
+        cache.forgetTree("t1")
+        cache.text("graph/t1", treeRecord = true) { "joined" }
+        cache.text("person/t1/p1") { "p1" }
+        cache.photo("t1", "m1") { byteArrayOf(1) }
+
+        release.complete(Unit)
+        pending.forEach { assertEquals(ApiFailure.FORBIDDEN, (it.await().exceptionOrNull() as ApiException).failure) }
+        assertEquals("joined", cache.text("graph/t1", call = offline))
+        assertEquals("p1", cache.text("person/t1/p1", call = offline))
+        assertContentEquals(byteArrayOf(1), cache.photo("t1", "m1") { throw ApiException(ApiFailure.UNAVAILABLE) })
+
+        // A refusal asked for now still deletes the tree.
+        assertFailsWith<ApiException> { cache.text("graph/t1", treeRecord = true, call = refused) }
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = offline) }
+    }
+
+    @Test
+    fun aTreesRefusalStillDeletesItAfterOneOfItsAnswersWasRefusedMeanwhile() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        cache.text("person/t1/p2") { "p2" }
+        val release = CompletableDeferred<Unit>()
+        val pending = async { runCatching { cache.text("graph/t1", treeRecord = true) { release.await(); refused() } } }
+        runCurrent()
+        assertFailsWith<ApiException> { cache.text("person/t1/p1", call = refused) }
+        release.complete(Unit)
+        pending.await()
+        assertFailsWith<ApiException> { cache.text("person/t1/p2", call = offline) }
     }
 
     @Test
@@ -238,6 +311,33 @@ class OfflineCacheTest {
     private val unusedApi = Proxy.newProxyInstance(FamilyTreeApi::class.java.classLoader, arrayOf(FamilyTreeApi::class.java)) { _, method, _ ->
         error("unexpected call: ${method.name}")
     } as FamilyTreeApi
+
+    /** FT-149: a list from before joining t2, answered late or saved, doesn't delete t2's new copy. */
+    @Test
+    fun aTreeListFromBeforeJoiningDeletesNothingOfTheTreeJoined() = runTest {
+        val cache = newCache()
+        cache.onSignedIn("user-1")
+        val release = CompletableDeferred<Unit>()
+        var reachable = true
+        val server = object : FamilyTreeApi by unusedApi {
+            override suspend fun trees(): List<TreeDto> {
+                release.await()
+                return if (reachable) listOf(TreeDto("t1", "Ours", "owner", 1)) else throw ApiException(ApiFailure.UNAVAILABLE)
+            }
+        }
+        val api = CachingFamilyTreeApi(server, cache)
+        val pending = async { api.trees() }
+        runCurrent()
+        cache.forgetTree("t2")
+        cache.text("graph/t2", tree = "t2", treeRecord = true) { "joined" }
+        release.complete(Unit)
+        pending.await()
+        assertEquals("joined", cache.text("graph/t2", tree = "t2", call = offline))
+
+        reachable = false
+        assertEquals(listOf("t1"), api.trees().map { it.id })
+        assertEquals("joined", cache.text("graph/t2", tree = "t2", call = offline))
+    }
 
     @Test
     fun theCachingApiServesSavedReadsAndForgetsTreesNoLongerListed() = runTest {

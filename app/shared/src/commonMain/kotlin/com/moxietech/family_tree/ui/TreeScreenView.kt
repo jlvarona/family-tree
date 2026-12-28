@@ -134,8 +134,8 @@ internal fun TreeScreenView(screen: TreeScreen, account: AccountDto, state: AppS
     val graphState = screen.graph
     when {
         // FT-134: Try again, or back to the tree list.
-        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
-        graphState is Loadable.Failed -> FailurePane(graphState.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) })
+        tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) }, retryRefusal = true)
+        graphState is Loadable.Failed -> FailurePane(graphState.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) }, retryRefusal = true)
         tree is Loadable.Ready && graphState is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }
             TreeContent(screen, graphState.value, viewer, state, controller, viewport)

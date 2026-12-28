@@ -81,6 +81,14 @@ data class TreeScreen(
     val sidebarCollapsed: Boolean = false,
     /** FT-151: where the canvas still has to move, until it did ([FamilyTreeController.canvasMoved]). */
     val move: CanvasMove? = null,
+    /**
+     * FT-149: the latest load of the tree and capabilities, of the bundle and of the branch. The
+     * same screen can load again (*Try again*, opened again, after a save) while earlier requests
+     * are on their way; only the latest one's answer is taken.
+     */
+    val treeLoad: Long = 0,
+    val graphLoad: Long = 0,
+    val branchLoad: Long = 0,
 ) {
     /**
      * FT-151: a move still waiting (its view may never have been drawn) ends with what it was asked

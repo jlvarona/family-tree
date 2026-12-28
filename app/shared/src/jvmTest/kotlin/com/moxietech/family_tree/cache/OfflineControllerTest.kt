@@ -8,6 +8,8 @@ import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.CitationDto
 import com.moxietech.family_tree.api.EventDto
 import com.moxietech.family_tree.api.MediaDownloadDto
+import com.moxietech.family_tree.api.MemberDto
+import com.moxietech.family_tree.api.RedeemInvitationResponse
 import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.TreeDto
@@ -95,9 +97,19 @@ class OfflineControllerTest {
 
         private fun <T> online(value: () -> T): T = if (reachable) value() else throw unavailable
 
+        /** FT-149: joining succeeds, then the server can't be reached (unless [reachableAfterJoining]). */
+        var reachableAfterJoining = false
+
+        override suspend fun redeemInvitation(treeId: String, token: String) = online {
+            RedeemInvitationResponse(MemberDto(treeId, "a1", "Dev", null, "ACTIVE", 1), emptyList())
+        }.also { reachable = reachableAfterJoining }
+
         override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
 
-        override suspend fun trees() = online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
+        /** When set, holds the tree list until the test completes it. */
+        var treesGate: CompletableDeferred<List<TreeDto>>? = null
+
+        override suspend fun trees() = treesGate?.await() ?: online { listOf(TreeDto("t1", "Ours", "a1", 1), TreeDto(TREE_ID, "Person page tree", "a1", 1)) }
 
         /** Citations only: false makes just that endpoint unreachable. */
         var citationsReachable = true
@@ -133,8 +145,8 @@ class OfflineControllerTest {
         return Setup(OfflineCache(driver, io = dispatcher, scope = scope, now = { 42_000L }), OfflineDatabase(driver), scope)
     }
 
-    private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer()) =
-        FamilyTreeController(session, CachingFamilyTreeApi(server, cache), FakeBridge(), scope, transfer = transfer, offline = cache)
+    private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer(), bridge: FakeBridge = FakeBridge()) =
+        FamilyTreeController(session, CachingFamilyTreeApi(server, cache), bridge, scope, transfer = transfer, offline = cache)
 
     @Test
     fun reviewingAConflictOfflineKeepsTheConflictAndNeverTakesTheSavedCopyForTheLatest() = runTest {
@@ -165,6 +177,88 @@ class OfflineControllerTest {
         controller.saveRelationship()
         assertEquals(listOf(3L, 4L), server.updateVersions)
         assertNull(controller.state.value.editor)
+    }
+
+    @Test
+    fun aCopySavedBeforeJoiningIsNeverShownAsTheTreeJoined() = runTest {
+        val server = Server()
+        val bridge = FakeBridge()
+        val controller = setup().controller(server, bridge = bridge)
+        controller.start()
+        controller.navigate(Route.Tree("t1"))
+        controller.navigate(Route.Tree(TREE_ID))
+        bridge.changeHash("/trees/$TREE_ID/join?token=${"A".repeat(42)}b")
+        controller.acceptInvitation()
+
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.graph)
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.tree)
+
+        server.reachable = true
+        controller.retry()
+        assertEquals(server.bundle, controller.state.value.treeScreen?.graph?.valueOrNull)
+
+        // Another tree's copy is still there offline.
+        server.reachable = false
+        controller.navigate(Route.Tree("t1"))
+        assertEquals(42_000L, controller.state.value.offlineSince)
+        assertEquals(server.bundle, controller.state.value.treeScreen?.graph?.valueOrNull)
+    }
+
+    /** PR #98 review: the bundle's refusal from before joining arrives after the joined tree was saved. */
+    @Test
+    fun aRefusalFromBeforeJoiningLeavesTheJoinedTreeReadableOffline() = runTest {
+        val server = Server().apply { reachableAfterJoining = true }
+        val bridge = FakeBridge()
+        val setup = setup()
+        val controller = setup.controller(server, bridge = bridge)
+        controller.start()
+        val gate = CompletableDeferred<TreeGraphDto>().also { server.graphGate = it }
+        controller.navigate(Route.Tree(TREE_ID))
+        bridge.changeHash("/trees/$TREE_ID/join?token=${"A".repeat(42)}b")
+        server.graphGate = null
+        controller.acceptInvitation()
+        gate.completeExceptionally(ApiException(ApiFailure.FORBIDDEN))
+        assertEquals(server.bundle, controller.state.value.treeScreen?.graph?.valueOrNull)
+
+        server.reachable = false
+        val restarted = setup.controller(server)
+        restarted.start()
+        restarted.navigate(Route.Tree(TREE_ID))
+        assertEquals(server.bundle, restarted.state.value.treeScreen?.graph?.valueOrNull)
+        assertEquals(TREE_ID, restarted.state.value.treeScreen?.tree?.valueOrNull?.id)
+    }
+
+    /** PR #98 review: *My trees* offline lists the tree joined, whichever list was answered first. */
+    @Test
+    fun theTreeJoinedIsListedOfflineWhicheverListIsAnsweredFirst() = runTest {
+        for (oldListFirst in listOf(true, false)) {
+            val server = Server().apply { reachableAfterJoining = true }
+            val bridge = FakeBridge()
+            val setup = setup()
+            val before = CompletableDeferred<List<TreeDto>>().also { server.treesGate = it }
+            val controller = setup.controller(server, bridge = bridge)
+            controller.start()
+            assertEquals(Loadable.Loading, controller.state.value.trees)
+
+            bridge.changeHash("/trees/$TREE_ID/join?token=${"A".repeat(42)}b")
+            val after = CompletableDeferred<List<TreeDto>>().also { server.treesGate = it }
+            controller.acceptInvitation()
+            val joined = listOf(TreeDto(TREE_ID, "Joined", "a1", 1))
+            if (oldListFirst) before.complete(emptyList())
+            after.complete(joined)
+            if (!oldListFirst) before.complete(emptyList())
+            assertEquals(joined, controller.state.value.trees.valueOrNull, "oldListFirst=$oldListFirst")
+
+            server.treesGate = null
+            server.reachable = false
+            val restarted = setup.controller(server)
+            restarted.start()
+            assertEquals(joined, restarted.state.value.trees.valueOrNull, "oldListFirst=$oldListFirst")
+            restarted.navigate(Route.Tree(TREE_ID))
+            assertEquals(TREE_ID, restarted.state.value.treeScreen?.tree?.valueOrNull?.id)
+            assertEquals(server.bundle, restarted.state.value.treeScreen?.graph?.valueOrNull)
+        }
     }
 
     @Test

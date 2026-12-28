@@ -22,10 +22,10 @@ import kotlinx.serialization.builtins.ListSerializer
 class CachingFamilyTreeApi(private val api: FamilyTreeApi, private val cache: OfflineCache) : FamilyTreeApi by api {
     override suspend fun me(): AccountDto = cache.read("me", null, AccountDto.serializer()) { api.me() }
 
-    override suspend fun trees(): List<TreeDto> {
-        val trees = cache.read("trees", null, ListSerializer(TreeDto.serializer())) { api.trees() }
-        cache.keepOnlyTrees(trees.map { it.id })
-        return trees
+    override suspend fun trees(): List<TreeDto> = cache.read("trees", null, ListSerializer(TreeDto.serializer())) {
+        // FT-149: only the server's list says which trees are gone; a saved one may be older than a tree joined since.
+        val asked = cache.treeDeletions()
+        api.trees().also { trees -> cache.keepOnlyTrees(trees.map { it.id }, asked) }
     }
 
     override suspend fun tree(treeId: String): TreeDto =

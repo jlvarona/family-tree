@@ -35,7 +35,10 @@ import kotlin.time.Clock
  * Database work runs on [io], one operation at a time. A save checks, under the same lock, that
  * its account is still the signed-in one and that its tree wasn't forgotten while the request was
  * on its way (each tree has a generation, noted before the request and advanced by every deletion
- * of the tree's data), so a late answer never brings back data that was deleted. Failures of the
+ * of the tree's data), so a late answer never brings back data that was deleted. FT-149: nor does
+ * a late refusal or tree list delete what was saved after the whole tree was deleted (joining it
+ * by invitation, say): it is about the access from before. And an answer never replaces one that
+ * was asked for later. Failures of the
  * cache itself never fail a request: it then just answers as if nothing were saved.
  */
 class OfflineCache(
@@ -52,8 +55,21 @@ class OfflineCache(
     @Volatile
     private var account: String? = null
 
+    /**
+     * Counts a tree's deletions: [any] of its data (an earlier answer isn't saved), and of the
+     * [whole] tree (an earlier refusal deletes nothing). One answer's refusal doesn't advance
+     * [whole], so a refusal of the tree itself that was on its way then still deletes everything.
+     */
+    private data class Generation(val any: Long = 0, val whole: Long = 0)
+
     /** Per tree, advanced whenever its saved data is deleted. Only read or changed under [lock]. */
-    private val generations = mutableMapOf<String, Long>()
+    private val generations = mutableMapOf<String, Generation>()
+
+    /** FT-149: numbers the reads in the order they are asked. Only changed under [lock]. */
+    private var requests = 0L
+
+    /** FT-149: per key, the read whose answer is saved. Only read or changed under [lock]. */
+    private val savedRequests = mutableMapOf<String, Long>()
 
     /** A session for [subject] started (or was restored): other accounts' data goes. */
     fun onSignedIn(subject: String) {
@@ -84,6 +100,7 @@ class OfflineCache(
         call: suspend () -> T,
     ): T {
         val owner = account ?: return call()
+        val request = guarded { ++requests }
         val generation = treeId?.let { generationOf(it) }
         val value = try {
             call()
@@ -91,26 +108,52 @@ class OfflineCache(
             when (e.failure) {
                 ApiFailure.UNAVAILABLE -> return saved(owner, key, serializer) ?: throw e
                 ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND -> {
-                    forget(owner, key, treeId, wholeTree = treeRecord)
+                    forget(owner, key, treeId, generation, wholeTree = treeRecord)
                     throw e
                 }
                 else -> throw e
             }
         }
         val body = json.encodeToString(serializer, value)
-        write(owner, treeId, generation) { saveResponse(owner, key, treeId, body, now()) }
+        write(owner, treeId, generation) {
+            // The same read asked again (after joining a tree, say) may have been answered first.
+            if (request != null && request > (savedRequests[key] ?: 0L)) {
+                saveResponse(owner, key, treeId, body, now())
+                savedRequests[key] = request
+            }
+        }
         return value
     }
 
-    /** After the tree list loaded: trees no longer listed (access revoked, deleted) are forgotten. */
-    suspend fun keepOnlyTrees(treeIds: Collection<String>) {
+    /** FT-149: how often each tree was deleted whole, noted before the tree list is requested, for [keepOnlyTrees]. */
+    suspend fun treeDeletions(): Map<String, Long>? = guarded { generations.mapValues { it.value.whole } }
+
+    /**
+     * After the tree list loaded: trees no longer listed (access revoked, deleted) are forgotten,
+     * except those deleted since [asked] was noted: what is saved of them is newer than the list.
+     */
+    suspend fun keepOnlyTrees(treeIds: Collection<String>, asked: Map<String, Long>? = null) {
         val owner = account ?: return
         write(owner) {
+            val newer = if (asked == null) emptySet() else generations.filter { (id, it) -> it.whole != (asked[id] ?: 0L) }.keys
+            val kept = treeIds.toSet() + newer
             // Also trees with a request on its way, so its answer isn't saved afterwards.
-            forgetTrees(generations.keys - treeIds.toSet())
+            forgetTrees(generations.keys - kept)
             transaction {
-                deleteResponsesOutside(owner, treeIds)
-                deletePhotosOutside(owner, treeIds)
+                deleteResponsesOutside(owner, kept)
+                deletePhotosOutside(owner, kept)
+            }
+        }
+    }
+
+    /** FT-149: everything saved of [treeId], and answers on their way, when the account's access to it changed. */
+    suspend fun forgetTree(treeId: String) {
+        val owner = account ?: return
+        write(owner) {
+            forgetTrees(listOf(treeId))
+            transaction {
+                deleteTreeResponses(owner, treeId)
+                deleteTreePhotos(owner, treeId)
             }
         }
     }
@@ -125,7 +168,7 @@ class OfflineCache(
             when (e.failure) {
                 ApiFailure.UNAVAILABLE -> return savedPhoto(owner, treeId, mediaId) ?: throw e
                 ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND -> {
-                    write(owner) { deletePhoto(owner, treeId, mediaId) }
+                    write(owner) { if (!isOutdated(treeId, generation)) deletePhoto(owner, treeId, mediaId) }
                     throw e
                 }
                 else -> throw e
@@ -142,11 +185,17 @@ class OfflineCache(
         return bytes
     }
 
-    private suspend fun generationOf(treeId: String): Long? = guarded { generations.getOrPut(treeId) { 0L } }
+    private suspend fun generationOf(treeId: String): Generation? = guarded { generations.getOrPut(treeId) { Generation() } }
 
-    private fun forgetTrees(treeIds: Collection<String>) {
-        treeIds.toList().forEach { generations[it] = (generations[it] ?: 0L) + 1 }
+    private fun forgetTrees(treeIds: Collection<String>, whole: Boolean = true) {
+        treeIds.toList().forEach { id ->
+            val before = generations[id] ?: Generation()
+            generations[id] = Generation(before.any + 1, if (whole) before.whole + 1 else before.whole)
+        }
     }
+
+    /** FT-149: [tree] was deleted whole since [noted]. Unknown (null) counts as current, so a refusal still deletes. */
+    private fun isOutdated(tree: String, noted: Generation?): Boolean = noted != null && generations[tree]?.whole != noted.whole
 
     private suspend fun <T> saved(owner: String, key: String, serializer: KSerializer<T>): T? {
         val row = query(owner) { response(owner, key).executeAsOneOrNull() } ?: return null
@@ -160,8 +209,11 @@ class OfflineCache(
     }
 
     /** Deletes the answer under [key]; with [wholeTree], everything of [tree]. Answers on their way for [tree] aren't saved. */
-    private suspend fun forget(owner: String, key: String, tree: String?, wholeTree: Boolean) = write(owner) {
-        if (tree != null) forgetTrees(listOf(tree))
+    private suspend fun forget(owner: String, key: String, tree: String?, noted: Generation?, wholeTree: Boolean) = write(owner) {
+        if (tree != null) {
+            if (isOutdated(tree, noted)) return@write
+            forgetTrees(listOf(tree), whole = wholeTree)
+        }
         transaction {
             deleteResponse(owner, key)
             if (tree != null && wholeTree) {
@@ -189,9 +241,9 @@ class OfflineCache(
      * Runs [block] if [owner] is still signed in and, for a [tree], its data wasn't forgotten
      * since [generation] was noted (null when it couldn't be: then nothing is saved).
      */
-    private suspend fun write(owner: String, tree: String? = null, generation: Long? = null, block: OfflineQueries.() -> Unit) {
+    private suspend fun write(owner: String, tree: String? = null, generation: Generation? = null, block: OfflineQueries.() -> Unit) {
         guarded {
-            val current = tree == null || (generation != null && generations[tree] == generation)
+            val current = tree == null || (generation != null && generations[tree]?.any == generation.any)
             if (account == owner && current) queries.block()
         }
     }
