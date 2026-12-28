@@ -677,7 +677,8 @@ language settings and reload.
    child below.
    Drag the canvas with the mouse to move around it, and turn the wheel to zoom at the
    pointer (FT-150; Shift+wheel moves sideways).
-3. Select the child, choose *Center tree here*, then *Ancestors*; select a parent and
+3. Select the child, choose *Center tree here* (the canvas glides until they are in the middle;
+   drag away and press it again, FT-151), then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.
    Side views (FT-015): choose *Side*, then pick a parent in *Side of*. The canvas shows
    that parent, their ancestors, all of those ancestors' descendants and direct partners;
@@ -692,7 +693,8 @@ language settings and reload.
    the person's creation while they're still linked is refused with a message; *Show older
    changes* pages back to the tree's creation. A member who isn't the owner or a
    whole-tree admin sees no *Activity* button.
-4. Select a person and *Open page*; reload the page, then *Back to tree*.
+4. Select a person and *Open page*; reload the page, then *Back to tree*. Without the reload,
+   the tree is where you left it (FT-151).
 5. Photos (FT-008, needs [Photo storage](#photo-storage)): on a person page choose
    *Add photo*, pick a JPEG or PNG, and check it appears (also after reload), then
    *Change photo* and *Remove photo*.

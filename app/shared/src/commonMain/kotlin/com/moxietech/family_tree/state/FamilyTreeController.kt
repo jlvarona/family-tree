@@ -631,19 +631,48 @@ class FamilyTreeController(
     fun centerOn(personId: String) {
         val screen = _state.value.treeScreen ?: return
         navigate(Route.Tree(screen.treeId, screen.view, personId))
+        moveCanvas(personId, CanvasMove.Kind.CENTER)
     }
+
+    /**
+     * FT-151: a relative chosen from the side panel's lists: selected like a tapped card, and
+     * brought into view if the current view draws them out of sight.
+     */
+    fun selectRelative(personId: String) {
+        val picking = _state.value.editor?.view is EditorView.PickOnTree
+        selectPerson(personId)
+        if (!picking) revealSelected(personId)
+    }
+
+    private fun revealSelected(personId: String) {
+        // A selection refused (a removal being sent) moves nothing.
+        if (_state.value.treeScreen?.selectedPersonId == personId) moveCanvas(personId, CanvasMove.Kind.REVEAL)
+    }
+
+    private fun moveCanvas(personId: String, kind: CanvasMove.Kind) {
+        val move = CanvasMove(nextInstance++, personId, kind)
+        updateTreeScreen(null) { it.copy(move = move) }
+    }
+
+    /** FT-151: the canvas finished the move [id] (or the user stopped it, or the person isn't drawn). */
+    fun canvasMoved(id: Long) = updateTreeScreen(null) { if (it.move?.id == id) it.copy(move = null) else it }
 
     /**
      * FT-015 "Side of [parent]": opens the side view anchored at [parentId], a parent the
      * user chose from the selected person's panel. The selection stays, so the person the
-     * user started from stays highlighted in the parent's side.
+     * user started from stays highlighted in the parent's side. FT-151: the parent is centered.
      */
     fun showSideOf(parentId: String) {
         val screen = _state.value.treeScreen ?: return
         navigate(Route.Tree(screen.treeId, TreeViewKind.SIDE, parentId))
+        moveCanvas(parentId, CanvasMove.Kind.CENTER)
     }
 
-    /** From a person page to the tree it belongs to, in the view last used there, centred on that person. */
+    /**
+     * From a person page to the tree it belongs to, as it was left: the same view, root and place
+     * (FT-151), with that person selected and brought into view only if hidden. A tree not
+     * opened before opens centered on them.
+     */
     fun backToTree() {
         val personScreen = _state.value.personScreen ?: return
         val screen = _state.value.treeScreen?.takeIf { it.treeId == personScreen.treeId }
@@ -651,6 +680,7 @@ class FamilyTreeController(
             Route.Tree(personScreen.treeId, screen?.view ?: TreeViewKind.FULL, screen?.rootPersonId ?: personScreen.personId),
         )
         selectPerson(personScreen.personId)
+        if (screen != null) revealSelected(personScreen.personId)
     }
 
     /**
@@ -662,6 +692,7 @@ class FamilyTreeController(
         val screen = _state.value.treeScreen?.takeIf { it.treeId == personScreen.treeId }
         navigate(Route.Tree(personScreen.treeId, screen?.view ?: TreeViewKind.FULL, personScreen.personId))
         selectPerson(personScreen.personId)
+        moveCanvas(personScreen.personId, CanvasMove.Kind.CENTER)
     }
 
     /** Opens a relative's page in the same tree; the URL changes, so back returns here. */
@@ -1915,7 +1946,7 @@ class FamilyTreeController(
         val removedOwnEntry = removingOpenEntry
         removingOpenEntry = false
         if (route != _state.value.route || tookLink) {
-            showRoute(route)
+            showRoute(route, fromAddress = true)
         } else if (!removedOwnEntry && bridge.unwindsWithHistory) {
             // FT-116: the user went Back from the entry something open kept: one step unwinds
             // (§6), and the next state decides whether the screen keeps an entry again.
@@ -1925,7 +1956,8 @@ class FamilyTreeController(
         if (bridge.unwindsWithHistory) syncHistory()
     }
 
-    private fun showRoute(route: Route) {
+    /** [fromAddress]: the address changed by itself (a link, Back or Forward), not by [navigate]. */
+    private fun showRoute(route: Route, fromAddress: Boolean = false) {
         formVersion++
         // Every route change leaves the person page on screen (a person route opens a new
         // one), so its citation and source requests stop, running or queued.
@@ -1962,11 +1994,18 @@ class FamilyTreeController(
             is Route.Tree -> {
                 val screen = _state.value.treeScreen
                 if (screen == null || screen.treeId != route.treeId) {
-                    val fresh = TreeScreen(route.treeId, nextInstance++, view = route.view, rootPersonId = route.rootPersonId)
+                    // FT-151: a link that names a root person opens centered on them.
+                    val move = route.rootPersonId?.let { CanvasMove(nextInstance++, it, CanvasMove.Kind.CENTER) }
+                    val fresh = TreeScreen(route.treeId, nextInstance++, view = route.view, rootPersonId = route.rootPersonId, move = move)
                     _state.update { it.copy(treeScreen = fresh) }
                     loadTreeScreen(fresh.instance)
                 } else {
                     updateTreeScreen(screen.instance) { it.copy(view = route.view, rootPersonId = route.rootPersonId) }
+                    // FT-151: so does one followed within the same tree. Back to the view and root
+                    // already here (from a person page) keeps the place left behind.
+                    if (fromAddress && route.rootPersonId != null && (route.view != screen.view || route.rootPersonId != screen.rootPersonId)) {
+                        moveCanvas(route.rootPersonId, CanvasMove.Kind.CENTER)
+                    }
                     loadBranch(screen.instance, force = false)
                 }
             }
@@ -2490,7 +2529,7 @@ class FamilyTreeController(
     /** Changes the tree screen if it is still [instance] (any screen when null). */
     private fun updateTreeScreen(instance: Long?, change: (TreeScreen) -> TreeScreen) = _state.update { state ->
         val screen = state.treeScreen
-        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen))
+        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen).withoutStaleMove(screen))
     }
 
     private fun updateScreen(owner: CoroutineScope, instance: Long, change: (TreeScreen) -> TreeScreen) {

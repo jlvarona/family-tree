@@ -35,7 +35,10 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.rememberCoroutineScope
+import com.moxietech.family_tree.state.CanvasMove
 import com.moxietech.family_tree.tree.TreeVisibility
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -198,6 +201,9 @@ internal fun TreeCanvas(
     connect: ConnectHandles? = null,
     /** FT-133: the dates each visible card shows ([com.moxietech.family_tree.state.CardDates]); empty while hidden. */
     cardDates: Map<String, LifeFacts> = emptyMap(),
+    /** FT-151: the person to center or bring into view; [onMoved] once that is done, stopped or not possible. */
+    move: CanvasMove? = null,
+    onMoved: (Long) -> Unit = {},
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
@@ -230,10 +236,12 @@ internal fun TreeCanvas(
     val room = LocalWindowInfo.current.containerSize.let { IntOffset(it.width, it.height) }
     val visibility = remember(layout, config) { TreeVisibility(layout, config) }
     KeepInView(viewport, visibility)
+    MoveToPerson(move, layout, config, viewport, onMoved)
     val scope = rememberCoroutineScope()
     var panning by remember { mutableStateOf(false) }
     Box(
         modifier
+            .onGloballyPositioned { viewport.canvasTop = it.positionInWindow().y }
             // Always here, as a modifier added during a press wouldn't know the pointer is over it.
             .pointerHoverIcon(if (panning) grabbingCursor else PointerIcon.Default, overrideDescendants = panning)
             .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(16.dp))

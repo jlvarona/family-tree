@@ -44,8 +44,9 @@ private const val WHEEL_ZOOM_RATE = 0.0015f
 /** The zoom factor of [distance] dp of wheel: down zooms out, and there and back gives 1. */
 internal fun wheelZoomFactor(distance: Float): Float = exp(-distance * WHEEL_ZOOM_RATE)
 
-/** Stops a scroll animation (a reveal) so it doesn't work against the mouse. */
+/** Stops a scroll animation (a reveal or, FT-151, a centering) so it doesn't work against the mouse. */
 private fun TreeViewport.stopAnimations(scope: CoroutineScope) {
+    stopMove()
     if (!isScrolling()) return
     scope.launch { horizontal.stopScroll(MutatePriority.UserInput) }
     scope.launch { vertical.stopScroll(MutatePriority.UserInput) }
@@ -82,6 +83,7 @@ internal fun Modifier.mouseToPan(viewport: TreeViewport, scope: CoroutineScope, 
                     if ((change.position - down.position).getDistance() < threshold) continue
                     panning = true
                     onPanning(true)
+                    viewport.stopMove()
                     if (viewport.isScrolling()) {
                         viewport.stopAnimations(scope)
                         grabbedOffset = viewport.offset

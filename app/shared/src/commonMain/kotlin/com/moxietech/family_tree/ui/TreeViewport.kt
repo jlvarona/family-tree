@@ -1,6 +1,11 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -8,19 +13,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
+import com.moxietech.family_tree.state.CanvasMove
+import com.moxietech.family_tree.tree.CanvasTarget
+import com.moxietech.family_tree.tree.LayoutConfig
+import com.moxietech.family_tree.tree.TreeLayout
 import com.moxietech.family_tree.tree.TreeVisibility
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** FT-150: how much of the canvas's edge doesn't count as seeing the tree, in dp on screen. */
 private const val VISIBLE_MARGIN_DP = 24f
+
+/** FT-151: the space above and below a card, in dp, that counts as room for it over a phone's sheet. */
+private const val CARD_MARGIN_DP = 8f
+
+/** FT-151: how long the canvas takes to reach a person, however far. */
+private const val MOVE_MILLIS = 450
 
 /**
  * FT-115: the tree's zoom and scroll position, kept by the screen rather than the canvas, so
@@ -29,6 +47,7 @@ private const val VISIBLE_MARGIN_DP = 24f
  * FT-150: the scrolled content is the scaled tree with [room] on every side, so offset
  * (`room.x`, `room.y`) shows the tree's top-left corner in the canvas's. Offsets are pixels.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Stable
 internal class TreeViewport {
     var zoom by mutableStateOf(1f)
@@ -63,6 +82,24 @@ internal class TreeViewport {
 
     /** The last offset set here before rounding to pixels, so many small wheel steps don't drift. */
     private var precise: Offset? = null
+
+    /** FT-151: a phone's selected-person sheet while it is open, and the canvas's top in the window (px). */
+    internal var sheet by mutableStateOf<SheetState?>(null)
+    internal var canvasTop = 0f
+
+    /**
+     * FT-151: in a short window the toolbar leaves the canvas no room above the sheet, so it gives
+     * way ([givesWayTo]) until the sheet closes. Behind the sheet it can't be used anyway.
+     */
+    internal var toolbarAway by mutableStateOf(false)
+
+    /** FT-151: the move to a person in progress. */
+    internal var moving: Job? = null
+
+    /** Stops a move to a person at once, where it is: the user took over. */
+    internal fun stopMove() {
+        moving?.cancel()
+    }
 
     /** The offset shown, or the one about to be. */
     val offset: Offset
@@ -138,6 +175,56 @@ internal class TreeViewport {
         return if (dx == 0f && dy == 0f) start else inRange(start + Offset(dx, dy) * (zoom * density))
     }
 
+    /** From the canvas's top to the person sheet's (px; negative if the sheet starts above it), or null without one. */
+    private fun aboveSheet(): Float? =
+        // The sheet's offset is from the window's top. Pulled up over the whole canvas, it counts
+        // as half way (the room is the window's size), where it goes back to.
+        sheet?.takeIf { it.isVisible }?.let { maxOf(it.requireOffset(), room.y / 2f) - canvasTop }
+
+    /** The height (px) of the canvas that the person sheet leaves visible. */
+    private fun visibleHeight(): Float {
+        val height = vertical.viewportSize.toFloat()
+        return aboveSheet()?.takeIf { it > 0f }?.coerceAtMost(height) ?: height
+    }
+
+    /** Makes room above the sheet for a card [cardHeight] (layout units) high, if there isn't. */
+    internal suspend fun makeRoom(cardHeight: Float) {
+        val above = aboveSheet() ?: return
+        if (toolbarAway || above >= (cardHeight * zoom + 2 * CARD_MARGIN_DP) * density) return
+        toolbarAway = true
+        // The next frame measures the canvas without the toolbar; the one after sees it.
+        repeat(2) { withFrameNanos {} }
+    }
+
+    /**
+     * FT-151: glides until [point] (layout units) is in the middle of the visible canvas, at
+     * the current zoom. With [onlyIfHidden], only along the axes on which it is out of sight. The
+     * goal is worked out on every frame, so a zoom or a resize on the way still ends in the
+     * middle. Both axes are held as one, so a touch on either stops both.
+     */
+    internal suspend fun glideTo(point: Offset, onlyIfHidden: Boolean) {
+        fun place() = Offset(room.x.toFloat(), room.y.toFloat()) + point * (zoom * density)
+        val from = place() - shown()
+        val keepX = onlyIfHidden && from.x in 0f..horizontal.viewportSize.toFloat()
+        val keepY = onlyIfHidden && from.y in 0f..visibleHeight()
+        if (keepX && keepY) return
+        fun goal() = (place() - Offset(horizontal.viewportSize / 2f, visibleHeight() / 2f)).let {
+            Offset(if (keepX) horizontal.value.toFloat() else it.x, if (keepY) vertical.value.toFloat() else it.y)
+        }
+        held = null
+        horizontal.scroll {
+            val sideways = this
+            vertical.scroll {
+                val away = shown() - goal()
+                animate(1f, 0f, animationSpec = tween(MOVE_MILLIS)) { left, _ ->
+                    val next = goal() + away * left
+                    sideways.scrollBy((next.x.roundToInt() - horizontal.value).toFloat())
+                    scrollBy((next.y.roundToInt() - vertical.value).toFloat())
+                }
+            }
+        }
+    }
+
     internal fun isScrolling() = horizontal.isScrollInProgress || vertical.isScrollInProgress
 }
 
@@ -155,6 +242,12 @@ internal fun Modifier.settled(viewport: TreeViewport, room: IntOffset, visibilit
         if (zoom > 0f) Snapshot.withoutReadObservation { viewport.settle() }
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
+
+/** FT-151: takes no height while the canvas needs it ([TreeViewport.toolbarAway]), keeping the content's state. */
+internal fun Modifier.givesWayTo(viewport: TreeViewport): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints)
+    if (viewport.toolbarAway) layout(placeable.width, 0) {} else layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+}
 
 /**
  * FT-150: touch and other scrolling run freely, as before; if they end with nothing of the tree
@@ -174,5 +267,41 @@ internal fun KeepInView(viewport: TreeViewport, visibility: TreeVisibility) {
                 if (abs(y - at.y) > 1) launch { viewport.vertical.animateScrollTo(y) }
             }
         }
+    }
+}
+
+/**
+ * FT-151: carries out [move] once this layout is on the canvas at its size (beside the side
+ * panel, after a phone's sheet came to rest), then reports it with [onMoved], also when the
+ * person isn't drawn here or the user stopped it. A layout that changes on the way starts it again.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MoveToPerson(
+    move: CanvasMove?,
+    layout: TreeLayout,
+    config: LayoutConfig,
+    viewport: TreeViewport,
+    onMoved: (Long) -> Unit,
+) {
+    LaunchedEffect(move?.id, layout) {
+        if (move == null) return@LaunchedEffect
+        val point = targetPoint(layout, CanvasTarget.Person(move.personId), config)
+        if (point != null) {
+            // Its own job: a gesture cancels the move, not this effect, which then reports it.
+            coroutineScope {
+                viewport.moving = launch {
+                    // By the next frame the canvas is measured with this layout and its new size.
+                    withFrameNanos {}
+                    val center = move.kind == CanvasMove.Kind.CENTER
+                    // Pulled up to full height, the sheet hides whoever the canvas is asked to show.
+                    viewport.sheet?.takeIf { it.currentValue == SheetValue.Expanded && it.hasPartiallyExpandedState }?.partialExpand()
+                    snapshotFlow { viewport.sheet?.let { it.isVisible && it.currentValue == it.targetValue && !it.isAnimationRunning } != false }.first { it }
+                    viewport.makeRoom(config.cardHeight)
+                    viewport.glideTo(Offset(point.first, point.second), onlyIfHidden = !center)
+                }
+            }
+        }
+        onMoved(move.id)
     }
 }
