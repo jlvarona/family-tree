@@ -157,6 +157,7 @@ class MembershipAccessTest {
                 assertFailsWith<ValidationException> { PersonService.sideOf(tree.id, PersonId(parent1), caller, listOf("0"), null) }
             }
         },
+        "bloodline" to { PersonService.bloodlineOf(tree.id, PersonId(parent1), caller) },
         "person events" to { EventService.listEventsForPerson(tree.id, PersonId(child), caller) },
         "list unions" to { UnionService.listUnions(tree.id, caller) },
         "list places" to { PlaceService.listPlaces(tree.id, caller) },

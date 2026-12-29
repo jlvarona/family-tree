@@ -124,6 +124,13 @@ fun Route.personRoutes(proposals: ChangeProposalSettings = ChangeProposalSetting
                 val query = call.request.queryParameters
                 call.respond(PersonService.sideOf(treeId, personId, account.id, query.getAll("depth"), query.getAll("partners")))
             }
+            // FT-156: everyone related to this person by blood, and how many "Not specified" links were left out.
+            get("/{personId}/bloodline") {
+                val account = call.currentAccount()
+                val treeId = call.requireTreeId()
+                val personId = PersonId(call.requirePathParam("personId"))
+                call.respond(PersonService.bloodlineOf(treeId, personId, account.id))
+            }
         }
     }
 }
