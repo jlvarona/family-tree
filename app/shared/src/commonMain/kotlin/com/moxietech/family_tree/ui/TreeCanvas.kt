@@ -127,6 +127,16 @@ import family_tree.app.shared.generated.resources.deceased
 import family_tree.app.shared.generated.resources.living
 import family_tree.app.shared.generated.resources.private_detail
 import family_tree.app.shared.generated.resources.private_person
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.TextUnit
+import kotlinx.coroutines.CoroutineScope
+import family_tree.app.shared.generated.resources.zoom_fit
+import family_tree.app.shared.generated.resources.zoom_fit_label
+import androidx.compose.foundation.layout.Row
 import family_tree.app.shared.generated.resources.zoom_in
 import family_tree.app.shared.generated.resources.zoom_out
 import family_tree.app.shared.generated.resources.zoom_reset
@@ -136,12 +146,11 @@ import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.ParentRelations
 import family_tree.app.shared.generated.resources.relation_to_parent
 
-private val ZOOM_STEPS = listOf(0.5f, 0.67f, 0.8f, 1f, 1.25f, 1.5f)
+/** FT-152: the gap between the zoom controls and the canvas's edges, and the height they need as a column. */
+private val CONTROLS_MARGIN = 16.dp
+private val CONTROLS_COLUMN_HEIGHT = 48.dp * 4 + CONTROLS_MARGIN * 2
 
-/** Closer to a step than this, the zoom counts as that step. */
-private const val ZOOM_TOLERANCE = 0.005f
-
-/** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at the smallest zoom. */
+/** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at 50% (FT-152: larger below it). */
 private const val ENDED_DOT_SIZE = 3f
 private const val ENDED_DOT_GAP = 6f
 
@@ -174,7 +183,8 @@ internal class FamilyLabels(
 /**
  * Draws a [TreeLayout]: connectors on a Canvas, people as clickable cards on
  * top, scrollable in both directions, with zoom buttons as in the mockup. FT-150: a mouse drag
- * pans it and the wheel zooms at the pointer (`TreeNavigation.kt`).
+ * pans it and the wheel zooms at the pointer (`TreeNavigation.kt`). FT-152: *Fit* shows the whole
+ * tree, with simpler cards below 50% (`TreeZoom.kt`).
  *
  * FT-115: each family has a couple's dot and each child's line a target for the keyboard and
  * screen readers (focusable, named); every tap that no card takes, on those targets too, is
@@ -246,7 +256,7 @@ internal fun TreeCanvas(
             .pointerHoverIcon(if (panning) grabbingCursor else PointerIcon.Default, overrideDescendants = panning)
             .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(16.dp))
             .background(Palette.surface, RoundedCornerShape(16.dp))
-            .pinchToZoom(current = { viewport.zoom }, onZoom = { viewport.zoom = it })
+            .pinchToZoom(viewport, scope)
             .wheelToZoom(viewport, scope),
     ) {
         Box(
@@ -271,8 +281,10 @@ internal fun TreeCanvas(
                 val highlighted = remember(layout, selectedFamily, dropTarget) {
                     highlightedSegments(layout, selectedFamily) + highlightedSegments(layout, dropTarget)
                 }
+                // FT-152: far out, lines keep the thickness (and dots and dashes the size) they have at 50%.
+                val boost = lineBoost(zoom)
                 Canvas(Modifier.size(layout.width.dp, layout.height.dp)) {
-                    val stroke = 1.5.dp.toPx()
+                    val stroke = 1.5.dp.toPx() * boost
                     fun line(s: Segment, color: Color, width: Float, effect: PathEffect? = null) = drawLine(
                         color = color,
                         start = Offset(s.x1.dp.toPx(), s.y1.dp.toPx()),
@@ -281,11 +293,11 @@ internal fun TreeCanvas(
                         pathEffect = effect,
                     )
                     // FT-121 (contract §4): a non-biological child's line is dashed, and labelled below.
-                    val dotted = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+                    val dotted = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx() * boost, 4.dp.toPx() * boost))
                     // FT-147: an ended partnership's line is round dots (unlike the 4/4 child dashes and the
                     // accent 8/6 draft dashes); a withheld one is a lighter solid line. Only the line
                     // between the partners: the drop and the children's bar are descent, never ended.
-                    val dots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_DOT_GAP.dp.toPx()))
+                    val dots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_DOT_GAP.dp.toPx() * boost))
                     layout.families.forEach { family ->
                         val status = familyLabels.statuses[family.unionId]
                         family.lines.forEach { segment ->
@@ -295,7 +307,7 @@ internal fun TreeCanvas(
                                         color = Palette.connector,
                                         start = Offset(segment.x1.dp.toPx(), segment.y1.dp.toPx()),
                                         end = Offset(segment.x2.dp.toPx(), segment.y2.dp.toPx()),
-                                        strokeWidth = ENDED_DOT_SIZE.dp.toPx(),
+                                        strokeWidth = ENDED_DOT_SIZE.dp.toPx() * boost,
                                         cap = StrokeCap.Round,
                                         pathEffect = dots,
                                     )
@@ -314,25 +326,27 @@ internal fun TreeCanvas(
                     // larger and in the accent colour, so selection never makes it look current.
                     val endedLines = layout.families.filter { familyLabels.statuses[it.unionId] == PartnershipStatus.ENDED }
                         .mapNotNullTo(HashSet()) { it.partnerLine }
-                    val highlightDots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_HIGHLIGHT_DOT_GAP.dp.toPx()))
+                    val highlightDots = PathEffect.dashPathEffect(floatArrayOf(0.01f, ENDED_HIGHLIGHT_DOT_GAP.dp.toPx() * boost))
                     highlighted.forEach { segment ->
                         if (segment in endedLines) {
                             drawLine(
                                 color = Palette.accent,
                                 start = Offset(segment.x1.dp.toPx(), segment.y1.dp.toPx()),
                                 end = Offset(segment.x2.dp.toPx(), segment.y2.dp.toPx()),
-                                strokeWidth = ENDED_HIGHLIGHT_DOT_SIZE.dp.toPx(),
+                                strokeWidth = ENDED_HIGHLIGHT_DOT_SIZE.dp.toPx() * boost,
                                 cap = StrokeCap.Round,
                                 pathEffect = highlightDots,
                             )
                         } else {
-                            line(segment, Palette.accent, 4.dp.toPx())
+                            line(segment, Palette.accent, 4.dp.toPx() * boost)
                         }
                     }
-                    val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx()))
-                    draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx(), dashes) }
-                    drag?.let { d -> line(Segment(d.fromX, d.fromY, d.toX, d.toY), Palette.accent, 2.5.dp.toPx(), dashes) }
+                    val dashes = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx() * boost, 6.dp.toPx() * boost))
+                    draft?.segments?.forEach { line(it, Palette.accent, 2.5.dp.toPx() * boost, dashes) }
+                    drag?.let { d -> line(Segment(d.fromX, d.fromY, d.toX, d.toY), Palette.accent, 2.5.dp.toPx() * boost, dashes) }
                 }
+                val detail = CardDetail.at(zoom)
+                val nameSize = if (detail == CardDetail.NAME) nameSize(zoom) else 0f
                 layout.people.forEach { placed ->
                     val person = people[placed.personId] ?: return@forEach
                     key(placed.personId) {
@@ -352,6 +366,9 @@ internal fun TreeCanvas(
                                 .focusRequester(requester),
                             interaction = cardInteraction,
                             dropTarget = dropTarget == CanvasTarget.Person(placed.personId),
+                            detail = detail,
+                            nameSize = nameSize,
+                            borderBoost = boost,
                         )
                         // FT-116: the handle follows its card in the focus order. Private
                         // placeholders get none, like every other relationship action.
@@ -433,9 +450,12 @@ internal fun TreeCanvas(
             )
         }
         ZoomControls(
-            zoom = zoom,
-            onZoom = { viewport.zoom = it },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            viewport = viewport,
+            onFit = {
+                viewport.stopAnimations(scope)
+                viewport.fit()
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).onSizeChanged { viewport.controls = it }.padding(CONTROLS_MARGIN),
         )
     }
 }
@@ -775,26 +795,28 @@ private fun targetLabel(target: CanvasTarget, labels: FamilyLabels, nameOf: (Str
 }
 
 /**
- * FT-020: two-finger pinch zooms between the smallest and largest zoom step. It looks at
+ * FT-020: two-finger pinch zooms within the limits. FT-152: what is between the fingers stays
+ * between them, so they also move the canvas. It looks at
  * events before the scroll containers inside (the initial pass) and consumes them only
  * while two or more fingers are down, so one finger still scrolls in both directions.
  */
-private fun Modifier.pinchToZoom(current: () -> Float, onZoom: (Float) -> Unit): Modifier = pointerInput(Unit) {
+private fun Modifier.pinchToZoom(viewport: TreeViewport, scope: CoroutineScope): Modifier = pointerInput(viewport) {
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
         do {
             val event = awaitPointerEvent(PointerEventPass.Initial)
             if (event.changes.count { it.pressed } >= 2) {
-                val factor = event.calculateZoom()
-                if (factor != 1f) onZoom(pinchedZoom(current(), factor))
+                val from = event.calculateCentroid(useCurrent = false)
+                val to = event.calculateCentroid(useCurrent = true)
+                if (from.isSpecified && to.isSpecified) {
+                    viewport.stopAnimations(scope)
+                    viewport.zoomAt(from, event.calculateZoom(), to)
+                }
                 event.changes.forEach { it.consume() }
             }
         } while (event.changes.any { it.pressed })
     }
 }
-
-/** The zoom after a pinch by [factor], kept within the zoom steps. */
-internal fun pinchedZoom(zoom: Float, factor: Float): Float = (zoom * factor).coerceIn(ZOOM_STEPS.first(), ZOOM_STEPS.last())
 
 /**
  * Lays the content out at its natural size and draws it scaled, with [room] (px) on every side
@@ -826,6 +848,10 @@ private fun PersonCard(
     dropTarget: Boolean = false,
     /** FT-133: the recorded life dates to show, or null (none, hidden from the viewer, or dates turned off). */
     life: LifeFacts? = null,
+    /** FT-152: what fits at the canvas's zoom, the letters' size for [CardDetail.NAME] and how much thicker the border is. */
+    detail: CardDetail = CardDetail.FULL,
+    nameSize: Float = 0f,
+    borderBoost: Float = 1f,
 ) {
     val name = viewer.displayName(person)
     val shape = RoundedCornerShape(12.dp)
@@ -833,7 +859,7 @@ private fun PersonCard(
     Column(
         modifier = modifier
             .background(if (dropTarget) Palette.noticeBackground else Palette.surface, shape)
-            .border(BorderStroke(if (dropTarget) 3.dp else if (selected) 2.dp else 1.dp, borderColor), shape)
+            .border(BorderStroke(((if (dropTarget) 3.dp else if (selected) 2.dp else 1.dp) * borderBoost).coerceAtMost(MAX_BORDER), borderColor), shape)
             .hoverable(interaction)
             // FT-150: a card is pressed, so it doesn't show the canvas's grab hand.
             .pointerHoverIcon(PointerIcon.Default)
@@ -841,26 +867,34 @@ private fun PersonCard(
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
     ) {
+        val shownName = name ?: stringResource(Res.string.private_person)
+        // A private placeholder never shows dates, whatever was passed (FT-013).
+        val dates = life?.takeIf { name != null && !person.redacted }?.let { cardDateLines(it) }
+        val status = stringResource(
+            when {
+                name == null -> Res.string.private_detail
+                person.isLiving -> Res.string.living
+                else -> Res.string.deceased
+            },
+        )
+        if (detail != CardDetail.FULL) {
+            // FT-152: what no longer fits is still read aloud, as at any zoom.
+            if (detail == CardDetail.NAME) OverviewName(shownName, nameSize) else Box(Modifier.semantics { text = AnnotatedString(shownName) })
+            Box(Modifier.semantics { if (dates != null) contentDescription = dates.spoken else text = AnnotatedString(status) })
+            return@Column
+        }
         Text(
-            name ?: stringResource(Res.string.private_person),
+            shownName,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        // A private placeholder never shows dates, whatever was passed (FT-013).
-        val dates = life?.takeIf { name != null && !person.redacted }?.let { cardDateLines(it) }
         if (dates != null) {
             CardDatesLine(dates)
         } else {
             Text(
-                stringResource(
-                    when {
-                        name == null -> Res.string.private_detail
-                        person.isLiving -> Res.string.living
-                        else -> Res.string.deceased
-                    },
-                ),
+                status,
                 fontSize = 12.sp,
                 color = Palette.muted,
                 maxLines = 1,
@@ -868,6 +902,23 @@ private fun PersonCard(
             )
         }
     }
+}
+
+/** FT-152: at most a quarter of a card's height, so a very small card still shows its colour inside. */
+private val MAX_BORDER = 16.dp
+
+/** FT-152: only the name, in [size] letters, on as many lines as the card has room for. Larger system text can't push it out. */
+@Composable
+private fun OverviewName(name: String, size: Float) {
+    val fontSize = with(LocalDensity.current) { minOf(size.sp.toDp(), 40.dp).toSp() }
+    Text(
+        name,
+        fontSize = fontSize,
+        lineHeight = fontSize * 1.2f,
+        fontWeight = FontWeight.SemiBold,
+        maxLines = if (size <= 20f) 2 else 1,
+        overflow = TextOverflow.Ellipsis,
+    )
 }
 
 /** FT-133: a card's date line in full and in years, and what a screen reader says. */
@@ -920,34 +971,35 @@ private fun CardDatesLine(lines: CardDateLines) {
     }
 }
 
+/** FT-152: every button but *Fit* keeps the middle of the canvas in place. */
 @Composable
-private fun ZoomControls(zoom: Float, onZoom: (Float) -> Unit, modifier: Modifier = Modifier) {
+private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Modifier = Modifier) {
+    val zoom = viewport.zoom
     // FT-150: the wheel leaves the zoom between two steps; each button goes to the next one its way.
-    val larger = ZOOM_STEPS.firstOrNull { it > zoom + ZOOM_TOLERANCE }
-    val smaller = ZOOM_STEPS.lastOrNull { it < zoom - ZOOM_TOLERANCE }
-    val zoomIn = stringResource(Res.string.zoom_in)
-    val zoomOut = stringResource(Res.string.zoom_out)
-    val reset = stringResource(Res.string.zoom_reset)
-    Column(
-        modifier
+    val larger = nextLarger(zoom)
+    val smaller = nextSmaller(zoom, viewport.smallestZoom)
+    val buttons: @Composable () -> Unit = {
+        ZoomButton(stringResource(Res.string.zoom_in), "+", 18.sp, enabled = larger != null) { larger?.let(viewport::zoomTo) }
+        ZoomButton(stringResource(Res.string.zoom_out), "−", 18.sp, enabled = smaller != null) { smaller?.let(viewport::zoomTo) }
+        ZoomButton(stringResource(Res.string.zoom_reset), "${(zoom * 100).roundToInt().coerceAtLeast(1)}%", 12.sp, enabled = zoom != 1f) { viewport.zoomTo(1f) }
+        ZoomButton(stringResource(Res.string.zoom_fit_label), stringResource(Res.string.zoom_fit), 12.sp, enabled = true, onClick = onFit)
+    }
+    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomEnd) {
+        val frame = Modifier
             .background(Palette.surface, RoundedCornerShape(10.dp))
-            .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp)),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        TextButton(
-            onClick = { larger?.let(onZoom) },
-            enabled = larger != null,
-            modifier = Modifier.semantics { contentDescription = zoomIn },
-        ) { Text("+", fontSize = 18.sp) }
-        TextButton(
-            onClick = { smaller?.let(onZoom) },
-            enabled = smaller != null,
-            modifier = Modifier.semantics { contentDescription = zoomOut },
-        ) { Text("−", fontSize = 18.sp) }
-        TextButton(
-            onClick = { onZoom(1f) },
-            enabled = zoom != 1f,
-            modifier = Modifier.semantics { contentDescription = reset },
-        ) { Text("${(zoom * 100).roundToInt()}%", fontSize = 12.sp) }
+            .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp))
+        // In a short window (a phone on its side) a column would cut off its last button.
+        if (maxHeight + CONTROLS_MARGIN * 2 >= CONTROLS_COLUMN_HEIGHT) {
+            Column(frame, horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
+        } else {
+            Row(frame, verticalAlignment = Alignment.CenterVertically) { buttons() }
+        }
+    }
+}
+
+@Composable
+private fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
+    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = label }) {
+        Text(text, fontSize = size)
     }
 }

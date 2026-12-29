@@ -3,7 +3,8 @@ package com.moxietech.family_tree.tree
 /**
  * FT-150: keeps part of the drawn tree in view, in the layout's own units (the canvas before
  * zoom). It looks at the cards and lines themselves rather than the layout's outer rectangle,
- * whose corners are often empty (a pyramid of ancestors, a row of descendants).
+ * whose corners are often empty (a pyramid of ancestors, a row of descendants). FT-152: from the
+ * same shapes it works out how to show the whole tree at once ([fit]).
  */
 class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) {
 
@@ -40,6 +41,39 @@ class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) 
             }
         }
         return best ?: (0f to 0f)
+    }
+
+    /** FT-152: a [zoom], and the point of the tree (layout units) it puts at the canvas's top-left corner. */
+    data class Fit(val zoom: Float, val left: Float, val top: Float)
+
+    /**
+     * FT-152: the largest zoom, up to 1, at which everything drawn is on a canvas of [width] × [height]
+     * with [margin] around it, and the place that centers it; all sizes in dp. If that would put
+     * something behind the zoom controls, which take [cornerWidth] × [cornerHeight] at the bottom
+     * right, it fits and centers in what they leave free: beside or above them, whichever is larger.
+     * Null when nothing is drawn or there is no canvas.
+     */
+    fun fit(width: Float, height: Float, margin: Float, cornerWidth: Float = 0f, cornerHeight: Float = 0f): Fit? {
+        if (drawn.isEmpty() || width <= 0f || height <= 0f) return null
+        val whole = fitIn(width, height, margin)
+        val coversSome = drawn.any {
+            (it.right - whole.left) * whole.zoom > width - cornerWidth && (it.bottom - whole.top) * whole.zoom > height - cornerHeight
+        }
+        if (!coversSome) return whole
+        return listOfNotNull(
+            if (cornerWidth < width) fitIn(width - cornerWidth, height, margin) else null,
+            if (cornerHeight < height) fitIn(width, height - cornerHeight, margin) else null,
+        ).maxByOrNull { it.zoom } ?: whole
+    }
+
+    private fun fitIn(width: Float, height: Float, margin: Float): Fit {
+        val free = (width - 2 * minOf(margin, width / 8)) to (height - 2 * minOf(margin, height / 8))
+        val left = drawn.minOf { it.left }
+        val top = drawn.minOf { it.top }
+        val right = drawn.maxOf { it.right }
+        val bottom = drawn.maxOf { it.bottom }
+        val zoom = minOf(1f, free.first / (right - left), free.second / (bottom - top))
+        return Fit(zoom, (left + right - width / zoom) / 2, (top + bottom - height / zoom) / 2)
     }
 
     /** The shortest move of the window that makes it touch the diagonal [line]. */

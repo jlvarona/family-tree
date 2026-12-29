@@ -296,8 +296,8 @@ class TreeNavigationTest {
             val at = card(id).bottomRight - Offset(12f, 12f)
             repeat(8) { wheel(at, 1f) }
             waitForIdle()
-            assertEquals(0.5f, viewport.zoom)
-            assertNear(at + (to - at) * 0.5f, card(id).topLeft, "$id still under the pointer")
+            assertTrue(viewport.zoom < 0.5f, "FT-152: this tree only fits further out")
+            assertNear(at + (to - at) * viewport.zoom, card(id).topLeft, "$id still under the pointer")
         }
     }
 
@@ -335,9 +335,11 @@ class TreeNavigationTest {
     fun atBothZoomLimitsTheWheelChangesNothing() = runComposeUiTest {
         val viewport = TreeViewport()
         canvas(viewport)
-        for ((notches, limit) in listOf(-1f to 1.5f, 1f to 0.5f)) {
+        val whole = viewport.smallestZoom
+        assertTrue(whole < 0.5f, "FT-152: until the whole tree fits")
+        for ((notches, limit) in listOf(-1f to 1.5f, 1f to whole)) {
             val at = card("child1").center
-            repeat(12) { wheel(at, notches) }
+            repeat(20) { wheel(at, notches) }
             waitForIdle()
             assertEquals(limit, viewport.zoom)
             val there = card("child1")

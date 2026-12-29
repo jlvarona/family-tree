@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.moxietech.family_tree.state.CanvasMove
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.LayoutConfig
@@ -33,6 +34,9 @@ import kotlin.math.roundToInt
 
 /** FT-150: how much of the canvas's edge doesn't count as seeing the tree, in dp on screen. */
 private const val VISIBLE_MARGIN_DP = 24f
+
+/** FT-152: the empty space *Fit* leaves around the tree, in dp. */
+private const val FIT_MARGIN_DP = 24f
 
 /** FT-151: the space above and below a card, in dp, that counts as room for it over a phone's sheet. */
 private const val CARD_MARGIN_DP = 8f
@@ -74,8 +78,11 @@ internal class TreeViewport {
     internal var room = IntOffset.Zero
         private set
     private var placed = false
-    private var density = 1f
-    private var visibility: TreeVisibility? = null
+    private var density by mutableStateOf(1f)
+    private var visibility by mutableStateOf<TreeVisibility?>(null)
+
+    /** FT-152: the corner the zoom controls take at the canvas's bottom right (px, with the gap beside them). */
+    internal var controls by mutableStateOf(IntSize.Zero)
 
     /** An offset waiting for the next measure, when the scroll range it belongs to is known. */
     private var requested: Offset? = null
@@ -115,14 +122,45 @@ internal class TreeViewport {
         if (requested != null) requested = target else apply(allowed(target))
     }
 
-    /** Zooms by [factor] within the limits, keeping what is at [point] (px in the canvas) there. */
-    fun zoomAt(point: Offset, factor: Float) {
-        val from = zoom
-        val to = pinchedZoom(from, factor)
-        if (to == from) return
-        val origin = Offset(room.x.toFloat(), room.y.toFloat())
-        requested = (offset + point - origin) * (to / from) + origin - point
-        zoom = to
+    /**
+     * Zooms by [factor] within the limits, keeping what is at [point] (px in the canvas) there.
+     * FT-152: or bringing it to [to], as a pinch's fingers move.
+     */
+    fun zoomAt(point: Offset, factor: Float, to: Offset = point) {
+        val next = limitedZoom(zoom, factor, smallestZoom)
+        if (next != zoom) changeZoom(next, point, to) else if (to != point) moveTo(offset + point - to)
+    }
+
+    /** FT-152: the zoom buttons and the reset: to [next], keeping the middle of the canvas in place. */
+    fun zoomTo(next: Float) {
+        val middle = Offset(horizontal.viewportSize / 2f, vertical.viewportSize / 2f)
+        if (next != zoom) changeZoom(next, middle, middle)
+    }
+
+    private fun changeZoom(next: Float, point: Offset, to: Offset) {
+        requested = anchoredOffset(offset, point, to, Offset(room.x.toFloat(), room.y.toFloat()), next / zoom)
+        zoom = next
+    }
+
+    private fun fitted(): TreeVisibility.Fit? = visibility?.fit(
+        width = horizontal.viewportSize / density,
+        height = vertical.viewportSize / density,
+        margin = FIT_MARGIN_DP,
+        cornerWidth = controls.width / density,
+        cornerHeight = controls.height / density,
+    )
+
+    /** FT-152: how far one can zoom out by hand: to 50%, or until the whole tree fits if that is less. */
+    val smallestZoom: Float
+        get() = minOf(ZOOM_STEPS.first(), fitted()?.zoom ?: 1f)
+
+    /** FT-152: shows the whole drawn tree in the middle of the canvas, never above 100%. */
+    fun fit() {
+        val fit = fitted() ?: return
+        val target = Offset(room.x.toFloat(), room.y.toFloat()) + Offset(fit.left, fit.top) * (fit.zoom * density)
+        if (fit.zoom == zoom) return moveTo(target)
+        requested = target
+        zoom = fit.zoom
     }
 
     /** A point of the scrolled content (px) in the layout's units. */
@@ -225,8 +263,18 @@ internal class TreeViewport {
         }
     }
 
+    /** A zoom or place asked for waits for the next measure. */
+    internal val isSettling: Boolean get() = requested != null
+
     internal fun isScrolling() = horizontal.isScrollInProgress || vertical.isScrollInProgress
 }
+
+/**
+ * The offset that shows at [to] what [offset] showed at [point] (px in the canvas), once the tree,
+ * which starts at [origin] in the scrolled content, is [ratio] times as large.
+ */
+internal fun anchoredOffset(offset: Offset, point: Offset, to: Offset, origin: Offset, ratio: Float): Offset =
+    (offset + point - origin) * ratio + origin - to
 
 /**
  * FT-150: measures the scrolled content with its new zoom, room or size and puts the canvas at
@@ -257,7 +305,9 @@ internal fun Modifier.givesWayTo(viewport: TreeViewport): Modifier = layout { me
 internal fun KeepInView(viewport: TreeViewport, visibility: TreeVisibility) {
     LaunchedEffect(viewport, visibility) {
         snapshotFlow { if (viewport.isScrolling()) null else IntOffset(viewport.horizontal.value, viewport.vertical.value) }.collect { at ->
-            if (at == null) return@collect
+            // FT-152: a zoom just asked for isn't measured yet: [at] is still the old one's, and
+            // [TreeViewport.settle] applies the same limit to the new one.
+            if (at == null || viewport.isSettling) return@collect
             val target = viewport.allowed(Offset(at.x.toFloat(), at.y.toFloat()))
             val x = target.x.roundToInt()
             val y = target.y.roundToInt()

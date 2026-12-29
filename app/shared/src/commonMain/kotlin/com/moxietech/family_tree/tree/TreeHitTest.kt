@@ -113,10 +113,10 @@ class TreeHitIndex(layout: TreeLayout, private val config: LayoutConfig = Layout
     }
 
     companion object {
-        /** The smallest target on screen, in dp, whatever the zoom (a finger-sized area). */
+        /** The smallest target on screen, in dp, at [MIN_ZOOM] and above (a finger-sized area). */
         const val TARGET_DP = 24f
 
-        /** The smallest zoom the canvas offers; the reach is largest there. */
+        /** The reach is largest here; FT-152: at a smaller zoom targets shrink with the tree, or they would all overlap. */
         const val MIN_ZOOM = 0.5f
 
         private const val CELL = 128f
