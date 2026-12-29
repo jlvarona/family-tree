@@ -24,7 +24,8 @@ data class Segment(val x1: Float, val y1: Float, val x2: Float, val y2: Float)
  * FT-115: one family (union) as drawn, so a line can be traced back to its record. The
  * [junction] is the couple's dot: the middle of the partner line, or below a single
  * parent's card; the children's line starts there. [lines] are the family's own segments
- * (partner line, the drop and the children's bar), each also in [TreeLayout.segments].
+ * (partner line, the drop and the children's bar), each also in [TreeLayout.segments]. FT-157:
+ * a child of only one partner of a couple hangs from that partner's card, on a bar of its own.
  */
 data class PlacedFamily(
     val unionId: String,
@@ -49,6 +50,11 @@ data class PlacedChildLink(
     val line: Segment,
     /** Every partner of the family, in recorded order, also those outside the view. */
     val parents: List<String> = link.parents.keys.toList(),
+    /**
+     * The relationships the line stands for, which decide its dashes and label: all of [link],
+     * or in *Bloodline* (FT-157) only the biological ones to the parents it starts from.
+     */
+    val drawn: ChildLink = link,
 )
 
 data class TreeLayout(
@@ -102,6 +108,9 @@ object TreeLayoutEngine {
      */
     const val REPEATED_PARTNER_GAP = 10f
 
+    /** FT-157: how far the bar of one partner's own children is from the couple's bar. */
+    private const val ONE_PARENT_BAR_GAP = 16f
+
     fun layout(slice: GraphSlice, config: LayoutConfig = LayoutConfig()): TreeLayout {
         val ids = slice.personIds.distinct()
         if (ids.isEmpty()) return TreeLayout.EMPTY
@@ -112,10 +121,18 @@ object TreeLayoutEngine {
         val unions = slice.unions.mapNotNull { union ->
             val partners = union.partners().mapNotNull { index[it] }.distinct()
             if (partners.isEmpty()) return@mapNotNull null
-            val links = union.children.mapNotNull { link -> index[link.childId]?.let { it to ParentRelations.linkOf(link) } }.distinctBy { it.first }
-            val kept = links.filter { it.first !in partners }
+            val links = union.children.mapNotNull { link ->
+                val child = index[link.childId] ?: return@mapNotNull null
+                val from = if (slice.biologicalLines) {
+                    biologicalParents(link, union.partners()).mapNotNull { index[it] }.distinct().ifEmpty { return@mapNotNull null }
+                } else {
+                    partners
+                }
+                LayoutChild(child, from, ParentRelations.linkOf(link))
+            }.distinctBy { it.child }
+            val kept = links.filter { it.child !in partners }
             skipped += links.size - kept.size
-            LayoutUnion(union.id, partners.toIntArray(), kept.map { it.first }.toIntArray(), kept.map { it.second }, union.partners())
+            LayoutUnion(union.id, partners.toIntArray(), kept, union.partners())
         }
 
         val broken = findLoopLinks(n, unions)
@@ -124,9 +141,9 @@ object TreeLayoutEngine {
         val parentsOf = Array(n) { LinkedHashSet<Int>() }
         val childrenOf = Array(n) { LinkedHashSet<Int>() }
         unions.forEachIndexed { u, union ->
-            for (c in union.children) {
+            for ((c, from) in union.children) {
                 if (linkKey(u, c) in broken) continue
-                for (p in union.partners) {
+                for (p in from) {
                     parentsOf[c] += p
                     childrenOf[p] += c
                 }
@@ -142,14 +159,17 @@ object TreeLayoutEngine {
         val placed = List(n) { i ->
             PlacedPerson(ids[i], x[i] + shift - config.cardWidth / 2, config.margin + level[i] * levelHeight, level[i])
         }
-        val families = connectors(unions, broken, placed, ids, config)
+        val families = connectors(unions, broken, placed, ids, config, slice.biologicalLines)
         val segments = families.flatMap { family -> family.lines + family.children.map { it.line } }
         val width = placed.maxOf { it.x } + config.cardWidth + config.margin
         val height = placed.maxOf { it.y } + config.cardHeight + config.margin
         return TreeLayout(width, height, placed, segments, skipped, families)
     }
 
-    private class LayoutUnion(val id: String, val partners: IntArray, val children: IntArray, val relations: List<ChildLink>, val allPartners: List<String>)
+    /** [from]: the partners the child's line starts from, all of them unless only biological lines are drawn. */
+    private data class LayoutChild(val child: Int, val from: List<Int>, val link: ChildLink)
+
+    private class LayoutUnion(val id: String, val partners: IntArray, val children: List<LayoutChild>, val allPartners: List<String>)
 
     private fun linkKey(union: Int, child: Int): Long = (union.toLong() shl 32) or child.toLong()
 
@@ -159,7 +179,7 @@ object TreeLayoutEngine {
         val hasParent = BooleanArray(n)
         unions.forEachIndexed { u, union ->
             union.partners.forEach { unionsOf[it] += u }
-            union.children.forEach { hasParent[it] = true }
+            union.children.forEach { hasParent[it.child] = true }
         }
         val broken = HashSet<Long>()
         val color = IntArray(n) // 0 unvisited, 1 on the current path, 2 done
@@ -184,7 +204,8 @@ object TreeLayoutEngine {
                     frame[2] = 0
                     continue
                 }
-                val child = children[frame[2]++]
+                val (child, from) = children[frame[2]++]
+                if (frame[0] !in from) continue
                 val key = linkKey(u, child)
                 if (key in broken) continue
                 when (color[child]) {
@@ -363,6 +384,7 @@ object TreeLayoutEngine {
         placed: List<PlacedPerson>,
         ids: List<String>,
         config: LayoutConfig,
+        biologicalLines: Boolean,
     ): List<PlacedFamily> {
         val w = config.cardWidth
         val h = config.cardHeight
@@ -400,20 +422,27 @@ object TreeLayoutEngine {
                 junctionY = anchorY + SINGLE_PARENT_DOT_GAP
             }
             val childLinks = ArrayList<PlacedChildLink>()
-            val kept = union.children.indices.filter { linkKey(u, union.children[it]) !in broken }
-            if (kept.isNotEmpty()) {
-                // Small per-union offset so two families' bars on one generation don't merge.
-                val partnersBottom = partners.maxOf { it.y } + h
-                val barY = partnersBottom + config.levelGap / 2 + ((u % 3) - 1) * 6f
-                lines += Segment(anchorX, anchorY, anchorX, barY)
-                val centres = kept.map { placed[union.children[it]].x + w / 2 }
-                val minX = minOf(anchorX, centres.min())
-                val maxX = maxOf(anchorX, centres.max())
+            // Small per-union offset so two families' bars on one generation don't merge.
+            val barOffset = config.levelGap / 2 + ((u % 3) - 1) * 6f
+            fun hang(children: List<LayoutChild>, fromX: Float, fromY: Float, barY: Float) {
+                if (children.isEmpty()) return
+                lines += Segment(fromX, fromY, fromX, barY)
+                val centres = children.map { placed[it.child].x + w / 2 }
+                val minX = minOf(fromX, centres.min())
+                val maxX = maxOf(fromX, centres.max())
                 if (maxX > minX) lines += Segment(minX, barY, maxX, barY)
-                kept.forEach { k ->
-                    val child = placed[union.children[k]]
-                    childLinks += PlacedChildLink(union.id, child.personId, union.relations[k], Segment(child.x + w / 2, barY, child.x + w / 2, child.y), union.allPartners)
+                children.forEach { (c, from, link) ->
+                    val child = placed[c]
+                    val drawn = if (biologicalLines) ChildLink(link.parents.filterKeys { parent -> from.any { ids[it] == parent } }) else link
+                    childLinks += PlacedChildLink(union.id, child.personId, link, Segment(child.x + w / 2, barY, child.x + w / 2, child.y), union.allPartners, drawn)
                 }
+            }
+            val kept = union.children.filter { linkKey(u, it.child) !in broken }
+            hang(kept.filter { it.from.size == union.partners.size }, anchorX, anchorY, partners.maxOf { it.y } + h + barOffset)
+            // FT-157: a child of one partner of the couple, on a bar apart from the couple's and the other partner's.
+            partners.forEachIndexed { side, partner ->
+                val alone = kept.filter { it.from.size < union.partners.size && placed[it.from.single()] == partner }
+                hang(alone, partner.x + w / 2, partner.y + h, partner.y + h + barOffset + if (side == 0) -ONE_PARENT_BAR_GAP else ONE_PARENT_BAR_GAP)
             }
             PlacedFamily(union.id, union.partners.map { ids[it] }, anchorX, junctionY, lines, childLinks, partnerLine)
         }

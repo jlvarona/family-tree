@@ -1,12 +1,23 @@
 package com.moxietech.family_tree.tree
 
 import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.api.UnionChildDto
 import com.moxietech.family_tree.api.UnionDto
+import com.moxietech.family_tree.relationships.Bloodline
+import com.moxietech.family_tree.relationships.ParentRelations
+import com.moxietech.family_tree.state.RelationshipEditor
 
 /** The people and unions one tree view draws, in the order they should be laid out. */
 data class GraphSlice(
     val personIds: List<String>,
     val unions: List<UnionDto>,
+    /**
+     * FT-157: a child's line stands only for biological links, so it starts from the child's
+     * biological parents in the view alone, and a child with none there has no line.
+     */
+    val biologicalLines: Boolean = false,
+    /** FT-157: the Not specified links *Bloodline* left out ([Bloodline.notSpecifiedLinks]). */
+    val notSpecifiedLinks: Int = 0,
 )
 
 /**
@@ -79,10 +90,33 @@ object TreeSlicer {
         return GraphSlice(graph.people.map { it.id }.filter { it in include }, unions)
     }
 
+    /**
+     * FT-157: the root's blood relatives. Unlike the other views, who belongs is worked out
+     * here from the bundle, with FT-156's `:core` rule: the people, their lines and the count
+     * then always come from one copy of the tree, also offline.
+     *
+     * A union is drawn when both its partners are blood relatives (a couple) or when it has a
+     * child of blood by one of them. The unions keep every recorded relationship; the layout
+     * draws only the biological ones.
+     */
+    fun bloodline(graph: TreeGraphDto, rootId: String): GraphSlice {
+        val blood = Bloodline.of(rootId, graph.people.map { it.id }, RelationshipEditor.relationshipGraph(graph))
+        val unions = graph.unions.mapNotNull { union ->
+            val partners = union.partners().filter { it in blood.people }
+            val children = union.children.filter { child -> child.childId in blood.people && biologicalParents(child, partners).isNotEmpty() }
+            if (partners.distinct().size == 2 || children.isNotEmpty()) union.copy(children = children) else null
+        }
+        return GraphSlice(graph.people.map { it.id }.filter { it in blood.people }, unions, biologicalLines = true, notSpecifiedLinks = blood.notSpecifiedLinks)
+    }
+
     private fun known(graph: TreeGraphDto, ids: Collection<String>): Set<String> {
         val wanted = ids.toSet()
         return graph.people.mapNotNullTo(HashSet()) { person -> person.id.takeIf { it in wanted } }
     }
 }
+
+/** Those of [parents] the link records as the child's biological parents. */
+internal fun biologicalParents(link: UnionChildDto, parents: List<String>): List<String> =
+    ParentRelations.linkOf(link).biologicalParents.let { biological -> parents.filter { it in biological } }
 
 internal fun UnionDto.partners(): List<String> = listOfNotNull(partner1Id, partner2Id)

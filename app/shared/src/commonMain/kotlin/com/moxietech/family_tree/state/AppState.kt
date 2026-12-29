@@ -46,7 +46,7 @@ data class TreeScreen(
     val graph: Loadable<TreeGraphDto> = Loadable.Loading,
     val view: TreeViewKind = TreeViewKind.FULL,
     val rootPersonId: String? = null,
-    /** People in the ancestor/descendant branch of the root; null for the full view or no root. */
+    /** People in the ancestor, descendant or side branch of the root; null for the full view, *Bloodline* (worked out from [graph]) or no root. */
     val branch: Loadable<Set<String>>? = null,
     val branchKey: BranchKey? = null,
     val selectedPersonId: String? = null,

@@ -13,6 +13,7 @@ class RouteTest {
             Route.Tree("t1", TreeViewKind.ANCESTORS, "p1"),
             Route.Tree("t1", TreeViewKind.DESCENDANTS, "p 2/x"),
             Route.Tree("t1", TreeViewKind.FULL, "p1"),
+            Route.Tree("t1", TreeViewKind.BLOODLINE, "p1"),
             Route.Person("t1", "p1"),
             Route.Person("t 1", "p/1"),
             Route.JoinTree("t1"),

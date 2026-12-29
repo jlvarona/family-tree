@@ -48,6 +48,16 @@
     <string name="branch_empty_ancestors">Aún no hay antepasados registrados para esta persona.</string>
     <string name="branch_empty_descendants">Aún no hay descendientes registrados para esta persona.</string>
     <string name="branch_empty_side">Aún no hay familiares registrados en el lado de esta persona.</string>
+    <string name="view_bloodline">Familia de sangre</string>
+    <string name="bloodline_of">Familia de sangre de</string>
+    <!-- %1$s is a person's name -->
+    <string name="bloodline_of_person">Familia de sangre de %1$s</string>
+    <string name="branch_empty_bloodline">Aún no hay parientes de sangre registrados para esta persona.</string>
+    <!-- %1$d counts parent and child links whose relationship is "Not specified" -->
+    <plurals name="bloodline_not_specified">
+        <item quantity="one">%1$d relación entre progenitor e hijo está Sin especificar y se ha omitido. Si se registra como Biológica, se añaden esas personas.</item>
+        <item quantity="other">%1$d relaciones entre progenitor e hijo están Sin especificar y se han omitido. Si se registran como Biológicas, se añaden esas personas.</item>
+    </plurals>
     <string name="skipped_links">Algunas relaciones forman un ciclo y no se dibujan (%1$d).</string>
     <string name="add_person">Añadir persona</string>
     <string name="zoom_in">Acercar</string>

@@ -179,6 +179,39 @@ class OfflineControllerTest {
         assertNull(controller.state.value.editor)
     }
 
+    /** FT-157: the people, the lines and the count offline all come from the latest saved tree. */
+    @Test
+    fun bloodlineOfflineFollowsTheTreeSavedLastNotTheOneItWasViewedWith() = runTest {
+        val server = Server()
+        val people = listOf("ana", "luis", "eva")
+        val family = union("U", "ana", null, "eva")
+        val other = union("L", "luis", null).copy(children = listOf(family.children.single().copy(parents = emptyList())))
+        server.bundle = graph(people, family, other)
+        val controller = setup().controller(server)
+        fun shown() = controller.state.value.treeScreen!!.let { com.moxietech.family_tree.tree.TreeSlicer.bloodline(it.graph.valueOrNull!!, it.rootPersonId!!) }
+        controller.start()
+        controller.navigate(Route.Tree(TREE_ID, com.moxietech.family_tree.navigation.TreeViewKind.BLOODLINE, "ana"))
+        assertEquals(listOf("ana", "eva"), shown().personIds)
+        assertEquals(0, shown().notSpecifiedLinks, "Luis isn't an ancestor of Ana")
+
+        // The only biological link becomes Step, seen in Whole tree.
+        controller.navigate(Route.Tree(TREE_ID, rootPersonId = "ana"))
+        server.bundle = graph(people, family.copy(children = family.children.map { c -> c.copy(parents = c.parents.map { it.copy(relation = "STEP") }) }), other)
+        controller.refresh()
+
+        server.reachable = false
+        controller.navigate(Route.Trees)
+        controller.navigate(Route.Tree(TREE_ID, com.moxietech.family_tree.navigation.TreeViewKind.BLOODLINE, "ana"))
+        controller.refresh()
+        assertEquals(42_000L, controller.state.value.offlineSince)
+        assertEquals(listOf("ana"), shown().personIds)
+        assertEquals(emptyList(), shown().unions)
+        // From Eva, the same saved tree: the Step parent is out, the Not specified one is counted.
+        controller.centerOn("eva")
+        assertEquals(listOf("eva"), shown().personIds)
+        assertEquals(1, shown().notSpecifiedLinks)
+    }
+
     @Test
     fun aCopySavedBeforeJoiningIsNeverShownAsTheTreeJoined() = runTest {
         val server = Server()

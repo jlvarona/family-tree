@@ -48,6 +48,16 @@
     <string name="branch_empty_ancestors">No ancestors are recorded for this person yet.</string>
     <string name="branch_empty_descendants">No descendants are recorded for this person yet.</string>
     <string name="branch_empty_side">No relatives are recorded on this person’s side yet.</string>
+    <string name="view_bloodline">Bloodline</string>
+    <string name="bloodline_of">Bloodline of</string>
+    <!-- %1$s is a person's name -->
+    <string name="bloodline_of_person">Bloodline of %1$s</string>
+    <string name="branch_empty_bloodline">No blood relatives are recorded for this person yet.</string>
+    <!-- %1$d counts parent and child links whose relationship is "Not specified" -->
+    <plurals name="bloodline_not_specified">
+        <item quantity="one">%1$d parent and child relationship is Not specified, so it was left out. Recording it as Biological adds those people.</item>
+        <item quantity="other">%1$d parent and child relationships are Not specified, so they were left out. Recording them as Biological adds those people.</item>
+    </plurals>
     <string name="skipped_links">Some relationships form a loop and aren’t drawn (%1$d).</string>
     <string name="add_person">Add person</string>
     <string name="zoom_in">Zoom in</string>
