@@ -583,4 +583,12 @@
     <string name="card_deaths_differ">d. dates differ</string>
     <string name="card_born_spoken">Born %1$s</string>
     <string name="card_died_spoken">Died %1$s</string>
+    <!-- FT-153: finding a person by name. -->
+    <string name="find_person">Find person</string>
+    <plurals name="find_person_count">
+        <item quantity="one">%1$d person found</item>
+        <item quantity="other">%1$d people found</item>
+    </plurals>
+    <string name="outside_view">%1$s isn’t in this view.</string>
+    <string name="show_in_whole_tree">Show in whole tree</string>
 </resources>

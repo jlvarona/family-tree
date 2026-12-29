@@ -78,7 +78,7 @@ class TreeFitRenderTest {
                     onSelect = {},
                     viewport = viewport,
                     move = move,
-                    onMoved = { move = null },
+                    onMoved = { _, _ -> move = null },
                 )
             }
         }

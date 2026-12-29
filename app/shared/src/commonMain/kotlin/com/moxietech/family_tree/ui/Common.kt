@@ -194,6 +194,7 @@ internal fun FailurePane(
 }
 
 /** A labelled choice from a short list, built from the stable M3 menu primitives. */
+/** [closedBy]: a change of it closes the open list, which takes room in the page. */
 @Composable
 internal fun <T> Picker(
     selected: T?,
@@ -203,8 +204,9 @@ internal fun <T> Picker(
     onSelect: (T) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    closedBy: Any? = null,
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember(closedBy) { mutableStateOf(false) }
     Column(modifier.widthIn(max = 320.dp)) {
         OutlinedButton(onClick = { expanded = !expanded }, enabled = enabled) {
             Text(

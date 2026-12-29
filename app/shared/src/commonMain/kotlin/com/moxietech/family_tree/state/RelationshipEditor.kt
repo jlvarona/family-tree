@@ -11,7 +11,6 @@ import com.moxietech.family_tree.domain.UnionEndReason
 import com.moxietech.family_tree.domain.UnionType
 import com.moxietech.family_tree.format.DuplicatePersonScorer
 import com.moxietech.family_tree.format.IsoDates
-import com.moxietech.family_tree.format.PersonNameFormatter
 import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.Family
 import com.moxietech.family_tree.relationships.FamilyChoices
@@ -997,14 +996,7 @@ object RelationshipEditor {
      */
     fun searchResults(draft: RelationshipDraft, graph: TreeGraphDto, query: String): List<PersonDto> {
         val excluded = inDraft(draft)
-        val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-        return graph.people
-            .filter { !it.redacted && it.id !in excluded }
-            .filter { person ->
-                val name = PersonNameFormatter.fullName(person.givenNames, person.surnamePaternal, person.surnameMaternal).lowercase()
-                words.all { it in name }
-            }
-            .take(MAX_RESULTS)
+        return PersonSearch(graph.people.filter { it.id !in excluded }).find(query).take(MAX_RESULTS)
     }
 
     /**

@@ -4545,6 +4545,183 @@ class FamilyTreeControllerTest {
         controller.centerOn("mum")
         assertEquals("mum" to CanvasMove.Kind.CENTER, controller.takeMove())
     }
+
+    // --- FT-153: finding a person by name ------------------------------------------------
+
+    private fun FamilyTreeController.tree() = state.value.treeScreen!!
+
+    @Test
+    fun findingSomeoneSelectsAndCentersThemWithTheSameViewAndRootAndNoRequest() = runTest {
+        val controller = openTree()
+        controller.centerOn("mum")
+        controller.takeMove()
+        controller.hideSidebar()
+        val calls = api.calls.toList()
+
+        controller.openFinder()
+        controller.setFinderQuery("ki")
+        assertEquals("ki", controller.tree().finder)
+        controller.findPerson("kid")
+        runCurrent()
+
+        val screen = controller.tree()
+        assertEquals("kid", screen.selectedPersonId)
+        assertEquals("kid" to CanvasMove.Kind.FIND, screen.move?.let { it.personId to it.kind })
+        assertEquals(TreeViewKind.FULL to "mum", screen.view to screen.rootPersonId)
+        assertNull(screen.finder)
+        assertFalse(screen.sidebarCollapsed, "FT-143: a selection shows the panel")
+        assertEquals(calls, api.calls.toList(), "the names are already here")
+
+        controller.canvasMoved(screen.move!!.id, MoveEnd.ARRIVED)
+        assertNull(controller.tree().outsideView)
+    }
+
+    @Test
+    fun someoneOutsideTheViewIsSaidAndOnlyShownWhenAsked() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=ancestors&root=mum"
+        val controller = controller()
+        signIn()
+        controller.takeMove()
+
+        controller.openFinder()
+        controller.findPerson("kid")
+        assertNull(controller.tree().outsideView, "only the drawn view can tell")
+        controller.canvasMoved(controller.move()!!.id, MoveEnd.NOT_DRAWN)
+
+        assertEquals("kid", controller.tree().outsideView)
+        assertEquals("kid", controller.tree().selectedPersonId)
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.ANCESTORS, "mum"), controller.state.value.route)
+
+        controller.showFoundInWholeTree()
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.FULL, "mum"), controller.state.value.route)
+        assertNull(controller.tree().outsideView)
+        assertEquals("kid", controller.tree().selectedPersonId)
+        assertEquals("kid" to CanvasMove.Kind.FIND, controller.takeMove())
+    }
+
+    @Test
+    fun aBranchViewWithoutItsPersonDrawsNobodySoItSaysSoAtOnce() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=ancestors"
+        val controller = controller()
+        signIn()
+        controller.openFinder()
+        controller.findPerson("kid")
+        assertEquals("kid", controller.tree().outsideView)
+        assertNull(controller.move())
+    }
+
+    @Test
+    fun theOutsideMessageEndsWithTheSelectionTheViewOrOnDismiss() = runTest {
+        val ends = mapOf<String, (FamilyTreeController) -> Unit>(
+            "another person" to { it.selectPerson("dad") },
+            "deselected" to { it.selectPerson(null) },
+            "another view" to { it.showView(TreeViewKind.FULL) },
+            "another root" to { it.centerOn("dad") },
+            "dismissed" to { it.dismissOutsideView() },
+        )
+        for ((name, end) in ends) {
+            bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=ancestors&root=mum"
+            val controller = controller()
+            signIn()
+            controller.openFinder()
+            controller.findPerson("kid")
+            controller.canvasMoved(controller.move()!!.id, MoveEnd.NOT_DRAWN)
+            assertEquals("kid", controller.tree().outsideView, name)
+            end(controller)
+            runCurrent()
+            assertNull(controller.tree().outsideView, name)
+        }
+    }
+
+    @Test
+    fun onlyAFindSaysThatSomeoneIsOutsideTheView() = runTest {
+        val controller = openTree()
+        controller.centerOn("kid")
+        controller.canvasMoved(controller.move()!!.id, MoveEnd.NOT_DRAWN)
+        assertNull(controller.tree().outsideView)
+
+        controller.openFinder()
+        controller.findPerson("kid")
+        controller.canvasMoved(controller.move()!!.id, MoveEnd.STOPPED)
+        assertNull(controller.tree().outsideView, "the user moved the tree on the way")
+    }
+
+    @Test
+    fun aHiddenOrUnknownPersonIsNeverFound() = runTest {
+        api.graph = api.graph.copy(people = api.graph.people + placeholder("secret"))
+        val controller = openTree()
+        controller.openFinder()
+        for (id in listOf("secret", "nobody")) {
+            controller.findPerson(id)
+            assertNull(controller.tree().selectedPersonId, id)
+            assertNull(controller.move(), id)
+        }
+    }
+
+    @Test
+    fun findingKeepsAnUnsavedDraftAlsoHiddenOrWaitingForAPick() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Connect("mum"))
+        controller.edit(EditorAction.ChooseKind(RelationshipKind.CHILD))
+        controller.hideSidebar()
+        val draft = controller.state.value.editor!!
+
+        controller.openFinder()
+        assertEquals(draft, controller.state.value.editor)
+        assertTrue(controller.closeTopPane())
+        assertNull(controller.tree().finder, "Back closes the search, not the draft")
+        assertEquals(draft, controller.state.value.editor)
+
+        controller.openFinder()
+        controller.findPerson("kid")
+        assertEquals(draft, controller.state.value.editor)
+        assertEquals("kid", controller.tree().selectedPersonId)
+
+        // While picking on the tree, finding shows the person's card; it doesn't pick them.
+        controller.edit(EditorAction.OpenPickOnTree(PersonSlot.SECOND))
+        val picking = controller.state.value.editor!!
+        controller.openFinder()
+        controller.findPerson("dad")
+        assertEquals(picking, controller.state.value.editor)
+        assertEquals("kid", controller.tree().selectedPersonId)
+        assertEquals("dad" to CanvasMove.Kind.FIND, controller.takeMove())
+    }
+
+    @Test
+    fun browserBackClosesTheSearchBeforeTheSelection() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("mum")
+        controller.openFinder()
+        runCurrent()
+        bridge.back()
+        runCurrent()
+        assertNull(controller.tree().finder)
+        assertEquals("mum", controller.tree().selectedPersonId)
+        bridge.back()
+        runCurrent()
+        assertNull(controller.tree().selectedPersonId)
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
+    @Test
+    fun theSearchClosesWithItsPageOrAnotherFlow() = runTest {
+        val controller = openTree()
+        val flows = mapOf<String, () -> Unit>(
+            "another view" to { controller.showView(TreeViewKind.BLOODLINE) },
+            "the activity" to { controller.openActivity() },
+            "the editor" to { controller.openRelationshipEditor(EditorStart.Connect("kid")) },
+            "a person page" to { controller.navigate(Route.Person(TREE_ID, "kid")) },
+        )
+        for ((name, open) in flows) {
+            controller.openFinder()
+            assertEquals("", controller.tree().finder, name)
+            open()
+            runCurrent()
+            assertNull(controller.tree().finder, name)
+            controller.closeActivity()
+        }
+    }
 }
 
 private fun birthOf(personId: String) = eventOf("e-$personId", personId, "BIRTH", "1990", "1990-01-01")

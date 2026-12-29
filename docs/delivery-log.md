@@ -9,6 +9,45 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-29 — FT-153 Find a person in the tree
+
+Status: done; client, plus a shared name comparison in `:core`. No API or schema change.
+
+- ***Find person***, beside the root picker, opens a panel with a name field and everyone who matches,
+  with their dates (also while *Show dates* is off). The person chosen is selected and centered; the
+  view and its root stay. It searches the loaded tree and sends no request.
+- **Search.** Every word typed must be in the name, in any order, without regard to accents or case.
+  The relationship editor's choosers use the same search, so they ignore accents too now, and the
+  duplicate check compares names through the same folding (more letters than before, and accents
+  written as separate marks). Hidden people are left out before anything is compared.
+- **Outside the view.** "*Zoe isn't in this view*" with *Show in whole tree*, in the person's sheet on a
+  phone. It goes when the selection, view or root changes.
+- **Keyboard and screen readers.** The arrows move the highlighted result and keep the focus in the
+  field; Enter takes it and Escape or Back closes the search. Then the focus is on the person's card,
+  on *Show in whole tree*, or back on the button. Every change of the highlight is announced.
+- **PR #102 review.** Enter after Tab and an arrow takes the person announced; a search opened again
+  during the move to a card keeps the focus, also from the outside-the-view message; typing announces
+  the count and the new highlight in one message, which the apps get as a live region; opening the
+  search closes the root picker's list, so results and *Show in whole tree* fit a short window; and
+  every accented Latin, Greek and Cyrillic letter matches both of its spellings ("Nguyễn"), and Greek σ and its
+  word-final ς count as one letter, so capitals find a name at every letter typed.
+- **Drafts.** The search lies over an open or hidden relationship draft and never changes it. While
+  picking on the tree, finding someone centers them without picking them.
+- **Fixed on the way (web).** Once a text field had closed, keys did nothing until the next click:
+  Compose removes the field's hidden input and the browser's focus falls to the bare page. Such keys
+  now go to the canvas. The app's root also no longer takes the focus from something that just got it.
+- **Defaults, not user decisions:** the matching rule, the highlighted first match and centering only
+  while picking.
+- **Verification.** `SearchTextTest`, `PersonSearchTest`, controller tests (inside and outside the view, drafts,
+  Back, what closes the search), `PersonFinderTest` (rendered: keyboard, namesakes, phone, a long name) and
+  `KeysToCanvasWebTest` (both web targets). Shared client tests (JVM 661, JS and Wasm 473 each, Android host
+  483), `:core` and `:server` tests and the Android debug build pass. Chrome on the local stack, by
+  keyboard after opening: an accented search, all results, Escape, someone outside *Ancestors* shown in the
+  whole tree, a draft kept, browser Back, no request. Android emulator (Pixel 9 Pro XL): the same
+  outside-the-view flow, with the Enter key sent instead of the on-screen Search key.
+- **Not verified:** a real screen reader, iOS (not compiled; no Mac) and a physical phone. Hidden people
+  and dates in the results are covered by tests only, not in Chrome.
+
 ## 2026-12-29 — FT-157 Bloodline view on the tree
 
 Status: done; client only, no API or schema change.
@@ -4955,7 +4994,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (74)** · **In progress (1)** · **To do (19)** · **Blocked (2)** · **Draft (8)**
+**Done (75)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -5039,7 +5078,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-151 | Center the canvas on the chosen person | E12 | P1 | Done |
 | — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Done |
 | — | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | Done |
-| 22 | FT-153 | Find a person in the tree | E12 | P2 | To do |
+| — | FT-153 | Find a person in the tree | E12 | P2 | Done |
 | 23 | FT-154 | Move around the tree with the keyboard | E12 | P2 | To do |
 | 24 | FT-155 | Mini-map of the tree | E12 | P2 | To do |
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
@@ -5102,7 +5141,7 @@ until their stories identify a concrete need.
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
-| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-152 done, FT-153–FT-155 are #22–#24 |
+| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 done, FT-154 and FT-155 are #23 and #24 |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -7505,7 +7544,7 @@ while zooming".
 
 #### FT-153 — Find a person in the tree
 
-`To do · P2 · #22 · E12` · **Tracking:** [#89](https://github.com/jlvarona/family-tree/issues/89) · **Depends on:** FT-151.
+`Done · P2 · E12` · **Tracking:** [#89](https://github.com/jlvarona/family-tree/issues/89) · **Depends on:** FT-151.
 
 As someone looking for a relative, I type their name and the tree takes me to them.
 
@@ -7525,6 +7564,8 @@ As someone looking for a relative, I type their name and the tree takes me to th
 
 **Verification:** search tests (accents, both surnames, namesakes, hidden people); controller
 tests for a person inside and outside the view and with a draft open; Chrome walkthrough.
+
+**Outcome (2026-12-29):** built; see the session entry "FT-153 Find a person in the tree".
 
 #### FT-154 — Move around the tree with the keyboard
 

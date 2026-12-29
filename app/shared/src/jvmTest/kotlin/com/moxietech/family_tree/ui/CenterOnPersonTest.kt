@@ -97,7 +97,7 @@ class CenterOnPersonTest {
                     config = config,
                     viewport = viewport,
                     move = shown.move,
-                    onMoved = { shown.done += it; if (shown.move?.id == it) shown.move = null },
+                    onMoved = { id, _ -> shown.done += id; if (shown.move?.id == id) shown.move = null },
                 )
             }
         }

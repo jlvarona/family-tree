@@ -46,6 +46,7 @@ fun FamilyTreeWebApp() {
     var configFailed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
+        windowSendKeysToCanvas()
         val config = loadConfig(http, bridge)
         if (config == null) {
             configFailed = true
