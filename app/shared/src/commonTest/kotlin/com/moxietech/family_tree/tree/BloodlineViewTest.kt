@@ -124,6 +124,83 @@ class BloodlineViewTest {
         kids.forEach { kid -> assertTrue(layout.leads("AB", starts.getValue(kid[0]), kid), kid) }
     }
 
+    /** Where the lines of family AB start: on Ana's card, on Beto's, or at the couple's dot. */
+    private fun TreeLayout.startsOfAB(): Map<String, List<Pair<Float, Float>>> {
+        val family = family("AB")
+        val line = family.partnerLine!!
+        fun under(id: String) = card(id).let { card ->
+            family.lines.filter { it.x1 == it.x2 && it.y1 == card.y + config.cardHeight && it.x1 in card.x..card.x + config.cardWidth }.map { it.x1 to it.y1 }
+        }
+        return mapOf("ana" to under("ana"), "beto" to under("beto"), "both" to listOf((line.x1 + line.x2) / 2 to (line.y1 + line.y2) / 2))
+    }
+
+    /** Gran's bloodline, her children Ana and Beto being partners; a kid's first letter says whose they are: a, b(oth) or c (Beto's). */
+    private fun coupleWith(kids: List<String>, vararg more: UnionDto): TreeLayout {
+        val couple = kids.fold(union("AB", "ana", "beto")) { u, kid ->
+            u.with(kid, "ana" to if (kid[0] == 'c') "STEP" else "BIRTH", "beto" to if (kid[0] == 'a') "STEP" else "BIRTH")
+        }
+        val g = graph(listOf("gran", "ana", "beto") + kids, union("G", "gran", null, "ana", "beto"), couple, *more)
+        return TreeLayoutEngine.layout(TreeSlicer.bloodline(g, "gran"))
+    }
+
+    private fun TreeLayout.assertEachKidHangsFromTheirOwn(kids: List<String>) {
+        val starts = startsOfAB()
+        kids.forEach { kid ->
+            val reached = starts.filterValues { points -> points.any { leads("AB", it, kid) } }.keys
+            assertEquals(setOf(mapOf('a' to "ana", 'b' to "both", 'c' to "beto").getValue(kid[0])), reached, "$kid of $kids")
+        }
+    }
+
+    @Test
+    fun aStepchildRightUnderTheCouplesDotDoesNotJoinTheCouplesLine() {
+        // PR #101 review: the fourth of Ana's own children stands right below the couple's dot.
+        val kids = listOf("a1", "a2", "a3", "a4", "b1", "b2")
+        val layout = coupleWith(kids)
+        val dot = layout.family("AB").junctionX
+        assertEquals(dot, layout.card("a4").x + config.cardWidth / 2, "the case this test is about")
+        layout.assertEachKidHangsFromTheirOwn(kids)
+    }
+
+    @Test
+    fun noMixOfChildrenJoinsAnotherParentsLine() {
+        for (a in 0..5) for (b in 0..5) for (c in 0..5) {
+            val kids = List(a) { "a$it" } + List(b) { "b$it" } + List(c) { "c$it" }
+            coupleWith(kids).assertEachKidHangsFromTheirOwn(kids)
+        }
+    }
+
+    @Test
+    fun childrenOfAnotherPartnershipDoNotJoinTheCouplesLineEither() {
+        // Ana's own children are recorded with an outsider, who isn't drawn, instead of as Beto's stepchildren.
+        for (order in listOf(true, false)) for (a in 0..5) for (b in 0..5) for (c in 0..3) {
+            val own = List(a) { "a$it" }
+            val both = List(b) { "b$it" }
+            val betos = List(c) { "c$it" }
+            val families = listOf(union("AX", "ana", "x", *own.toTypedArray()), union("AB", "ana", "beto", *both.toTypedArray()), union("BY", "beto", "y", *betos.toTypedArray()))
+            val g = graph(listOf("gran", "ana", "beto", "x", "y") + own + both + betos, union("G", "gran", null, "ana", "beto"), *(if (order) families else families.reversed()).toTypedArray())
+            val layout = TreeLayoutEngine.layout(TreeSlicer.bloodline(g, "gran"))
+            for (family in layout.families) for (other in layout.families) {
+                if (family.partnerIds.toSet() == other.partnerIds.toSet()) continue
+                for (child in family.children) for (drop in other.lines.filter { it.x1 == it.x2 }) {
+                    val joined = abs(drop.x1 - child.line.x1) < 10f && maxOf(child.line.y1, drop.y1) < minOf(child.line.y2, drop.y2)
+                    assertTrue(!joined, "${child.childId} runs into ${other.unionId} with $a, $b and $c children")
+                }
+                // The dot of a parent alone stays on their own line.
+                if (family.partnerLine == null && family.children.isNotEmpty()) assertTrue(family.lines.any { it.x1 == it.x2 && it.x1 == family.junctionX })
+            }
+        }
+    }
+
+    @Test
+    fun childrenEachUnderTheOtherParentStillHangFromTheirOwn() {
+        // Partners themselves, so they stand side by side: Beto's under Ana, Ana's under Beto.
+        val kids = listOf("c1", "a1")
+        val layout = coupleWith(kids, union("K", "c1", "a1"))
+        assertEquals(layout.card("ana").x, layout.card("c1").x, "the case this test is about")
+        assertEquals(layout.card("beto").x, layout.card("a1").x)
+        layout.assertEachKidHangsFromTheirOwn(kids)
+    }
+
     @Test
     fun aCoupleOfBloodRelativesWithoutChildrenIsDrawnAndAnOutsidersMarriageIsNot() {
         val g = graph(

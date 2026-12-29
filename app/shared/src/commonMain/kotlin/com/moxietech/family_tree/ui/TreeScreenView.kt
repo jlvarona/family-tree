@@ -1,5 +1,12 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -517,6 +524,44 @@ private fun rememberCanvasContent(screen: TreeScreen, graph: TreeGraphDto, peopl
     return remember(slice, layout) { CanvasContent.Ready(slice, layout) }
 }
 
+/** The height the messages above the canvas leave to it: room for the zoom controls and a card. */
+private val CANVAS_ROOM = 96.dp
+
+/** One line of a message, which stays in sight however short the window is. */
+private val NOTE_LINE = 28.dp
+
+/**
+ * The messages above the canvas (PR #101 review). In a short window they take only what
+ * [CANVAS_ROOM] leaves and scroll there, also with the keyboard, so the tree and its controls
+ * always have a place. [key]: what the messages are about; another one starts at the top.
+ */
+@Composable
+private fun CanvasNotes(key: Any?, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = remember(key) { ScrollState(0) }
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val room = if (constraints.hasBoundedHeight) {
+                (constraints.maxHeight - CANVAS_ROOM.roundToPx()).coerceAtLeast(NOTE_LINE.roundToPx()).coerceAtMost(constraints.maxHeight)
+            } else {
+                constraints.maxHeight
+            }
+            val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = room))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (focused) Modifier.border(1.dp, Palette.accent) else Modifier)
+                .onFocusChanged { focused = it.hasFocus }
+                .verticalScroll(scroll)
+                .focusable(enabled = scroll.maxValue in 1..<Int.MAX_VALUE),
+            content = content,
+        )
+        Box(Modifier.matchParentSize()) { VerticalScrollIndicator(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight()) }
+    }
+}
+
 @Composable
 private fun CanvasArea(
     content: CanvasContent,
@@ -559,44 +604,46 @@ private fun CanvasArea(
     }
     val labels = remember(graph) { FamilyLabels(graph.unions.associateBy { it.id }) }
     Column {
-        if (layout.skippedLinks > 0) {
-            Text(
-                stringResource(Res.string.skipped_links, layout.skippedLinks),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (screen.view == TreeViewKind.SIDE) {
-            Text(
-                stringResource(Res.string.side_hint),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (slice.notSpecifiedLinks > 0) {
-            Text(
-                pluralStringResource(Res.plurals.bloodline_not_specified, slice.notSpecifiedLinks, slice.notSpecifiedLinks),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (screen.view != TreeViewKind.FULL && slice.personIds.size <= 1) {
-            Text(
-                stringResource(
-                    when (screen.view) {
-                        TreeViewKind.ANCESTORS -> Res.string.branch_empty_ancestors
-                        TreeViewKind.SIDE -> Res.string.branch_empty_side
-                        TreeViewKind.BLOODLINE -> Res.string.branch_empty_bloodline
-                        else -> Res.string.branch_empty_descendants
-                    },
-                ),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
+        CanvasNotes(key = listOf(screen.view, screen.rootPersonId)) {
+            if (layout.skippedLinks > 0) {
+                Text(
+                    stringResource(Res.string.skipped_links, layout.skippedLinks),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (screen.view == TreeViewKind.SIDE) {
+                Text(
+                    stringResource(Res.string.side_hint),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (slice.notSpecifiedLinks > 0) {
+                Text(
+                    pluralStringResource(Res.plurals.bloodline_not_specified, slice.notSpecifiedLinks, slice.notSpecifiedLinks),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (screen.view != TreeViewKind.FULL && slice.personIds.size <= 1) {
+                Text(
+                    stringResource(
+                        when (screen.view) {
+                            TreeViewKind.ANCESTORS -> Res.string.branch_empty_ancestors
+                            TreeViewKind.SIDE -> Res.string.branch_empty_side
+                            TreeViewKind.BLOODLINE -> Res.string.branch_empty_bloodline
+                            else -> Res.string.branch_empty_descendants
+                        },
+                    ),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
         }
         TreeCanvas(
             layout = layout,

@@ -2,6 +2,7 @@ package com.moxietech.family_tree.tree
 
 import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.ParentRelations
+import kotlin.math.abs
 
 /** Card and spacing sizes in dp; the canvas draws at these coordinates. */
 data class LayoutConfig(
@@ -108,8 +109,15 @@ object TreeLayoutEngine {
      */
     const val REPEATED_PARTNER_GAP = 10f
 
-    /** FT-157: how far the bar of one partner's own children is from the couple's bar. */
+    /** FT-157: between the bars of children who start from different parents of one couple. */
     private const val ONE_PARENT_BAR_GAP = 16f
+
+    /** FT-157: the height those bars share, and how many fit in it (three partners in a chain need five). */
+    private const val BAR_SPREAD = 52f
+    private const val MAX_BAR_HEIGHTS = 5
+
+    /** FT-157: lines of different parents' children running side by side closer than this look like one. */
+    private const val LINE_CLEARANCE = 12f
 
     fun layout(slice: GraphSlice, config: LayoutConfig = LayoutConfig()): TreeLayout {
         val ids = slice.personIds.distinct()
@@ -378,6 +386,64 @@ object TreeLayoutEngine {
         return result.toIntArray()
     }
 
+    /**
+     * The children of one family ([union]) whose lines start from the same [parents]: a drop from
+     * ([x], [y]) to a bar at [barY], then a line down to the top of each child's card ([tops]). The
+     * drop may move up to [slide] sideways (along a parent's card; a couple's stays at its dot).
+     */
+    private data class ChildGroup(
+        val union: Int,
+        val parents: Set<Int>,
+        val children: List<LayoutChild>,
+        val tops: List<Pair<Float, Float>>,
+        val x: Float,
+        val y: Float,
+        val barY: Float,
+        val slide: Float,
+    ) {
+        /** Whether one of this group's lines to a child runs along the drop of [other] parents, so they would look joined. */
+        fun runsAlongDropOf(other: ChildGroup): Boolean = parents != other.parents && tops.any { (childX, childY) ->
+            abs(childX - other.x) < LINE_CLEARANCE && maxOf(barY, other.y) < minOf(childY, other.barY)
+        }
+    }
+
+    /**
+     * FT-157 (PR #101 review): keeps a child's line out of the drop of parents who aren't theirs.
+     * [groups] hang from one couple or chain of partners, in one family or several (a child of only
+     * one of them, whoever the other parent is). Each set of parents gets its own bar height, in an
+     * order that keeps the lines apart; only if there is none, a parent's drop moves along their
+     * card. The couple's bar is then on top, so that nothing reaches their drop, which can't move.
+     */
+    private fun separate(groups: List<ChildGroup>): List<ChildGroup> {
+        val parents = groups.sortedBy { it.x }.map { it.parents }.distinct()
+        if (parents.size < 2) return groups
+        // A longer chain has no room for them all: each family keeps at least its own lines apart.
+        if (parents.size > MAX_BAR_HEIGHTS) return groups.groupBy { it.union }.values.flatMap(::separate)
+        val gap = minOf(ONE_PARENT_BAR_GAP, BAR_SPREAD / (parents.size - 1))
+        fun stacked(order: List<Set<Int>>) = groups.map { it.copy(barY = it.barY + (order.indexOf(it.parents) - (order.size - 1) / 2f) * gap) }
+        // Left parent, couple, right parent comes first: the fewest crossings when their children stand in that order too.
+        permutations(parents).map(::stacked).firstOrNull { all -> all.none { a -> all.any { b -> a.runsAlongDropOf(b) } } }?.let { return it }
+        val result = ArrayList<ChildGroup>()
+        for (group in stacked(parents.sortedByDescending { it.size }).sortedBy { it.barY }) {
+            val steps = (0..(group.slide / LINE_CLEARANCE).toInt()).flatMap { listOf(it * LINE_CLEARANCE, -it * LINE_CLEARANCE) }
+            result += steps.map { group.copy(x = group.x + it) }.firstOrNull { moved -> result.none { it.runsAlongDropOf(moved) } } ?: group
+        }
+        return result
+    }
+
+    private fun <T> permutations(items: List<T>): List<List<T>> =
+        if (items.size < 2) listOf(items) else items.flatMap { first -> permutations(items - first).map { listOf(first) + it } }
+
+    /** Numbers the chains of partners drawn together, so that families sharing one are laid out as one. */
+    private fun chainOf(unions: List<LayoutUnion>, n: Int): IntArray {
+        val chain = IntArray(n) { it }
+        for (union in unions) {
+            val joined = union.partners.map { chain[it] }.toSet()
+            for (p in 0 until n) if (chain[p] in joined) chain[p] = joined.min()
+        }
+        return chain
+    }
+
     private fun connectors(
         unions: List<LayoutUnion>,
         broken: Set<Long>,
@@ -397,54 +463,63 @@ object TreeLayoutEngine {
             .values.forEach { same ->
                 same.forEachIndexed { k, u -> repeatOffset[u] = (k - (same.size - 1) / 2f) * REPEATED_PARTNER_GAP }
             }
-        return unions.mapIndexed { u, union ->
-            val lines = ArrayList<Segment>()
-            var partnerLine: Segment? = null
+        class Anchor(val partners: List<PlacedPerson>, val partnerLine: Segment?, val x: Float, val y: Float, val junctionY: Float)
+        val anchors = unions.mapIndexed { u, union ->
             val partners = union.partners.map { placed[it] }.sortedBy { it.x }
-            val anchorX: Float
-            val anchorY: Float
-            val junctionY: Float
             if (partners.size >= 2) {
                 val left = partners[0]
                 val right = partners[1]
-                val x1 = left.x + w
-                val y1 = left.y + h / 2 + repeatOffset[u]
-                val x2 = right.x
-                val y2 = right.y + h / 2 + repeatOffset[u]
-                partnerLine = Segment(x1, y1, x2, y2).also { lines += it }
-                anchorX = (x1 + x2) / 2
-                anchorY = (y1 + y2) / 2
-                junctionY = anchorY
+                val line = Segment(left.x + w, left.y + h / 2 + repeatOffset[u], right.x, right.y + h / 2 + repeatOffset[u])
+                val middle = (line.y1 + line.y2) / 2
+                Anchor(partners, line, (line.x1 + line.x2) / 2, middle, middle)
             } else {
-                anchorX = partners[0].x + w / 2
-                anchorY = partners[0].y + h
+                val bottom = partners[0].y + h
                 // The dot sits just below the card (on the drop), so it never covers the card's own tap area.
-                junctionY = anchorY + SINGLE_PARENT_DOT_GAP
+                Anchor(partners, null, partners[0].x + w / 2, bottom, bottom + SINGLE_PARENT_DOT_GAP)
             }
-            val childLinks = ArrayList<PlacedChildLink>()
+        }
+        val hung = unions.flatMapIndexed { u, union ->
+            val anchor = anchors[u]
             // Small per-union offset so two families' bars on one generation don't merge.
             val barOffset = config.levelGap / 2 + ((u % 3) - 1) * 6f
-            fun hang(children: List<LayoutChild>, fromX: Float, fromY: Float, barY: Float) {
-                if (children.isEmpty()) return
-                lines += Segment(fromX, fromY, fromX, barY)
-                val centres = children.map { placed[it.child].x + w / 2 }
-                val minX = minOf(fromX, centres.min())
-                val maxX = maxOf(fromX, centres.max())
-                if (maxX > minX) lines += Segment(minX, barY, maxX, barY)
-                children.forEach { (c, from, link) ->
-                    val child = placed[c]
-                    val drawn = if (biologicalLines) ChildLink(link.parents.filterKeys { parent -> from.any { ids[it] == parent } }) else link
-                    childLinks += PlacedChildLink(union.id, child.personId, link, Segment(child.x + w / 2, barY, child.x + w / 2, child.y), union.allPartners, drawn)
+            union.children.filter { linkKey(u, it.child) !in broken }.groupBy { it.from.toSet() }.map { (from, children) ->
+                val tops = children.map { placed[it.child] }.map { it.x + w / 2 to it.y }
+                val slide = if (from.size == 1) w / 2 - LINE_CLEARANCE else 0f
+                if (from.size == union.partners.size) {
+                    ChildGroup(u, from, children, tops, anchor.x, anchor.y, anchor.partners.maxOf { it.y } + h + barOffset, slide)
+                } else {
+                    // FT-157: a child of one partner of the couple starts from that partner's card.
+                    val parent = placed[from.single()]
+                    ChildGroup(u, from, children, tops, parent.x + w / 2, parent.y + h, parent.y + h + barOffset, slide)
                 }
             }
-            val kept = union.children.filter { linkKey(u, it.child) !in broken }
-            hang(kept.filter { it.from.size == union.partners.size }, anchorX, anchorY, partners.maxOf { it.y } + h + barOffset)
-            // FT-157: a child of one partner of the couple, on a bar apart from the couple's and the other partner's.
-            partners.forEachIndexed { side, partner ->
-                val alone = kept.filter { it.from.size < union.partners.size && placed[it.from.single()] == partner }
-                hang(alone, partner.x + w / 2, partner.y + h, partner.y + h + barOffset + if (side == 0) -ONE_PARENT_BAR_GAP else ONE_PARENT_BAR_GAP)
+        }
+        val groups = if (biologicalLines) {
+            val chain = chainOf(unions, placed.size)
+            hung.groupBy { chain[it.parents.first()] }.values.flatMap(::separate)
+        } else {
+            hung
+        }.groupBy { it.union }
+        return unions.mapIndexed { u, union ->
+            val anchor = anchors[u]
+            val own = groups[u].orEmpty()
+            val lines = ArrayList<Segment>()
+            anchor.partnerLine?.let { lines += it }
+            val childLinks = ArrayList<PlacedChildLink>()
+            for (group in own) {
+                lines += Segment(group.x, group.y, group.x, group.barY)
+                val minX = minOf(group.x, group.tops.minOf { it.first })
+                val maxX = maxOf(group.x, group.tops.maxOf { it.first })
+                if (maxX > minX) lines += Segment(minX, group.barY, maxX, group.barY)
+                group.children.forEach { (c, from, link) ->
+                    val child = placed[c]
+                    val drawn = if (biologicalLines) ChildLink(link.parents.filterKeys { parent -> from.any { ids[it] == parent } }) else link
+                    childLinks += PlacedChildLink(union.id, child.personId, link, Segment(child.x + w / 2, group.barY, child.x + w / 2, child.y), union.allPartners, drawn)
+                }
             }
-            PlacedFamily(union.id, union.partners.map { ids[it] }, anchorX, junctionY, lines, childLinks, partnerLine)
+            // A single parent's dot stays on their drop, also when that moved.
+            val junctionX = if (anchor.partnerLine == null) own.firstOrNull()?.x ?: anchor.x else anchor.x
+            PlacedFamily(union.id, union.partners.map { ids[it] }, junctionX, anchor.junctionY, lines, childLinks, anchor.partnerLine)
         }
     }
 }

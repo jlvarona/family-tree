@@ -30,10 +30,22 @@ Status: done; client only, no API or schema change.
   link changed to Step, then *Bloodline* opened offline) and `BloodlineRenderTest` (the drawn line of
   the cousins' stepchild in pixels, both relationships in family details, notice, empty message, panel
   button, Spanish). Six deliberate faults each fail at least one test.
-  Shared client tests (JVM 626, JS and Wasm 453 each, Android host 464) and the Android debug build pass.
+  Shared client tests (JVM 631, JS and Wasm 457 each, Android host 468) and the Android debug build pass.
   On the local stack with a blended family, Chrome: the lines, family details, the panel button,
   Back, a fresh load, and a partner who isn't a blood relative saved but not drawn, as the editor says.
   Android emulator (Pixel 9 Pro XL): the same view from the panel, and again offline after a restart.
+- **PR #101 review:**
+  - *Lines.* A child of one partner standing right under the couple's dot had a line that ran into the
+    couple's, as if both were the parents. The bars' heights are now chosen so that no child's line runs
+    along the drop of parents who aren't theirs, and a parent's drop moves along their card when no order
+    of heights is enough. This also covers one partner's children with someone outside the view, who had
+    the same problem. Tests cover every mix of up to five children of each kind.
+  - *Messages.* In a short window the messages above the tree could take the whole canvas. They now leave
+    it 96 dp and scroll in what remains (one line at least), also with Page Up and Page Down; this goes
+    for every branch view. Rendered tests at 600 × 320 and 600 × 360 dp check *Fit*, the whole card and
+    that both messages can be reached. Chrome and the emulator weren't walked through again.
+- **Known limit:** when a child is drawn a generation lower than a sibling and right below them, the
+  line passes behind the sibling's card, as in the whole tree.
 - **Not verified:** iOS (not compiled; no Mac) and a physical phone.
 
 ## 2026-12-28 — FT-156 Resolve a person's blood relatives

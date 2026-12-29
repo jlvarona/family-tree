@@ -5,17 +5,29 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.TreeDto
@@ -31,6 +43,7 @@ import com.moxietech.family_tree.tree.TreeLayoutEngine
 import com.moxietech.family_tree.tree.TreeSlicer
 import com.moxietech.family_tree.union
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.test.AfterTest
 import kotlin.test.Test
@@ -118,7 +131,7 @@ class BloodlineRenderTest {
         onNodeWithText("Step", substring = true, useUnmergedTree = true).assertDoesNotExist()
     }
 
-    private fun Color.near(other: Color) = listOf(red - other.red, green - other.green, blue - other.blue).all { kotlin.math.abs(it) < 0.12f }
+    private fun Color.near(other: Color) = listOf(red - other.red, green - other.green, blue - other.blue).all { abs(it) < 0.12f }
 
     @Test
     fun familyDetailsStillShowBothRelationships() = runComposeUiTest {
@@ -143,6 +156,38 @@ class BloodlineRenderTest {
         onNodeWithText("Not specified", substring = true).assertDoesNotExist()
         onNode(card("Zoe")).assertExists()
         onNodeWithText("No blood relatives are recorded for this person yet.").assertExists()
+    }
+
+    @Test
+    fun bothMessagesLeaveRoomForTheTreeInAShortWindow() {
+        // PR #101 review: Yago has the count and the empty message; Zoe only the latter.
+        for ((height, name) in listOf(320 to "yago", 360 to "yago", 320 to "zoe")) runDesktopComposeUiTest(600, height) {
+            val harness = AppHarness(graph)
+            harness.controller.navigate(Route.Tree(TREE_ID, TreeViewKind.BLOODLINE, name))
+            setContent { Box(Modifier.size(600.dp, height.dp)) { FamilyTreeApp(harness.controller) } }
+            waitForIdle()
+            val fit = onNodeWithContentDescription("Fit the whole tree")
+            val shownFit = fit.getBoundsInRoot()
+            assertTrue(shownFit.height >= 24.dp, "Fit at $height for $name: $shownFit")
+            fit.performClick()
+            waitForIdle()
+            val card = onNode(card(name.replaceFirstChar(Char::uppercase))).getBoundsInRoot()
+            // In its own proportions, so whole: nothing of it is cut off.
+            assertTrue(card.height >= 20.dp && abs(card.width / card.height - 208f / 72f) < 0.05f, "card at $height for $name: $card")
+            // The text that doesn't fit is a scroll away, also with the keyboard.
+            val message = onNodeWithText("No blood relatives are recorded for this person yet.")
+            message.performScrollTo().assertIsDisplayed()
+            if (name == "yago") {
+                val count = onNodeWithText("Not specified", substring = true)
+                count.performScrollTo()
+                val top = count.getBoundsInRoot().top
+                val notes = onNode(hasScrollAction() and hasAnyChild(hasText("Not specified", substring = true)))
+                notes.requestFocus()
+                notes.performKeyInput { pressKey(Key.PageDown) }
+                waitForIdle()
+                assertTrue(count.fetchSemanticsNode().positionInRoot.y < top.value, "Page Down scrolls the messages at $height")
+            }
+        }
     }
 
     @Test
