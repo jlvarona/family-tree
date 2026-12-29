@@ -20,6 +20,17 @@ data class TreeGraphDto(
     val lifeEvents: List<LifeEventDto> = emptyList(),
 )
 
+/**
+ * FT-156: a person's blood relatives (`GET …/people/{personId}/bloodline`, the rule in `:core`
+ * `Bloodline`): the person among them, shaped for the caller's living-person privacy.
+ */
+@Serializable
+data class BloodlineDto(
+    val people: List<PersonDto>,
+    /** How many parent and child pairs were left out because their relationship is "Not specified". */
+    val notSpecifiedLinks: Int,
+)
+
 /** FT-133: one BIRTH or DEATH event in the tree bundle ([TreeGraphDto.lifeEvents]). */
 @Serializable
 data class LifeEventDto(

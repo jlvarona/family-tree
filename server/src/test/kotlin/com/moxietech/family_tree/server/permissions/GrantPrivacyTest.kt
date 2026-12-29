@@ -7,6 +7,7 @@ import com.auth0.jwt.JWT
 import com.auth0.jwt.algorithms.Algorithm
 import com.moxietech.family_tree.api.AddUnionChildRequest
 import com.moxietech.family_tree.api.CitationDto
+import com.moxietech.family_tree.api.BloodlineDto
 import com.moxietech.family_tree.api.CreateCitationRequest
 import com.moxietech.family_tree.api.CreateEventRequest
 import com.moxietech.family_tree.api.CreateGrantRequest
@@ -481,6 +482,30 @@ class GrantPrivacyTest {
         assertEquals(HttpStatusCode.BadRequest, client.send(HttpMethod.Get, "${f.path}/people/not-a-uuid/side", Actor.VIEWER).status)
         val stranger = PersonService.listPeople(TreeId(f.otherTree), Actor.OWNER.id).single().id
         assertEquals(HttpStatusCode.NotFound, client.send(HttpMethod.Get, "${f.path}/people/$stranger/side", Actor.OWNER).status)
+    }
+
+    @Test
+    fun `the bloodline is redacted for each reader and refused like the side view`() = api {
+        val f = newFamily()
+        // My blood relatives: both parents, mum's parents and everyone below them, but not uncle.
+        val mine = setOf("me", "sib", "mum", "dad", "gp1", "gp2", "aunt", "cousin")
+        for (actor in VISIBLE_LIVING.keys) {
+            val bloodline = client.get<BloodlineDto>("${f.path}/people/${f.id("me")}/bloodline", actor)
+            assertEquals(mine, bloodline.people.map { f.label(it.id) }.toSet(), "$actor bloodline")
+            assertEquals(mine.size, bloodline.people.size, "$actor: each person once")
+            bloodline.people.forEach { assertShape(f, actor, it, "bloodline") }
+        }
+        for (actor in listOf(Actor.INVITEE, Actor.OUTSIDER)) for (person in listOf(f.id("me"), "not-a-uuid")) {
+            assertEquals(HttpStatusCode.Forbidden, client.send(HttpMethod.Get, "${f.path}/people/$person/bloodline", actor).status, "$actor $person")
+        }
+        assertEquals(HttpStatusCode.BadRequest, client.send(HttpMethod.Get, "${f.path}/people/not-a-uuid/bloodline", Actor.VIEWER).status)
+        val stranger = PersonService.listPeople(TreeId(f.otherTree), Actor.OWNER.id).single().id
+        val foreign = client.send(HttpMethod.Get, "${f.path}/people/$stranger/bloodline", Actor.OWNER)
+        val nobody = UUID.randomUUID().toString()
+        val missing = client.send(HttpMethod.Get, "${f.path}/people/$nobody/bloodline", Actor.OWNER)
+        assertEquals(HttpStatusCode.NotFound, foreign.status)
+        assertEquals(HttpStatusCode.NotFound, missing.status)
+        assertEquals(missing.bodyAsText().replace(nobody, stranger), foreign.bodyAsText(), "another tree's person looks like a missing one")
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.moxietech.family_tree.server.graph
 
+import com.moxietech.family_tree.api.BloodlineDto
 import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.ApiErrorCodes
@@ -32,6 +33,7 @@ import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.Sex
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.media.MediaPurpose
+import com.moxietech.family_tree.relationships.Bloodline
 import com.moxietech.family_tree.server.collaboration.AuditJson
 import com.moxietech.family_tree.server.collaboration.AuditLogRepository
 import com.moxietech.family_tree.server.config.DatabaseDispatcher
@@ -680,5 +682,23 @@ object PersonService {
             val branch = Branch(PersonId(personUuid.toString()), BranchDirection.SIDE, depth, includePartners)
             val side = GrantScopeRepository.resolveBranch(treeUuid, branch).mapTo(HashSet()) { it.toString() }
             PersonRepository.listByTree(treeUuid).filter { it.id.value in side }.map(policy::project)
+        }
+
+    /**
+     * FT-156: the blood relatives of [personId] ([Bloodline]: that person, their biological
+     * ancestors and all biological descendants of those), and how many "Not specified" links
+     * were left out. The `:core` rule itself runs on the tree's people and families as this
+     * read's `REPEATABLE READ` snapshot has them, filtered by [treeId]; the people go through
+     * the caller's viewer policy as in [sideOf]. A person outside [treeId] is a `404`. It is a
+     * view only: grants and home branches never use it.
+     */
+    suspend fun bloodlineOf(treeId: TreeId, personId: PersonId, callerAccountId: AccountId): BloodlineDto =
+        ReadAccess.read(treeId, callerAccountId) { tree, policy ->
+            val treeUuid = Uuid.parse(tree.id.value)
+            val personUuid = parseUuidField("personId", personId.value)
+            TreeScopedLookups.requirePerson(treeUuid, personUuid)
+            val people = PersonRepository.listByTree(treeUuid)
+            val bloodline = Bloodline.of(personUuid.toString(), people.map { it.id.value }, RelationshipChecks.read(treeUuid))
+            BloodlineDto(people.filter { it.id.value in bloodline.people }.map(policy::project), bloodline.notSpecifiedLinks)
         }
 }

@@ -7,6 +7,7 @@ import com.moxietech.family_tree.api.CreatePersonRequest
 import com.moxietech.family_tree.api.CreateUnionRequest
 import com.moxietech.family_tree.api.GrantDto
 import com.moxietech.family_tree.api.MergePeopleRequest
+import com.moxietech.family_tree.api.ParentRelationDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.UpdateGrantRequest
 import com.moxietech.family_tree.api.UpdatePersonRequest
@@ -20,6 +21,10 @@ import com.moxietech.family_tree.domain.PersonId
 import com.moxietech.family_tree.domain.TreeId
 import com.moxietech.family_tree.domain.UnionId
 import com.moxietech.family_tree.permissions.BranchResolution
+import com.moxietech.family_tree.relationships.Bloodline
+import com.moxietech.family_tree.relationships.ParentRelations
+import com.moxietech.family_tree.relationships.RelationshipGraph
+import com.moxietech.family_tree.relationships.Family as RelationshipFamily
 import com.moxietech.family_tree.server.config.AppDatabase
 import com.moxietech.family_tree.server.config.DatabaseConfig
 import com.moxietech.family_tree.server.config.DatabaseSettings
@@ -368,6 +373,91 @@ class GrantScopeTest {
         assertEquals(f.sideView("me"), f.sideView("me", depth = Int.MAX_VALUE.toString()))
         // An account outside the tree learns nothing about the anchor.
         assertFailsWith<ForbiddenException> { PersonService.sideOf(f.tree, PersonId(f.id("me")), other, null, null) }
+    }
+
+    // --- FT-156 bloodline (`GET …/people/{id}/bloodline`): a view, so no grant uses it ----
+
+    /** The bloodline as the owner reads it, by label, with the count of Not specified links. */
+    private suspend fun Family.bloodline(person: String): Pair<Set<String>, Int> =
+        PersonService.bloodlineOf(tree, PersonId(id(person)), owner).let { read ->
+            assertEquals(read.people.size, read.people.map { it.id }.toSet().size, "$person: each person once")
+            read.people.map { label(it.id) }.toSet() to read.notSpecifiedLinks
+        }
+
+    private suspend fun Family.family(a: String, b: String?, vararg kids: Pair<String, Map<String, String>>) {
+        val union = UnionService.createUnion(tree, owner, CreateUnionRequest(id(a), b?.let(::id), type = "MARRIED"))
+        for ((kid, relations) in kids) UnionService.addChild(
+            tree, UnionId(union.id), owner, AddUnionChildRequest(id(kid), relations.map { (parent, relation) -> ParentRelationDto(id(parent), relation) }),
+        )
+    }
+
+    @Test
+    fun `a bloodline read follows biological links only and agrees with core on every person`() = runBlocking {
+        val f = newTree("FT-156 blended")
+        listOf(
+            "gpa", "gma", "ana", "aunt", "pedro", "luis", "sofia", "mateo", "halfViaAunt", "eva", "adopted", "adoptedKid",
+            "unsure", "unsureKid", "pedroDad", "cousin", "coupleKid",
+        ).forEach { f.person(it) }
+        val birth = "BIRTH"
+        f.family("gpa", "gma", "ana" to mapOf("gpa" to birth, "gma" to birth), "aunt" to mapOf("gpa" to birth, "gma" to birth), "unsure" to emptyMap())
+        // FT-142's blended family: Sofía is Ana and Pedro's; Luis, Ana's partner, is her stepfather.
+        f.family("ana", "pedro", "sofia" to mapOf("ana" to birth, "pedro" to birth))
+        f.family("ana", "luis", "sofia" to mapOf("ana" to birth, "luis" to "STEP"), "mateo" to mapOf("ana" to birth, "luis" to birth))
+        // Pedro's other children: one with Ana's sister, one with Eva, who is no relative.
+        f.family("pedro", "aunt", "halfViaAunt" to mapOf("pedro" to birth, "aunt" to birth))
+        f.family("pedro", "eva", "adopted" to mapOf("pedro" to "ADOPTED", "eva" to "FOSTER"))
+        f.family("adopted", null, "adoptedKid" to mapOf("adopted" to birth))
+        f.family("unsure", null, "unsureKid" to mapOf("unsure" to birth))
+        f.family("pedroDad", null, "pedro" to emptyMap())
+        // Cousins who have a child together.
+        f.family("aunt", null, "cousin" to mapOf("aunt" to birth))
+        f.family("mateo", "cousin", "coupleKid" to mapOf("mateo" to birth, "cousin" to "STEP"))
+        val before = fingerprint(f)
+
+        val anas = setOf("gpa", "gma", "ana", "aunt", "sofia", "mateo", "halfViaAunt", "cousin", "coupleKid")
+        // Left out: unsure, once for each of their two parents, and Pedro's father.
+        assertEquals(anas + "pedro" to 3, f.bloodline("sofia"))
+        // Luis isn't Sofía's parent by blood, and Pedro isn't Mateo's.
+        assertEquals(anas + "luis" to 2, f.bloodline("mateo"))
+        assertEquals(setOf("adopted", "adoptedKid") to 0, f.bloodline("adopted"))
+        assertEquals(setOf("eva") to 0, f.bloodline("eva"))
+        // Two unknown parents would each bring in the same family.
+        assertEquals(setOf("unsure", "unsureKid") to 2, f.bloodline("unsure"))
+
+        // Every child link still counts for *Side*, as before.
+        assertTrue(f.sideView("sofia").containsAll(setOf("luis", "unsure", "pedroDad", "adopted")))
+        val people = PersonRepository.listByTree(f.treeUuid).map { it.id.value }
+        val stored = RelationshipGraph(
+            UnionService.listUnions(f.tree, owner).map { union ->
+                RelationshipFamily(union.id, listOfNotNull(union.partner1Id, union.partner2Id), union.children.associate { it.childId to ParentRelations.linkOf(it) })
+            },
+        )
+        for (label in f.ids.keys) {
+            val expected = Bloodline.of(f.id(label), people, stored)
+            assertEquals(expected.people.map { f.label(it) }.toSet() to expected.notSpecifiedLinks, f.bloodline(label), label)
+        }
+        assertEquals(before, fingerprint(f), "a read changes nothing")
+    }
+
+    @Test
+    fun `a bloodline read stays inside its tree and ends on a loop`() = runBlocking<Unit> {
+        val f = newTree("FT-156 tenant A")
+        val b = newTree("FT-156 tenant B")
+        for (tree in listOf(f, b)) {
+            listOf("a", "b").forEach { tree.person(it) }
+            tree.union("a", null, "b")
+        }
+        // A loop, from before FT-113 refused them on every write.
+        val closing = f.union("b", null)
+        transaction {
+            UnionRepository.addChild(f.treeUuid, Uuid.parse(closing.id), Uuid.parse(f.id("a")), mapOf(Uuid.parse(f.id("b")) to ChildRelation.BIRTH))
+            GraphGeneration.advance(f.treeUuid)
+        }
+        assertEquals(setOf("a", "b") to 0, f.bloodline("a"))
+        assertEquals(setOf("a", "b") to 0, b.bloodline("b"))
+        assertFailsWith<NotFoundException> { PersonService.bloodlineOf(f.tree, PersonId(b.id("a")), owner) }
+        assertFailsWith<ValidationException> { PersonService.bloodlineOf(f.tree, PersonId("not-a-uuid"), owner) }
+        assertFailsWith<ForbiddenException> { PersonService.bloodlineOf(f.tree, PersonId(f.id("a")), other) }
     }
 
     @Test

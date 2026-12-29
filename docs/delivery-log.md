@@ -9,6 +9,29 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-28 — FT-156 Resolve a person's blood relatives
+
+Status: done; `:core` and server only. No schema change, and nothing in the app uses it yet (FT-157).
+
+- **The rule.** `:core` `Bloodline`: the person, their biological ancestors on every side and all
+  biological descendants of those. Each parent's link counts on its own, so a stepfather in a blended
+  family stays out while the mother is followed. The walk goes up first and only then down, so a
+  half-sibling never leads to their other parent.
+- **Not specified links** are left out and counted: once per parent and child, and only when
+  recording that link as Biological would add someone. That includes a parent who is already a
+  relative (a cousin) but whose own ancestors are not.
+- **The read.** `GET /api/v1/trees/{treeId}/people/{personId}/bloodline` returns
+  `{people, notSpecifiedLinks}` for any active member, from one snapshot and redacted like *Side*.
+  A person of another tree is a `404`. It runs the `:core` rule itself, so there is no SQL version
+  to keep in step. Grants, home branches, proposals and the other views are unchanged.
+- **Verification.** `BloodlineTest` covers every case of the story, and compares the count with its
+  definition on 400 random trees. Four deliberate faults (counting only absent parents, going up from
+  everyone, counting a pair twice, following step links) each fail at least one test. On PostgreSQL 16:
+  a blended family where the route agrees with `:core` for all 17 people, a loop, another tree's
+  person, non-members, and each kind of reader's redaction over HTTP.
+  Core (163 on each of JVM, JS, Wasm and Android host), server (322) and shared client tests (JVM 606,
+  JS and Wasm 439 each, Android host 450) and the Android debug build pass.
+
 ## 2026-12-28 — FT-152 Fit the tree and keep the place while zooming
 
 Status: done; client only, no API or schema change.
@@ -4886,7 +4909,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (72)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (8)**
+**Done (73)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4976,7 +4999,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
-| 27 | FT-156 | Resolve a person's blood relatives | E2 | P2 | To do |
+| — | FT-156 | Resolve a person's blood relatives | E2 | P2 | Done |
 | 28 | FT-157 | Bloodline view on the tree | E2 | P2 | To do |
 | 29 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
 | 30 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
@@ -5023,7 +5046,7 @@ until their stories identify a concrete need.
 | --- | --- | --- | --- |
 | **E0** | Phase 1 server foundation | — | Done (2026-11-13) |
 | **E1** | Close out Phase 1 — Foundations | E0 | Done — all listed stories delivered |
-| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; Bloodline view (FT-156/FT-157) scheduled 2026-12-27 as #27–#28; FT-017/FT-018 deferred |
+| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; Bloodline view: FT-156 (the rule and the read) done 2026-12-28, FT-157 (the view) is #28; FT-017/FT-018 deferred |
 | **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
@@ -5240,7 +5263,7 @@ desktop/shared build repair.
 
 #### FT-156 — Resolve a person's blood relatives
 
-`To do · P2 · #27 · E2` · **Tracking:** [#93](https://github.com/jlvarona/family-tree/issues/93) · **Depends on:** FT-015 (side views), FT-112 (a relationship per parent).
+`Done · P2 · E2` · **Tracking:** [#93](https://github.com/jlvarona/family-tree/issues/93) · **Depends on:** FT-015 (side views), FT-112 (a relationship per parent).
 
 As a member, I can ask for everyone related by blood to a person I choose, so a view can show exactly them.
 
@@ -5272,6 +5295,8 @@ to *that* parent is recorded as Biological; the relationship to the other parent
 one who is the chosen person's aunt, cousins, cousins who married, adoption,
 the blended family of FT-142, Not specified counts, repeated ancestors and a loop; server tests
 that the route and `:core` agree on the same cases, for tenant isolation, a non-member and hidden living people.
+
+**Outcome (2026-12-28):** built; see the session entry "FT-156 Resolve a person's blood relatives".
 
 #### FT-157 — Bloodline view on the tree
 

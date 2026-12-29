@@ -31,9 +31,17 @@ import kotlin.uuid.Uuid
  */
 internal object RelationshipChecks {
 
-    /** Every family of [treeUuid] with its partners and child links (FT-112: per parent), as stored now. */
+    /** [read] for a write's checks: under [GraphWriteLock.relationships], as stored now. */
     fun load(treeUuid: Uuid): RelationshipGraph {
         GraphWriteLock.relationships(treeUuid)
+        return read(treeUuid)
+    }
+
+    /**
+     * Every family of [treeUuid] with its partners and child links (FT-112: per parent), without
+     * a lock: for a read in its own snapshot (FT-156).
+     */
+    fun read(treeUuid: Uuid): RelationshipGraph {
         val links = UnionRepository.childrenByUnion(treeUuid)
         return RelationshipGraph(
             UnionRepository.listByTree(treeUuid).map { union ->
