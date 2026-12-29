@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**108 stories** · **Done (74)** · **In progress (1)** · **To do (23)** · **Blocked (2)** · **Draft (8)**
+**108 stories** · **Done (74)** · **In progress (1)** · **To do (22)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -90,25 +90,24 @@
 | — | [FT-156](#ft-156--resolve-a-persons-blood-relatives) | Resolve a person's blood relatives | E2 | P2 | Done |
 | — | [FT-157](#ft-157--bloodline-view-on-the-tree) | Bloodline view on the tree | E2 | P2 | Done |
 | 29 | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | To do |
-| 30 | [FT-159](#ft-159--choose-system-light-or-dark-appearance) | Choose System, Light or Dark appearance | E13 | P2 | To do |
-| 31 | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | To do |
-| 32 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
-| 33 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
-| 34 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
-| 35 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
-| 36 | [FT-030](#ft-030--stripe-plans--usage-limits) | Stripe plans + usage limits | E4 | P3 | To do |
-| 37 | [FT-032](#ft-032--gedcom-7--pdf-export) | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 38 | [FT-040](#ft-040--comments) | Comments | E5 | P3 | To do |
-| 39 | [FT-041](#ft-041--live-presence--websocket-updates) | Live presence / WebSocket updates | E5 | P3 | To do |
-| 40 | [FT-050](#ft-050--how-are-we-related-calculator) | "How are we related?" calculator | E6 | P3 | To do |
-| 41 | [FT-051](#ft-051--memory-prompts) | Memory prompts | E6 | P3 | To do |
-| 42 | [FT-052](#ft-052--photo-face-tagging-suggestions) | Photo face-tagging suggestions | E6 | P3 | To do |
-| 43 | [FT-053](#ft-053--birthday--anniversary-reminders) | Birthday / anniversary reminders | E6 | P3 | To do |
-| 44 | [FT-054](#ft-054--fan-hourglass-timeline-map-views) | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 45 | [FT-055](#ft-055--printpdf-charts-and-photo-books) | Print/PDF charts and photo books | E6 | P3 | To do |
-| 46 | [FT-017](#ft-017--row-level-security-on-tree_id) | Row-level security on `tree_id` | E2 | P3 | To do |
-| 47 | [FT-061](#ft-061--audit_log-json-columns-text--jsonb) | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 48 | [FT-018](#ft-018--depth-control-for-side-views) | Depth control for side views | E2 | P3 | To do |
+| 30 | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | To do |
+| 31 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
+| 32 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
+| 33 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
+| 34 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
+| 35 | [FT-030](#ft-030--stripe-plans--usage-limits) | Stripe plans + usage limits | E4 | P3 | To do |
+| 36 | [FT-032](#ft-032--gedcom-7--pdf-export) | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 37 | [FT-040](#ft-040--comments) | Comments | E5 | P3 | To do |
+| 38 | [FT-041](#ft-041--live-presence--websocket-updates) | Live presence / WebSocket updates | E5 | P3 | To do |
+| 39 | [FT-050](#ft-050--how-are-we-related-calculator) | "How are we related?" calculator | E6 | P3 | To do |
+| 40 | [FT-051](#ft-051--memory-prompts) | Memory prompts | E6 | P3 | To do |
+| 41 | [FT-052](#ft-052--photo-face-tagging-suggestions) | Photo face-tagging suggestions | E6 | P3 | To do |
+| 42 | [FT-053](#ft-053--birthday--anniversary-reminders) | Birthday / anniversary reminders | E6 | P3 | To do |
+| 43 | [FT-054](#ft-054--fan-hourglass-timeline-map-views) | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 44 | [FT-055](#ft-055--printpdf-charts-and-photo-books) | Print/PDF charts and photo books | E6 | P3 | To do |
+| 45 | [FT-017](#ft-017--row-level-security-on-tree_id) | Row-level security on `tree_id` | E2 | P3 | To do |
+| 46 | [FT-061](#ft-061--audit_log-json-columns-text--jsonb) | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 47 | [FT-018](#ft-018--depth-control-for-side-views) | Depth control for side views | E2 | P3 | To do |
 | — | [FT-119](#ft-119--native-desktop-host-signed-in-shared-client) | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | [FT-124](#ft-124--roll-out-the-login-theme-to-an-existing-keycloak-realm) | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | [FT-125](#ft-125--validate-themed-sign-in-on-android) | Validate themed sign-in on Android | E3 | P2 | Draft |
@@ -118,6 +117,7 @@
 | — | [FT-137](#ft-137--view-and-edit-a-persons-name-history) | View and edit a person's name history | E10 | P2 | Draft |
 | — | [FT-138](#ft-138--find-and-merge-people-across-historical-names) | Find and merge people across historical names | E10 | P2 | Draft |
 | — | [FT-139](#ft-139--preserve-name-history-through-gedcom-import-and-export) | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
+| — | [FT-159](#ft-159--choose-system-light-or-dark-appearance) | Choose System, Light or Dark appearance | E13 | P3 | Draft |
 
 Keep this table, counts, story details and epic summary in sync in the same commit.
 Track work here using FT IDs. Do not create or maintain GitHub issues. Existing issue
@@ -129,8 +129,10 @@ Entries appear newest first. The backlog and database design are maintained in p
 
 ## 2026-12-29 — Plan E13 user profile and account settings
 
-- Scheduled [FT-158 through FT-161](#e13--user-profile-and-account-settings) as P2 for
-  web, Android and iOS. GEDCOM import and later work move down four places together.
+- Scheduled [FT-158, FT-160 and FT-161](#e13--user-profile-and-account-settings) as P2 for
+  web, Android and iOS. GEDCOM import and later work move down three places together.
+- Deferred [FT-159](#ft-159--choose-system-light-or-dark-appearance) at the user's request.
+  Its acceptance criteria remain available for a future enhancement.
 - Moved the linked status table to the top. The delivery log is the sole tracker
   for epics and stories. Pull requests remain the review process.
 - Checked the rendered board, totals, story links, queue positions and dependencies.
@@ -5080,8 +5082,8 @@ open at that time and proposes acceptance criteria for thirteen placeholders.
 
 **Delivery order**
 
-E13 occupies #29–#32. GEDCOM preview, new tree and merge follow
-at #33–#35, before FT-030 (#36). FT-118 keeps #25 but is blocked on a Mac. Its device work is
+E13 occupies #29–#31. GEDCOM preview, new tree and merge follow
+at #32–#34, before FT-030 (#35). FT-118 keeps #25 but is blocked on a Mac. Its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
 subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
 and FT-124 remain unscheduled drafts, deferred by the user. Later placeholder slots
@@ -5119,7 +5121,7 @@ until their stories identify a concrete need.
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-152 done, FT-153–FT-155 are #22–#24 |
-| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | To do — FT-158–FT-161 at #29–#32 before GEDCOM import |
+| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | FT-158, FT-160 and FT-161 at #29–#31 before GEDCOM import. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -5398,13 +5400,13 @@ Invitations by email or link.
 
 #### FT-017 — Row-level security on `tree_id`
 
-`To do · P3 · #46` — the defense-in-depth
+`To do · P3 · #45` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
 
 #### FT-018 — Depth control for side views
 
-`To do · P3 · #48` — a "generations up" control
+`To do · P3 · #47` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -5532,7 +5534,7 @@ Use the presigned-URL flow from FT-008.
 
 Open the product to the public.
 
-`To do · P3 · #36`
+`To do · P3 · #35`
 
 #### GEDCOM import
 
@@ -5540,17 +5542,17 @@ Import is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
   The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
-  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (now #33–#35 after Bloodline and E13),
+  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (now #32–#34 after Bloodline and E13),
   after the relationship milestone and before billing. Parent-specific mapping is
   refined against the FT-111 contract; settled import product choices are not reopened.
 
 #### FT-032 — GEDCOM 7 / PDF export
 
-`To do · P3 · #37`
+`To do · P3 · #36`
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`To do · P3 · #33 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+`To do · P3 · #32 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
 parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
@@ -5649,7 +5651,7 @@ rendered test of the report.
 
 #### FT-127 — Import a GEDCOM file as a new tree
 
-`To do · P3 · #34 · E4` · **Depends on:** FT-031.
+`To do · P3 · #33 · E4` · **Depends on:** FT-031.
 
 **User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
 my own, with its people, families, facts and sources.
@@ -5683,7 +5685,7 @@ completely, audit and activity entries; a client test from preview to the opened
 
 #### FT-128 — Merge a GEDCOM file into an existing tree
 
-`To do · P3 · #35 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+`To do · P3 · #34 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
 
 **User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
 already there are recognised and filled in from the file, and the rest are added, without
@@ -5819,41 +5821,41 @@ duplicates.
 
 Attach comments to a person, event or photo.
 
-`To do · P3 · #38`
+`To do · P3 · #37`
 
 #### FT-041 — Live presence / WebSocket updates
 
 Collaborators see each other’s edits without refreshing.
 
-`To do · P3 · #39`
+`To do · P3 · #38`
 
 ### E6 — Phase 6: Delight
 
 #### FT-050 — "How are we related?" calculator
 
-`To do · P3 · #40`
+`To do · P3 · #39`
 
 #### FT-051 — Memory prompts
 
 Text and voice answers are added to a person's bio.
 
-`To do · P3 · #41`
+`To do · P3 · #40`
 
 #### FT-052 — Photo face-tagging suggestions
 
-`To do · P3 · #42`
+`To do · P3 · #41`
 
 #### FT-053 — Birthday / anniversary reminders
 
-`To do · P3 · #43`
+`To do · P3 · #42`
 
 #### FT-054 — Fan, hourglass, timeline, map views
 
-`To do · P3 · #44`
+`To do · P3 · #43`
 
 #### FT-055 — Print/PDF charts and photo books
 
-`To do · P3 · #45`
+`To do · P3 · #44`
 
 ### E7 — Hardening & housekeeping
 
@@ -6021,7 +6023,7 @@ The remaining E7 stories cover server reliability, security and maintenance.
 
 Migrate `audit_log.before_json` and `after_json` from `text` to `jsonb`.
 
-`To do · P3 · #47` — once something actually needs to query into them (deferred
+`To do · P3 · #46` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 
 #### FT-062 — Decide which citation source types come first
@@ -7771,8 +7773,9 @@ Sign out. The app always uses light colors.
 **Delivery order**
 
 Start with [Settings and date format](#ft-158--open-settings-from-the-account-menu)
-at #29. Appearance, password change and profile editing each build on that screen
-and can be verified separately. All four stories are scheduled before GEDCOM import.
+at #29. Password change follows at #30 and profile editing at #31, before GEDCOM
+import. The app keeps its current light theme. Appearance controls are deferred
+and do not block any of these stories.
 
 **Shared acceptance criteria**
 
@@ -7822,8 +7825,8 @@ The existing *Show dates* toggle stays with the tree.
 
 #### FT-159 — Choose System, Light or Dark appearance
 
-- **Priority** P2
-- **Status** To do · #30 · E13
+- **Priority** P3
+- **Status** Draft · E13 · Deferred for a future enhancement, unscheduled
 - **Depends on** FT-158
 - **Story** As a user who switches devices, I want to choose how the app looks, so I can read the tree comfortably without configuring every device separately.
 
@@ -7848,7 +7851,7 @@ The existing *Show dates* toggle stays with the tree.
 #### FT-160 — Change my password from Settings
 
 - **Priority** P2
-- **Status** To do · #31 · E13
+- **Status** To do · #30 · E13
 - **Depends on** FT-158, FT-003 (Keycloak identity)
 - **Story** As a signed-in user, I want to go straight to the password change form, so I can replace a password I no longer trust without searching through account administration pages.
 
@@ -7869,7 +7872,7 @@ The existing *Show dates* toggle stays with the tree.
 #### FT-161 — Edit my account name and email through Keycloak
 
 - **Priority** P2
-- **Status** To do · #32 · E13
+- **Status** To do · #31 · E13
 - **Depends on** FT-158, FT-003 (Keycloak identity)
 - **Story** As a returning user, I want to correct my account name and email, so I can keep my contact details current without losing access to my trees.
 
