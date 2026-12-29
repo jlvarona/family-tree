@@ -30,22 +30,29 @@ Status: done; client only, no API or schema change.
   link changed to Step, then *Bloodline* opened offline) and `BloodlineRenderTest` (the drawn line of
   the cousins' stepchild in pixels, both relationships in family details, notice, empty message, panel
   button, Spanish). Six deliberate faults each fail at least one test.
-  Shared client tests (JVM 631, JS and Wasm 457 each, Android host 468) and the Android debug build pass.
+  Shared client tests (JVM 633, JS and Wasm 459 each, Android host 470) and the Android debug build pass.
   On the local stack with a blended family, Chrome: the lines, family details, the panel button,
   Back, a fresh load, and a partner who isn't a blood relative saved but not drawn, as the editor says.
   Android emulator (Pixel 9 Pro XL): the same view from the panel, and again offline after a restart.
 - **PR #101 review:**
   - *Lines.* A child of one partner standing right under the couple's dot had a line that ran into the
-    couple's, as if both were the parents. The bars' heights are now chosen so that no child's line runs
-    along the drop of parents who aren't theirs, and a parent's drop moves along their card when no order
-    of heights is enough. This also covers one partner's children with someone outside the view, who had
-    the same problem. Tests cover every mix of up to five children of each kind.
+    couple's, as if both were the parents. So did a child recorded in two families (second review), which
+    joined a half-sibling to the wrong couple, and neighbouring families whose lines overlap: 3 to 14%
+    of random test trees had such a line. Now the overlapping bars of a whole generation each have
+    their own height, in an order that keeps every child's line off the drop of parents who aren't
+    theirs; a parent's drop moves along their card when no order is enough; and a child with lines from
+    two sets of parents has a separate entry for each. Tests follow every drawn line of every family, for
+    every mix of up to five children of each kind and for 400 random families.
+  - *Speed.* Keeping lines apart no longer scans every person for every family: on 8,191 people the
+    whole *Bloodline* layout takes about 50 ms on the JVM, from about 140 ms.
   - *Messages.* In a short window the messages above the tree could take the whole canvas. They now leave
     it 96 dp and scroll in what remains (one line at least), also with Page Up and Page Down; this goes
     for every branch view. Rendered tests at 600 × 320 and 600 × 360 dp check *Fit*, the whole card and
     that both messages can be reached. Chrome and the emulator weren't walked through again.
-- **Known limit:** when a child is drawn a generation lower than a sibling and right below them, the
-  line passes behind the sibling's card, as in the whole tree.
+- **Known limits:** when a child is drawn a generation lower than a sibling and right below them, the
+  line passes behind the sibling's card, as in the whole tree. Lines can also touch when a couple is
+  drawn across two generations because their records fit no rows (a partner of both a parent and that
+  parent's child). The other views keep their layout, where neighbouring families' lines can overlap.
 - **Not verified:** iOS (not compiled; no Mac) and a physical phone.
 
 ## 2026-12-28 — FT-156 Resolve a person's blood relatives

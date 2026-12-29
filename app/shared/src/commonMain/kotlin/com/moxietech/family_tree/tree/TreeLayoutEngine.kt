@@ -109,15 +109,15 @@ object TreeLayoutEngine {
      */
     const val REPEATED_PARTNER_GAP = 10f
 
-    /** FT-157: between the bars of children who start from different parents of one couple. */
-    private const val ONE_PARENT_BAR_GAP = 16f
-
-    /** FT-157: the height those bars share, and how many fit in it (three partners in a chain need five). */
+    /** FT-157: between two bars of one generation in *Bloodline*, unless [BAR_SPREAD] has to hold more of them. */
+    private const val BAR_GAP = 16f
     private const val BAR_SPREAD = 52f
-    private const val MAX_BAR_HEIGHTS = 5
 
-    /** FT-157: lines of different parents' children running side by side closer than this look like one. */
+    /** FT-157: lines running side by side closer than this look like one. */
     private const val LINE_CLEARANCE = 12f
+
+    /** FT-157: between the lines of different parents into one child's card (a 24 dp target each). */
+    private const val ENTRY_GAP = 24f
 
     fun layout(slice: GraphSlice, config: LayoutConfig = LayoutConfig()): TreeLayout {
         val ids = slice.personIds.distinct()
@@ -388,8 +388,9 @@ object TreeLayoutEngine {
 
     /**
      * The children of one family ([union]) whose lines start from the same [parents]: a drop from
-     * ([x], [y]) to a bar at [barY], then a line down to the top of each child's card ([tops]). The
-     * drop may move up to [slide] sideways (along a parent's card; a couple's stays at its dot).
+     * ([x], [y]) to a bar at [barY], then a line down to each child's card ([tops], where it meets
+     * the card). The drop may move up to [slide] sideways (along a parent's card; a couple's stays
+     * at its dot).
      */
     private data class ChildGroup(
         val union: Int,
@@ -401,47 +402,75 @@ object TreeLayoutEngine {
         val barY: Float,
         val slide: Float,
     ) {
-        /** Whether one of this group's lines to a child runs along the drop of [other] parents, so they would look joined. */
-        fun runsAlongDropOf(other: ChildGroup): Boolean = parents != other.parents && tops.any { (childX, childY) ->
-            abs(childX - other.x) < LINE_CLEARANCE && maxOf(barY, other.y) < minOf(childY, other.barY)
+        val left = minOf(x, tops.minOf { it.first })
+        val right = maxOf(x, tops.maxOf { it.first })
+
+        fun overlaps(other: ChildGroup) = left < other.right + LINE_CLEARANCE && other.left < right + LINE_CLEARANCE
+
+        /** Whether one of the lines to a child would run along the drop of [other] parents, if this bar were the higher one. */
+        fun standsUnder(other: ChildGroup) = parents != other.parents && tops.any { abs(it.first - other.x) < LINE_CLEARANCE }
+    }
+
+    /**
+     * FT-157 (PR #101 review): gives a child with lines from several sets of parents (recorded in
+     * two families) a separate entry for each, left to right as the lines come, so they never join.
+     */
+    private fun separateEntries(groups: List<ChildGroup>, slide: Float): List<ChildGroup> {
+        val entries = HashMap<Int, LinkedHashSet<Set<Int>>>()
+        for (group in groups.sortedBy { it.x }) for (child in group.children) entries.getOrPut(child.child) { LinkedHashSet() } += group.parents
+        return groups.map { group ->
+            group.copy(
+                tops = group.children.zip(group.tops) { child, (x, y) ->
+                    val own = entries.getValue(child.child)
+                    val gap = if (own.size < 2) 0f else minOf(ENTRY_GAP, 2 * slide / (own.size - 1))
+                    x + (own.indexOf(group.parents) - (own.size - 1) / 2f) * gap to y
+                },
+            )
         }
     }
 
     /**
-     * FT-157 (PR #101 review): keeps a child's line out of the drop of parents who aren't theirs.
-     * [groups] hang from one couple or chain of partners, in one family or several (a child of only
-     * one of them, whoever the other parent is). Each set of parents gets its own bar height, in an
-     * order that keeps the lines apart; only if there is none, a parent's drop moves along their
-     * card. The couple's bar is then on top, so that nothing reaches their drop, which can't move.
+     * FT-157 (PR #101 review): sets the bars' heights so that nobody's line runs into the lines of
+     * parents who aren't theirs. Among the [groups] of one generation, those that share some width
+     * are stacked together, each on a height of its own where they overlap.
      */
-    private fun separate(groups: List<ChildGroup>): List<ChildGroup> {
-        val parents = groups.sortedBy { it.x }.map { it.parents }.distinct()
-        if (parents.size < 2) return groups
-        // A longer chain has no room for them all: each family keeps at least its own lines apart.
-        if (parents.size > MAX_BAR_HEIGHTS) return groups.groupBy { it.union }.values.flatMap(::separate)
-        val gap = minOf(ONE_PARENT_BAR_GAP, BAR_SPREAD / (parents.size - 1))
-        fun stacked(order: List<Set<Int>>) = groups.map { it.copy(barY = it.barY + (order.indexOf(it.parents) - (order.size - 1) / 2f) * gap) }
-        // Left parent, couple, right parent comes first: the fewest crossings when their children stand in that order too.
-        permutations(parents).map(::stacked).firstOrNull { all -> all.none { a -> all.any { b -> a.runsAlongDropOf(b) } } }?.let { return it }
-        val result = ArrayList<ChildGroup>()
-        for (group in stacked(parents.sortedByDescending { it.size }).sortedBy { it.barY }) {
-            val steps = (0..(group.slide / LINE_CLEARANCE).toInt()).flatMap { listOf(it * LINE_CLEARANCE, -it * LINE_CLEARANCE) }
-            result += steps.map { group.copy(x = group.x + it) }.firstOrNull { moved -> result.none { it.runsAlongDropOf(moved) } } ?: group
+    private fun separate(groups: List<ChildGroup>): List<ChildGroup> = groups.groupBy { it.barY }.values.flatMap { row ->
+        val stacks = ArrayList<ArrayList<ChildGroup>>()
+        var right = Float.NEGATIVE_INFINITY
+        for (group in row.sortedBy { it.left }) {
+            if (group.left >= right + LINE_CLEARANCE) stacks += ArrayList<ChildGroup>()
+            stacks.last() += group
+            right = maxOf(right, group.right)
         }
-        return result
+        stacks.flatMap(::stack)
     }
 
-    private fun <T> permutations(items: List<T>): List<List<T>> =
-        if (items.size < 2) listOf(items) else items.flatMap { first -> permutations(items - first).map { listOf(first) + it } }
-
-    /** Numbers the chains of partners drawn together, so that families sharing one are laid out as one. */
-    private fun chainOf(unions: List<LayoutUnion>, n: Int): IntArray {
-        val chain = IntArray(n) { it }
-        for (union in unions) {
-            val joined = union.partners.map { chain[it] }.toSet()
-            for (p in 0 until n) if (chain[p] in joined) chain[p] = joined.min()
+    /**
+     * Stacks overlapping bars from the top down. A bar goes above another when its parents' drop
+     * would meet the other's line to a child; left to right otherwise, for the fewest crossings.
+     * When two would each have to be above the other, the one placed later moves its drop along the
+     * parent's card, so couples, whose drops can't move, go first.
+     */
+    private fun stack(groups: List<ChildGroup>): List<ChildGroup> {
+        if (groups.size < 2) return groups
+        val waiting = groups.sortedBy { it.x }.toMutableList()
+        val blockers = waiting.associateWith { group -> waiting.filter { it !== group && group.standsUnder(it) }.toMutableList() }
+        val couples = groups.filter { it.slide == 0f }
+        val placed = ArrayList<Pair<ChildGroup, Int>>()
+        while (waiting.isNotEmpty()) {
+            val next = waiting.minWith(compareBy({ g -> blockers.getValue(g).count { it.slide == 0f } }, { g -> blockers.getValue(g).size }))
+            waiting -= next
+            blockers.values.forEach { it -= next }
+            val steps = (0..(next.slide / LINE_CLEARANCE).toInt()).flatMap { listOf(it * LINE_CLEARANCE, -it * LINE_CLEARANCE) }
+            val group = steps.map { if (it == 0f) next else next.copy(x = next.x + it) }.firstOrNull { moved ->
+                placed.none { (above, _) -> above.standsUnder(moved) } &&
+                    couples.none { it.parents != moved.parents && abs(it.x - moved.x) < LINE_CLEARANCE }
+            } ?: next
+            placed += group to (placed.filter { (above, _) -> above.overlaps(group) }.maxOfOrNull { it.second + 1 } ?: 0)
         }
-        return chain
+        val last = placed.maxOf { it.second }
+        val gap = if (last == 0) 0f else minOf(BAR_GAP, BAR_SPREAD / last)
+        return placed.map { (group, height) -> group.copy(barY = group.barY + (height - last / 2f) * gap) }
     }
 
     private fun connectors(
@@ -480,8 +509,8 @@ object TreeLayoutEngine {
         }
         val hung = unions.flatMapIndexed { u, union ->
             val anchor = anchors[u]
-            // Small per-union offset so two families' bars on one generation don't merge.
-            val barOffset = config.levelGap / 2 + ((u % 3) - 1) * 6f
+            // Small per-union offset so two families' bars on one generation don't merge (*Bloodline* sets them below).
+            val barOffset = config.levelGap / 2 + if (biologicalLines) 0f else ((u % 3) - 1) * 6f
             union.children.filter { linkKey(u, it.child) !in broken }.groupBy { it.from.toSet() }.map { (from, children) ->
                 val tops = children.map { placed[it.child] }.map { it.x + w / 2 to it.y }
                 val slide = if (from.size == 1) w / 2 - LINE_CLEARANCE else 0f
@@ -494,12 +523,7 @@ object TreeLayoutEngine {
                 }
             }
         }
-        val groups = if (biologicalLines) {
-            val chain = chainOf(unions, placed.size)
-            hung.groupBy { chain[it.parents.first()] }.values.flatMap(::separate)
-        } else {
-            hung
-        }.groupBy { it.union }
+        val groups = (if (biologicalLines) separate(separateEntries(hung, w / 2 - LINE_CLEARANCE)) else hung).groupBy { it.union }
         return unions.mapIndexed { u, union ->
             val anchor = anchors[u]
             val own = groups[u].orEmpty()
@@ -511,10 +535,11 @@ object TreeLayoutEngine {
                 val minX = minOf(group.x, group.tops.minOf { it.first })
                 val maxX = maxOf(group.x, group.tops.maxOf { it.first })
                 if (maxX > minX) lines += Segment(minX, group.barY, maxX, group.barY)
-                group.children.forEach { (c, from, link) ->
+                group.children.forEachIndexed { k, (c, from, link) ->
                     val child = placed[c]
+                    val (x, y) = group.tops[k]
                     val drawn = if (biologicalLines) ChildLink(link.parents.filterKeys { parent -> from.any { ids[it] == parent } }) else link
-                    childLinks += PlacedChildLink(union.id, child.personId, link, Segment(child.x + w / 2, group.barY, child.x + w / 2, child.y), union.allPartners, drawn)
+                    childLinks += PlacedChildLink(union.id, child.personId, link, Segment(x, group.barY, x, y), union.allPartners, drawn)
                 }
             }
             // A single parent's dot stays on their drop, also when that moved.

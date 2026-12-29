@@ -1,11 +1,13 @@
 package com.moxietech.family_tree.tree
 
+import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.childWith
 import com.moxietech.family_tree.graph
 import com.moxietech.family_tree.placeholder
 import com.moxietech.family_tree.union
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -37,6 +39,44 @@ class BloodlineViewTest {
         val reached = all.filter { (it.x1 == from.first && it.y1 == from.second) }.toMutableSet()
         while (reached.addAll(all.filter { s -> s !in reached && reached.any { joined(it, s) } })) Unit
         return lineOf(union, child).line in reached
+    }
+
+    /**
+     * Follows every drawn line of every family, as the eye does, from each place where children's
+     * lines start (a card or a couple's dot) and returns the children reached from starts that
+     * aren't their own, as "child from parents". Lines that only cross are not joined.
+     */
+    private fun TreeLayout.misleading(): List<String> {
+        class Line(val s: Segment, val parents: Set<String>, val child: String?)
+        // Each child's line belongs to the parents it is drawn for; a drop and its bar to those of the child line touching it.
+        val lines = ArrayList<Line>()
+        val starts = HashMap<Set<String>, MutableList<Segment>>()
+        for (family in families) {
+            for ((parents, links) in family.children.groupBy { it.drawn.parents.keys.filter { p -> p in family.partnerIds }.toSet() }) {
+                val barY = links.first().line.y1
+                links.forEach { lines += Line(it.line, parents, it.childId) }
+                // Bars of one family that don't overlap may share a height, so take the one over these children.
+                val x = links.first().line.x1
+                val bar = family.lines.singleOrNull { it != family.partnerLine && it.y1 == barY && it.y2 == barY && x in it.x1..it.x2 }
+                val drop = family.lines.single { it.x1 == it.x2 && it.y2 == barY && it.x1 in (bar?.x1 ?: x)..(bar?.x2 ?: x) }
+                val own = listOfNotNull(bar, drop)
+                own.forEach { lines += Line(it, parents, null) }
+                starts.getOrPut(parents) { ArrayList() } += drop
+            }
+        }
+        fun on(s: Segment, x: Float, y: Float) = x in minOf(s.x1, s.x2) - 1f..maxOf(s.x1, s.x2) + 1f && y in minOf(s.y1, s.y2) - 0.01f..maxOf(s.y1, s.y2) + 0.01f
+        fun joined(a: Segment, b: Segment) = on(a, b.x1, b.y1) || on(a, b.x2, b.y2) || on(b, a.x1, a.y1) || on(b, a.x2, a.y2)
+        val wrong = ArrayList<String>()
+        for ((parents, from) in starts) {
+            val reached = lines.filter { it.s in from }.toMutableSet()
+            val pending = ArrayDeque(reached)
+            while (pending.isNotEmpty()) {
+                val line = pending.removeFirst()
+                lines.forEach { if (it !in reached && joined(it.s, line.s)) { reached += it; pending += it } }
+            }
+            reached.filter { it.child != null && it.parents != parents }.forEach { wrong += "${it.child} from $parents" }
+        }
+        return wrong
     }
 
     // Ana and Luis; Ana's stepchild Teo (Luis's by blood) and their own Eva. Rosa is Luis's first partner.
@@ -280,5 +320,79 @@ class BloodlineViewTest {
         assertEquals(listOf("ana"), slice.personIds)
         assertTrue(slice.unions.isEmpty())
         assertEquals(2, slice.notSpecifiedLinks)
+    }
+
+    @Test
+    fun aChildRecordedInTwoFamiliesHasALineOfTheirOwnFromEach() {
+        // PR #101 review: Teo is Luis and Rosa's, and also recorded with Luis and his stepmother Ana, whose Eva is Luis's.
+        for (order in listOf(listOf("ana", "luis", "rosa"), listOf("ana", "rosa", "luis"))) {
+            val g = blended.copy(people = blended.people.sortedBy { order.indexOf(it.id) })
+            val layout = TreeLayoutEngine.layout(TreeSlicer.bloodline(g, "teo"))
+            assertEquals(emptyList(), layout.misleading(), "$order")
+            val (one, other) = listOf("LR", "AL").map { layout.lineOf(it, "teo").line }
+            assertTrue(abs(one.x2 - other.x2) >= 24f, "two lines into Teo's card: $one, $other")
+            val card = layout.card("teo")
+            assertTrue(listOf(one, other).all { it.x2 in card.x..card.x + config.cardWidth && it.y2 == card.y })
+        }
+        // Neither family says it all: Kid is Ana's in one and Beto's in the other, each with a child of their own.
+        val apart = graph(
+            listOf("gran", "ana", "beto", "a", "kid", "b"),
+            union("G", "gran", null, "ana", "beto"), union("A", "ana", "x", "a", "kid"), union("B", "beto", "y", "kid", "b"),
+        )
+        assertEquals(emptyList(), TreeLayoutEngine.layout(TreeSlicer.bloodline(apart, "gran")).misleading())
+    }
+
+    @Test
+    fun noLineLeadsToSomeoneElsesChildInAnyFamily() {
+        // Random families, always the same ones: second partners, stepchildren, children recorded twice, couples of relatives.
+        val random = Random(11)
+        var checked = 0
+        repeat(400) { round ->
+            val (g, root) = randomFamily(random, relatives = round % 2 == 0)
+            val layout = TreeLayoutEngine.layout(TreeSlicer.bloodline(g, root))
+            // Records that can't be put in rows (a partner of both a parent and their child) may still have touching lines.
+            val rows = layout.people.associate { it.personId to it.generation }
+            if (layout.families.any { family -> family.partnerIds.map(rows::get).distinct().size > 1 }) return@repeat
+            checked++
+            assertEquals(emptyList(), layout.misleading(), "round $round, bloodline of $root")
+        }
+        assertTrue(checked > 380, "$checked")
+    }
+
+    private fun randomFamily(random: Random, relatives: Boolean): Pair<TreeGraphDto, String> {
+        val people = mutableListOf("g0", "g1")
+        val unions = ArrayList<UnionDto>()
+        fun someone() = "p${people.size}".also { people += it }
+        var generation = List(random.nextInt(2, 5)) { someone() }
+        unions += generation.fold(union("U0", "g0", "g1")) { u, child -> u.with(child, "g0" to "BIRTH", "g1" to "BIRTH") }
+        repeat(2) {
+            val next = ArrayList<String>()
+            val left = generation.toMutableList()
+            while (left.isNotEmpty()) {
+                val a = left.removeAt(0)
+                val b = if (relatives && left.isNotEmpty() && random.nextInt(4) == 0) left.removeAt(random.nextInt(left.size)) else someone()
+                val children = List(random.nextInt(0, 4)) { someone() }
+                unions += children.fold(union("U${unions.size}", a, b)) { u, child ->
+                    val kind = random.nextInt(5)
+                    u.with(child, a to if (kind == 4) "STEP" else "BIRTH", b to if (kind == 3) "STEP" else "BIRTH")
+                }
+                next += children
+                if (random.nextInt(3) == 0) {
+                    val x = someone()
+                    val more = List(random.nextInt(0, 3)) { someone() }
+                    val second = more.fold(union("U${unions.size}", a, x)) { u, child -> u.with(child, a to "BIRTH", x to "BIRTH") }
+                    unions += children.filter { random.nextInt(3) == 0 }.fold(second) { u, child -> u.with(child, a to "BIRTH", x to "STEP") }
+                    next += more
+                }
+            }
+            generation = next
+        }
+        // Someone and a relative or in-law of any other generation, but never their own ancestor.
+        fun ancestors(id: String): Set<String> = unions.filter { u -> u.children.any { it.childId == id } }.flatMap { it.partners() }.flatMap { ancestors(it) + it }.toSet()
+        if (relatives) {
+            val (a, b) = people.shuffled(random)
+            if (a !in ancestors(b) && b !in ancestors(a)) unions += union("M", a, b).with(someone(), a to "BIRTH", b to "BIRTH")
+        }
+        return graph(people.shuffled(random), *unions.toTypedArray()) to people.random(random)
     }
 }
