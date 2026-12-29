@@ -23,11 +23,18 @@ Status: done; client only, no API or schema change.
 - **Steady zoom.** The buttons and the reset keep the middle of the canvas in place, a pinch the point
   between the fingers (and it follows them when they move together). FT-150's visibility limit wins.
 - **Defaults, not user decisions:** below 50% the buttons go in steps of 1.5×; lines and borders keep
-  their 50% thickness on screen; in a canvas too short for a column the zoom controls are a row.
+  their 50% thickness on screen; in a canvas too short for a column the zoom controls are a row, or
+  two by two where the side panel leaves too little width for that.
+- **PR #99 review, fixed.** In a short window with the side panel open (600 × 360, or 640 × 360 with
+  the relationship editor) the row of zoom controls was wider than the canvas, so *Fit* and the reset
+  shrank to nothing. The controls now go two by two there, with a smaller margin, and every button
+  stays at least 48 dp wide. A button also keeps the keyboard focus when the arrangement changes.
+  Rendered through the whole screen at five window sizes, with the panel and with the editor, in
+  English and Spanish; the new tests fail on the code before the fix.
 - **Verification.** `TreeFitTest` and `TreeZoomTest` (calculations) and `TreeFitRenderTest` (rendered:
   small, wide and tall trees, each control, a pinch, the visibility limit, *Fit* during a move to a
   person). Eight deliberate faults (among them the controls' corner, the middle, the fingers' point, the
-  smallest zoom and what screen readers hear) each fail at least one test. Shared JVM (600), Wasm and JS (437 each) and Android host (448) tests and the
+  smallest zoom and what screen readers hear) each fail at least one test. Shared JVM (602), Wasm and JS (437 each) and Android host (448) tests and the
   Android debug build pass. On a disposable stack, Chrome: *Fit* on 23 and 59 people, +, reset, the
   wheel stopping at the fit level, hiding the panel, *Fit* from the keyboard. Android emulator (Pixel 9
   Pro XL): *Fit* at 11%, plain cards with their names still read out, +, and a two-finger pinch.

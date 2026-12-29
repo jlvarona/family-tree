@@ -54,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -136,7 +137,7 @@ import androidx.compose.ui.unit.TextUnit
 import kotlinx.coroutines.CoroutineScope
 import family_tree.app.shared.generated.resources.zoom_fit
 import family_tree.app.shared.generated.resources.zoom_fit_label
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import family_tree.app.shared.generated.resources.zoom_in
 import family_tree.app.shared.generated.resources.zoom_out
 import family_tree.app.shared.generated.resources.zoom_reset
@@ -146,9 +147,13 @@ import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.ParentRelations
 import family_tree.app.shared.generated.resources.relation_to_parent
 
-/** FT-152: the gap between the zoom controls and the canvas's edges, and the height they need as a column. */
+/** FT-152: the gap between the zoom controls and the canvas's edges, and in a canvas too narrow for it. */
 private val CONTROLS_MARGIN = 16.dp
-private val CONTROLS_COLUMN_HEIGHT = 48.dp * 4 + CONTROLS_MARGIN * 2
+private val CONTROLS_TIGHT_MARGIN = 4.dp
+
+/** Material's smallest text button, and the smallest touch target. */
+private val ZOOM_BUTTON_WIDTH = 58.dp
+private val ZOOM_BUTTON_TOUCH = 48.dp
 
 /** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at 50% (FT-152: larger below it). */
 private const val ENDED_DOT_SIZE = 3f
@@ -455,7 +460,7 @@ internal fun TreeCanvas(
                 viewport.stopAnimations(scope)
                 viewport.fit()
             },
-            modifier = Modifier.align(Alignment.BottomEnd).onSizeChanged { viewport.controls = it }.padding(CONTROLS_MARGIN),
+            modifier = Modifier.align(Alignment.BottomEnd).onSizeChanged { viewport.controls = it },
         )
     }
 }
@@ -984,22 +989,56 @@ private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Mo
         ZoomButton(stringResource(Res.string.zoom_reset), "${(zoom * 100).roundToInt().coerceAtLeast(1)}%", 12.sp, enabled = zoom != 1f) { viewport.zoomTo(1f) }
         ZoomButton(stringResource(Res.string.zoom_fit_label), stringResource(Res.string.zoom_fit), 12.sp, enabled = true, onClick = onFit)
     }
-    BoxWithConstraints(modifier, contentAlignment = Alignment.BottomEnd) {
-        val frame = Modifier
-            .background(Palette.surface, RoundedCornerShape(10.dp))
-            .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp))
-        // In a short window (a phone on its side) a column would cut off its last button.
-        if (maxHeight + CONTROLS_MARGIN * 2 >= CONTROLS_COLUMN_HEIGHT) {
-            Column(frame, horizontalAlignment = Alignment.CenterHorizontally) { buttons() }
-        } else {
-            Row(frame, verticalAlignment = Alignment.CenterVertically) { buttons() }
+    BoxWithConstraints(modifier) {
+        val tight = maxWidth < CONTROLS_MARGIN * 2 + ZOOM_BUTTON_WIDTH * 2
+        ZoomButtonsLayout(
+            Modifier.padding(if (tight) CONTROLS_TIGHT_MARGIN else CONTROLS_MARGIN)
+                .background(Palette.surface, RoundedCornerShape(10.dp))
+                .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp)),
+            buttons,
+        )
+    }
+}
+
+/**
+ * FT-152: the four buttons as a column; in a canvas too short for it (a phone on its side) as a
+ * row, and when the side panel also leaves too little width for that, two by two. One layout, so
+ * a button keeps the keyboard focus when the arrangement changes.
+ */
+@Composable
+private fun ZoomButtonsLayout(modifier: Modifier, buttons: @Composable () -> Unit) {
+    Layout(buttons, modifier) { measurables, constraints ->
+        val width = measurables.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }
+        val height = maxOf(ZOOM_BUTTON_TOUCH.roundToPx(), measurables.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) })
+        val count = measurables.size
+        val columns = when {
+            height * count <= constraints.maxHeight -> 1
+            width * count <= constraints.maxWidth -> count
+            else -> 2
+        }
+        val rows = (count + columns - 1) / columns
+        val cellWidth = minOf(width, constraints.maxWidth / columns)
+        val cellHeight = minOf(height, constraints.maxHeight / rows)
+        val placeables = measurables.map { it.measure(Constraints(maxWidth = cellWidth, maxHeight = cellHeight)) }
+        layout(cellWidth * columns, cellHeight * rows) {
+            placeables.forEachIndexed { i, button ->
+                button.placeRelative(
+                    i % columns * cellWidth + (cellWidth - button.width) / 2,
+                    i / columns * cellHeight + (cellHeight - button.height) / 2,
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled, modifier = Modifier.semantics { contentDescription = label }) {
-        Text(text, fontSize = size)
+    TextButton(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.semantics { contentDescription = label },
+        contentPadding = PaddingValues(horizontal = 2.dp),
+    ) {
+        Text(text, fontSize = size, maxLines = 1, softWrap = false)
     }
 }

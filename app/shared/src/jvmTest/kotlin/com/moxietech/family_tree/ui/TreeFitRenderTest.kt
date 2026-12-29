@@ -106,7 +106,7 @@ class TreeFitRenderTest {
 
     @Test
     fun fitShowsEveryoneClearOfTheControlsFromAnywhere() {
-        for (canvas in listOf(DpSize(700.dp, 500.dp), DpSize(360.dp, 560.dp), DpSize(800.dp, 200.dp)))
+        for (canvas in listOf(DpSize(700.dp, 500.dp), DpSize(360.dp, 560.dp), DpSize(800.dp, 200.dp), DpSize(211.dp, 183.dp), DpSize(111.dp, 183.dp)))
             for ((tree, layout) in mapOf("wide" to wide, "tall" to tall)) for (start in listOf(0.3f, 1f, 1.5f)) runComposeUiTest {
                 size = canvas
                 val viewport = TreeViewport().apply { zoom = start }
@@ -115,9 +115,12 @@ class TreeFitRenderTest {
                 waitForIdle()
                 press(fit)
                 assertTrue(viewport.zoom < 0.5f, "$tree needs less than 50%")
-                val inside = Rect(20f, 12f, canvas.width.value - 20f, canvas.height.value - 12f)
+                // The margin is smaller in a small canvas.
+                val beside = minOf(20f, canvas.width.value / 8 - 1)
+                val above = if (canvas.height < 200.dp) 8f else 12f
+                val inside = Rect(beside, above, canvas.width.value - beside, canvas.height.value - above)
                 val controls = listOf("Zoom in", "Zoom out", "Reset zoom", fit).map { button(it).fetchSemanticsNode().boundsInRoot }
-                assertTrue(controls.all { it.width > 30f && it.height > 30f && it.bottom <= canvas.height.value }, "every button is whole: $controls")
+                assertTrue(controls.all { it.width >= 48f && it.height >= 40f && it.right <= canvas.width.value && it.bottom <= canvas.height.value }, "every button is whole: $controls")
                 layout.people.forEach { placed ->
                     val card = card(placed.personId)
                     assertTrue(inside.contains(card.topLeft) && inside.contains(card.bottomRight), "$tree in $canvas: ${placed.personId} at $card")
