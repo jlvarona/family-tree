@@ -9,6 +9,52 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-29 — FT-157 Bloodline view on the tree
+
+Status: done; client only, no API or schema change.
+
+- ***Bloodline*** is a view beside *Side*, with its *Bloodline of* picker and *Bloodline of [name]* in
+  the side panel. The view and the person are in the address; the person is centered.
+- **What is drawn.** Blood relatives only, by FT-156's rule. A child's line starts from their
+  biological parents alone: from the couple's dot when both are, or from that one parent's card, on
+  a bar of its own, when the other partner is a step or adoptive parent. Such a line is solid, with
+  no "Step" label; the panel and family details still show every relationship.
+- **One copy of the tree.** The app runs the rule on the tree it has loaded, so the people, the lines
+  and the count can't disagree, online or offline. It doesn't call FT-156's server read.
+- **Messages.** A notice counts the Not specified relationships left out, and someone without blood
+  relatives sees their own card and a message. English and Spanish (*Familia de sangre*).
+- **Defaults, not user decisions:** the Spanish name, and a blood relative's childless partnership with
+  someone who isn't one is not drawn.
+- **Verification.** `BloodlineViewTest` (people, couples, and which card each line really leads from),
+  controller tests (address, Back, a late *Side* answer, a retry), an offline test (the only biological
+  link changed to Step, then *Bloodline* opened offline) and `BloodlineRenderTest` (the drawn line of
+  the cousins' stepchild in pixels, both relationships in family details, notice, empty message, panel
+  button, Spanish). Six deliberate faults each fail at least one test.
+  Shared client tests (JVM 633, JS and Wasm 459 each, Android host 470) and the Android debug build pass.
+  On the local stack with a blended family, Chrome: the lines, family details, the panel button,
+  Back, a fresh load, and a partner who isn't a blood relative saved but not drawn, as the editor says.
+  Android emulator (Pixel 9 Pro XL): the same view from the panel, and again offline after a restart.
+- **PR #101 review:**
+  - *Lines.* A child of one partner standing right under the couple's dot had a line that ran into the
+    couple's, as if both were the parents. So did a child recorded in two families (second review), which
+    joined a half-sibling to the wrong couple, and neighbouring families whose lines overlap: 3 to 14%
+    of random test trees had such a line. Now the overlapping bars of a whole generation each have
+    their own height, in an order that keeps every child's line off the drop of parents who aren't
+    theirs; a parent's drop moves along their card when no order is enough; and a child with lines from
+    two sets of parents has a separate entry for each. Tests follow every drawn line of every family, for
+    every mix of up to five children of each kind and for 400 random families.
+  - *Speed.* Keeping lines apart no longer scans every person for every family: on 8,191 people the
+    whole *Bloodline* layout takes about 50 ms on the JVM, from about 140 ms.
+  - *Messages.* In a short window the messages above the tree could take the whole canvas. They now leave
+    it 96 dp and scroll in what remains (one line at least), also with Page Up and Page Down; this goes
+    for every branch view. Rendered tests at 600 × 320 and 600 × 360 dp check *Fit*, the whole card and
+    that both messages can be reached. Chrome and the emulator weren't walked through again.
+- **Known limits:** when a child is drawn a generation lower than a sibling and right below them, the
+  line passes behind the sibling's card, as in the whole tree. Lines can also touch when a couple is
+  drawn across two generations because their records fit no rows (a partner of both a parent and that
+  parent's child). The other views keep their layout, where neighbouring families' lines can overlap.
+- **Not verified:** iOS (not compiled; no Mac) and a physical phone.
+
 ## 2026-12-28 — FT-156 Resolve a person's blood relatives
 
 Status: done; `:core` and server only. No schema change, and nothing in the app uses it yet (FT-157).
@@ -4909,7 +4955,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (73)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (8)**
+**Done (74)** · **In progress (1)** · **To do (19)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -5000,7 +5046,7 @@ assigned and the optional partnership-link choice still open.
 | 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
 | — | FT-156 | Resolve a person's blood relatives | E2 | P2 | Done |
-| 28 | FT-157 | Bloodline view on the tree | E2 | P2 | To do |
+| — | FT-157 | Bloodline view on the tree | E2 | P2 | Done |
 | 29 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
 | 30 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
 | 31 | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
@@ -5046,7 +5092,7 @@ until their stories identify a concrete need.
 | --- | --- | --- | --- |
 | **E0** | Phase 1 server foundation | — | Done (2026-11-13) |
 | **E1** | Close out Phase 1 — Foundations | E0 | Done — all listed stories delivered |
-| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; Bloodline view: FT-156 (the rule and the read) done 2026-12-28, FT-157 (the view) is #28; FT-017/FT-018 deferred |
+| **E2** | Phase 2 — Branches and sharing | E1 | Core sharing delivered; Bloodline view: FT-156 (the rule and the read) and FT-157 (the view) done; FT-017/FT-018 deferred |
 | **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
@@ -5300,7 +5346,7 @@ that the route and `:core` agree on the same cases, for tenant isolation, a non-
 
 #### FT-157 — Bloodline view on the tree
 
-`To do · P2 · #28 · E2` · **Tracking:** [#94](https://github.com/jlvarona/family-tree/issues/94) · **Depends on:** FT-156; FT-151 (centering).
+`Done · P2 · E2` · **Tracking:** [#94](https://github.com/jlvarona/family-tree/issues/94) · **Depends on:** FT-156; FT-151 (centering).
 
 As a member, I choose *Bloodline* and a person, and see only the people related to them by blood.
 
@@ -5339,6 +5385,8 @@ late response and a retry; an offline test, including Bloodline viewed,
 the only biological link to a child changed to Step in Whole tree, then Bloodline opened offline
 (the child, their line and the count all follow the newer tree); rendered tests for the notice and the empty message.
 Chrome walkthrough with a blended family, and an Android check.
+
+**Outcome (2026-12-29):** built; see the session entry "FT-157 Bloodline view on the tree".
 
 ### E3 — Phase 3: Mobile
 

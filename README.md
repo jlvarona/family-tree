@@ -688,6 +688,9 @@ language settings and reload.
    Then select a child and use *Side of {parent}* under *Family sides* for each parent:
    each opens that parent's side with the child still selected (adoptive, step and
    foster parents are labelled and listed after birth parents).
+   Bloodline (FT-157): choose *Bloodline*, then a person in *Bloodline of* (or *Bloodline of
+   {name}* in the panel). Only blood relatives are drawn, each child under their biological
+   parents alone; a line above the tree counts the *Not specified* relationships left out.
    Activity (FT-016): as the owner add a person and link them as a child, then choose
    *Activity*. *Revert* the child link: the child leaves the tree's union and a new entry
    says it reverted an earlier one; *Revert* that entry to link the child again. Reverting

@@ -2145,6 +2145,67 @@ class FamilyTreeControllerTest {
         assertEquals(graphCalls, api.calls.count { it.startsWith("graph:") })
     }
 
+    // --- FT-157 bloodline ---------------------------------------------------------------
+
+    @Test
+    fun bloodlineKeepsItsPersonInTheUrlAndAsksTheServerForNothingMore() = runTest {
+        val controller = openTree()
+        controller.selectPerson("kid")
+        controller.showBloodlineOf("dad")
+        runCurrent()
+
+        assertEquals("/trees/$TREE_ID?view=bloodline&root=dad", bridge.url.substringAfter('#'))
+        val screen = controller.state.value.treeScreen!!
+        assertEquals("kid", screen.selectedPersonId)
+        assertEquals("dad" to CanvasMove.Kind.CENTER, screen.move?.let { it.personId to it.kind })
+        val calls = api.calls.toList()
+
+        controller.centerOn("mum")
+        runCurrent()
+        assertEquals("/trees/$TREE_ID?view=bloodline&root=mum", bridge.url.substringAfter('#'))
+        // Back: the earlier person, centered again.
+        bridge.changeHash("/trees/$TREE_ID?view=bloodline&root=dad")
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.BLOODLINE, "dad"), controller.state.value.route)
+        assertEquals("dad", controller.state.value.treeScreen?.move?.personId)
+        assertEquals(calls, api.calls.toList(), "worked out from the loaded tree")
+    }
+
+    @Test
+    fun aBranchAnswerArrivingInBloodlineIsDiscarded() = runTest {
+        val slow = CompletableDeferred<Unit>()
+        api.sideGates["mum"] = slow
+        api.sideIds["mum"] = listOf("mum", "kid")
+        val controller = openTree()
+        controller.centerOn("mum")
+        controller.showView(TreeViewKind.SIDE)
+        runCurrent()
+        controller.showView(TreeViewKind.BLOODLINE)
+        runCurrent()
+        slow.complete(Unit)
+        runCurrent()
+
+        assertNull(controller.state.value.treeScreen?.branch)
+        assertNull(controller.state.value.treeScreen?.branchKey)
+    }
+
+    @Test
+    fun aBookmarkedBloodlineThatCouldNotLoadIsRetried() = runTest {
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=bloodline&root=mum"
+        api.graphFailures += ApiFailure.UNAVAILABLE
+        val controller = controller()
+        signIn()
+        assertEquals(Loadable.Failed(ApiFailure.UNAVAILABLE), controller.state.value.treeScreen?.graph)
+
+        controller.retry()
+        runCurrent()
+
+        val screen = controller.state.value.treeScreen!!
+        assertEquals(TreeViewKind.BLOODLINE to "mum", screen.view to screen.rootPersonId)
+        assertIs<Loadable.Ready<*>>(screen.graph)
+        assertEquals("mum", screen.move?.personId, "still centered once it loads")
+    }
+
     private fun TestScope.openPersonPage(personId: String = "kid"): FamilyTreeController {
         bridge.url = "http://localhost:3000/#/trees/$TREE_ID/people/$personId"
         return controller().also { signIn() }

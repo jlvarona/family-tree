@@ -326,7 +326,7 @@ internal fun TreeCanvas(
                             }
                         }
                         family.children.forEach { link ->
-                            line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.link) })
+                            line(link.line, Palette.connector, stroke, dotted.takeIf { isDashedChildLine(link.drawn) })
                         }
                     }
                     // FT-147 (PR #80 review): a selected or targeted ended partnership keeps its dots,
@@ -692,11 +692,11 @@ internal data class ChildLineLabelSpec(val childId: String, val x: Float, val y:
 
 internal fun childLineLabels(layout: TreeLayout): List<ChildLineLabelSpec> =
     layout.families.flatMap { it.children }
-        .filter { isDashedChildLine(it.link) }
+        .filter { isDashedChildLine(it.drawn) }
         .groupBy { it.childId }
         .mapNotNull { (childId, links) ->
             val relations = links.flatMap { placed ->
-                val link = placed.link
+                val link = placed.drawn
                 val shared = link.sharedRelation?.takeIf { relation -> placed.parents.all { link.relationTo(it) == relation } }
                 if (shared != null) {
                     listOf(LineRelation(shared))

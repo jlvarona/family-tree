@@ -670,6 +670,13 @@ class FamilyTreeController(
         moveCanvas(parentId, CanvasMove.Kind.CENTER)
     }
 
+    /** FT-157 "Bloodline of [person]": their blood relatives, with the person centered and the selection kept. */
+    fun showBloodlineOf(personId: String) {
+        val screen = _state.value.treeScreen ?: return
+        navigate(Route.Tree(screen.treeId, TreeViewKind.BLOODLINE, personId))
+        moveCanvas(personId, CanvasMove.Kind.CENTER)
+    }
+
     /**
      * From a person page to the tree it belongs to, as it was left: the same view, root and place
      * (FT-151), with that person selected and brought into view only if hidden. A tree not
@@ -2394,7 +2401,8 @@ class FamilyTreeController(
     private fun loadBranch(instance: Long, force: Boolean) {
         val screen = currentScreen(instance) ?: return
         val root = screen.rootPersonId
-        if (screen.view == TreeViewKind.FULL || root == null) {
+        // FT-157: *Bloodline* is worked out from the bundle, so it asks for nothing.
+        if (screen.view == TreeViewKind.FULL || screen.view == TreeViewKind.BLOODLINE || root == null) {
             updateTreeScreen(instance) { it.copy(branch = null, branchKey = null) }
             return
         }
@@ -2410,7 +2418,7 @@ class FamilyTreeController(
                     TreeViewKind.ANCESTORS -> api.ancestors(screen.treeId, root)
                     TreeViewKind.DESCENDANTS -> api.descendants(screen.treeId, root)
                     TreeViewKind.SIDE -> api.side(screen.treeId, root, includePartners = true)
-                    TreeViewKind.FULL -> error("The whole tree has no branch to load")
+                    TreeViewKind.FULL, TreeViewKind.BLOODLINE -> error("This view has no branch to load")
                 }
                 people.map { it.id }.toSet()
             }

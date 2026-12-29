@@ -1,5 +1,12 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.border
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -85,7 +92,12 @@ import family_tree.app.shared.generated.resources.partners
 import family_tree.app.shared.generated.resources.private_detail
 import family_tree.app.shared.generated.resources.private_person
 import family_tree.app.shared.generated.resources.select_person_hint
+import family_tree.app.shared.generated.resources.bloodline_not_specified
+import family_tree.app.shared.generated.resources.bloodline_of
+import family_tree.app.shared.generated.resources.bloodline_of_person
+import family_tree.app.shared.generated.resources.branch_empty_bloodline
 import family_tree.app.shared.generated.resources.side_hint
+import family_tree.app.shared.generated.resources.view_bloodline
 import family_tree.app.shared.generated.resources.side_of
 import family_tree.app.shared.generated.resources.side_of_person
 import family_tree.app.shared.generated.resources.skipped_links
@@ -122,6 +134,7 @@ import family_tree.app.shared.generated.resources.notice_removal_queued
 import family_tree.app.shared.generated.resources.notice_relationship_saved
 import androidx.compose.ui.semantics.semantics
 import org.jetbrains.compose.resources.StringResource
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import family_tree.app.shared.generated.resources.back_to_trees
 
@@ -246,6 +259,7 @@ private fun TreeContent(
                     onOpen = if (editor == null) ({ controller.navigate(Route.Person(screen.treeId, it)) }) else null,
                     onCenter = controller::centerOn,
                     onSide = controller::showSideOf,
+                    onBloodline = controller::showBloodlineOf,
                     onMerge = if (viewer.canWrite && graph.people.size >= 2 && editor == null) ({ controller.startMerge(it) }) else null,
                     onRelationship = if (canEdit && editor == null) openEditor else null,
                     onFamily = if (editor == null) controller::openFamilyDetails else null,
@@ -409,9 +423,15 @@ private fun DatesChip(shown: Boolean, controller: FamilyTreeController) {
 
 @Composable
 private fun RootPicker(screen: TreeScreen, graph: TreeGraphDto, label: (PersonDto) -> String, controller: FamilyTreeController) {
-    // FT-015: in the side view the chosen person is the side's anchor.
+    // FT-015: in the side view the chosen person is the side's anchor; FT-157: the bloodline's too.
     Text(
-        stringResource(if (screen.view == TreeViewKind.SIDE) Res.string.side_of else Res.string.centered_on),
+        stringResource(
+            when (screen.view) {
+                TreeViewKind.SIDE -> Res.string.side_of
+                TreeViewKind.BLOODLINE -> Res.string.bloodline_of
+                else -> Res.string.centered_on
+            },
+        ),
         color = Palette.muted,
         fontSize = 13.sp,
     )
@@ -479,6 +499,10 @@ private fun rememberCanvasContent(screen: TreeScreen, graph: TreeGraphDto, peopl
     val root = screen.rootPersonId
     val slice: GraphSlice = when (screen.view) {
         TreeViewKind.FULL -> remember(graph) { TreeSlicer.full(graph) }
+        TreeViewKind.BLOODLINE -> {
+            if (root == null || root !in peopleById) return CanvasContent.ChooseRoot
+            remember(graph, root) { TreeSlicer.bloodline(graph, root) }
+        }
         else -> {
             if (root == null || root !in peopleById) return CanvasContent.ChooseRoot
             // FT-151: another root's people are never laid out (or centered on) for this one.
@@ -498,6 +522,44 @@ private fun rememberCanvasContent(screen: TreeScreen, graph: TreeGraphDto, peopl
     }
     val layout = remember(slice) { TreeLayoutEngine.layout(slice) }
     return remember(slice, layout) { CanvasContent.Ready(slice, layout) }
+}
+
+/** The height the messages above the canvas leave to it: room for the zoom controls and a card. */
+private val CANVAS_ROOM = 96.dp
+
+/** One line of a message, which stays in sight however short the window is. */
+private val NOTE_LINE = 28.dp
+
+/**
+ * The messages above the canvas (PR #101 review). In a short window they take only what
+ * [CANVAS_ROOM] leaves and scroll there, also with the keyboard, so the tree and its controls
+ * always have a place. [key]: what the messages are about; another one starts at the top.
+ */
+@Composable
+private fun CanvasNotes(key: Any?, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = remember(key) { ScrollState(0) }
+    var focused by remember { mutableStateOf(false) }
+    Box(
+        Modifier.layout { measurable, constraints ->
+            val room = if (constraints.hasBoundedHeight) {
+                (constraints.maxHeight - CANVAS_ROOM.roundToPx()).coerceAtLeast(NOTE_LINE.roundToPx()).coerceAtMost(constraints.maxHeight)
+            } else {
+                constraints.maxHeight
+            }
+            val placeable = measurable.measure(constraints.copy(minHeight = 0, maxHeight = room))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        },
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .then(if (focused) Modifier.border(1.dp, Palette.accent) else Modifier)
+                .onFocusChanged { focused = it.hasFocus }
+                .verticalScroll(scroll)
+                .focusable(enabled = scroll.maxValue in 1..<Int.MAX_VALUE),
+            content = content,
+        )
+        Box(Modifier.matchParentSize()) { VerticalScrollIndicator(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight()) }
+    }
 }
 
 @Composable
@@ -542,35 +604,46 @@ private fun CanvasArea(
     }
     val labels = remember(graph) { FamilyLabels(graph.unions.associateBy { it.id }) }
     Column {
-        if (layout.skippedLinks > 0) {
-            Text(
-                stringResource(Res.string.skipped_links, layout.skippedLinks),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (screen.view == TreeViewKind.SIDE) {
-            Text(
-                stringResource(Res.string.side_hint),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
-        if (screen.view != TreeViewKind.FULL && slice.personIds.size <= 1) {
-            Text(
-                stringResource(
-                    when (screen.view) {
-                        TreeViewKind.ANCESTORS -> Res.string.branch_empty_ancestors
-                        TreeViewKind.SIDE -> Res.string.branch_empty_side
-                        else -> Res.string.branch_empty_descendants
-                    },
-                ),
-                color = Palette.muted,
-                fontSize = 13.sp,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
+        CanvasNotes(key = listOf(screen.view, screen.rootPersonId)) {
+            if (layout.skippedLinks > 0) {
+                Text(
+                    stringResource(Res.string.skipped_links, layout.skippedLinks),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (screen.view == TreeViewKind.SIDE) {
+                Text(
+                    stringResource(Res.string.side_hint),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (slice.notSpecifiedLinks > 0) {
+                Text(
+                    pluralStringResource(Res.plurals.bloodline_not_specified, slice.notSpecifiedLinks, slice.notSpecifiedLinks),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            if (screen.view != TreeViewKind.FULL && slice.personIds.size <= 1) {
+                Text(
+                    stringResource(
+                        when (screen.view) {
+                            TreeViewKind.ANCESTORS -> Res.string.branch_empty_ancestors
+                            TreeViewKind.SIDE -> Res.string.branch_empty_side
+                            TreeViewKind.BLOODLINE -> Res.string.branch_empty_bloodline
+                            else -> Res.string.branch_empty_descendants
+                        },
+                    ),
+                    color = Palette.muted,
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
         }
         TreeCanvas(
             layout = layout,
@@ -672,6 +745,7 @@ private fun SelectedPersonPanel(
     onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
+    onBloodline: (String) -> Unit,
     onMerge: ((String) -> Unit)?,
     onRelationship: ((EditorStart) -> Unit)?,
     onFamily: ((CanvasTarget) -> Unit)?,
@@ -684,7 +758,7 @@ private fun SelectedPersonPanel(
         if (person == null) {
             Text(stringResource(Res.string.select_person_hint), color = Palette.muted)
         } else {
-            PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter, onSide)
+            PersonSummary(person, graph, peopleById, viewer, label, onSelect, onOpen, onCenter, onSide, onBloodline)
             // FT-120: each of the person's families opens its details, without selecting a line.
             if (onFamily != null) {
                 val privateLabel = stringResource(Res.string.private_person)
@@ -709,6 +783,7 @@ private fun PersonSummary(
     onOpen: ((String) -> Unit)?,
     onCenter: (String) -> Unit,
     onSide: (String) -> Unit,
+    onBloodline: (String) -> Unit,
 ) {
     val visible = viewer.canSeeDetails(person)
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
@@ -726,9 +801,10 @@ private fun PersonSummary(
                 fontSize = 13.sp,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (onOpen != null) Button(onClick = { onOpen(person.id) }) { Text(stringResource(Res.string.open_page)) }
             OutlinedButton(onClick = { onCenter(person.id) }) { Text(stringResource(Res.string.center_here)) }
+            OutlinedButton(onClick = { onBloodline(person.id) }) { Text(stringResource(Res.string.bloodline_of_person, label(person))) }
         }
         val family = remember(graph, person.id) { familyOf(graph, person.id) }
         FamilySection(Res.string.parents, family.parents.map { it to null }, peopleById, label, onSelect)
@@ -818,4 +894,5 @@ private fun viewLabel(kind: TreeViewKind): StringResource = when (kind) {
     TreeViewKind.ANCESTORS -> Res.string.view_ancestors
     TreeViewKind.DESCENDANTS -> Res.string.view_descendants
     TreeViewKind.SIDE -> Res.string.view_side
+    TreeViewKind.BLOODLINE -> Res.string.view_bloodline
 }
