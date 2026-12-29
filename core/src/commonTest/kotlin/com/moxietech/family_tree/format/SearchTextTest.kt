@@ -13,6 +13,10 @@ class SearchTextTest {
         // Both ways a keyboard writes the same Vietnamese surname (PR #102 review).
         assertEquals("nguyen", SearchText.fold("Nguyễn"))
         assertEquals("nguyen", SearchText.fold("Nguye\u0302\u0303n"))
+        // Σ at the end of a word becomes ς, which is σ once more is typed (PR #102 review).
+        assertEquals("κωστασ", SearchText.fold("Κώστας"))
+        assertEquals(SearchText.fold("Κώστας"), SearchText.fold("ΚΏΣΤΑΣ"))
+        assertEquals("κωσ", SearchText.fold("ΚΩΣ"))
         assertEquals("ibrahim", SearchText.fold("İbrahim"))
         assertEquals("o'brien", SearchText.fold("O’Brien"))
     }

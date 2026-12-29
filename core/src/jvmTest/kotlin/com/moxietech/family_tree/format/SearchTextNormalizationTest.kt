@@ -17,4 +17,14 @@ class SearchTextNormalizationTest {
         val differ = accented.filter { SearchText.fold(it.toString()) != SearchText.fold(Normalizer.normalize(it.toString(), Normalizer.Form.NFD)) }
         assertEquals(emptyList(), differ)
     }
+
+    /** PR #102 review: whatever its case, a letter is the same one, also where one case has two forms (σ, ς). */
+    @Test
+    fun everyLetterMatchesItsCapital() {
+        // Without the typographic symbols (ϐ, ϑ; early Cyrillic forms), which names don't use.
+        val letters = ('\u00C0'..'\u03CE') + ('\u0400'..'\u052F') + ('\u1E00'..'\u1FFF')
+        val cased = letters.filter { it.isLetter() && it.isLowerCase() && it.uppercase().length == 1 && it.uppercase() != it.toString() }
+        assertTrue(cased.size > 500, "with a capital: ${cased.size}")
+        assertEquals(emptyList(), cased.filter { SearchText.fold(it.toString()) != SearchText.fold(it.uppercase()) })
+    }
 }

@@ -28,6 +28,19 @@ class PersonSearchTest {
         assertEquals(emptyList(), find("ana gomez"), "every word must match")
     }
 
+    /** PR #102 review: "ΚΩΣ" found nobody while "ΚΩ" and "ΚΩΣΤ" did, as Σ ends a word as ς. */
+    @Test
+    fun aGreekNameIsFoundAtEveryLetterTypedInEitherCase() {
+        val search = PersonSearch(listOf(person("kostas", given = "Κώστας", paternal = "Παππάς"), person("ana", given = "Ana")))
+        for (name in listOf("ΚΩΣΤΑΣ", "κωστας", "Κώστας", "ΠΑΠΠΑΣ")) {
+            for (end in 1..name.length) {
+                val typed = name.take(end)
+                assertEquals(listOf("kostas"), search.find(typed).map { it.id }, typed)
+            }
+        }
+        assertEquals(emptyList(), search.find("ΚΩΣΑ"))
+    }
+
     @Test
     fun namesakesAreAllFoundInTheTreesOrder() {
         assertEquals(listOf("jose1", "jose2"), find("josé gómez"))

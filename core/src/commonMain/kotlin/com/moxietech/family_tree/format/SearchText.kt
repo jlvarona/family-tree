@@ -76,6 +76,8 @@ object SearchText {
         put("ӛ", 'ә')
         put("ӫ", 'ө')
         put("ϓϔ", 'ϒ')
+        // σ at the end of a word, so also Σ typed last in lower case: "ΚΩΣ" is a part of "Κώστας".
+        put("ς", 'σ')
         // Phone keyboards write O’Brien, people type O'Brien.
         put("’‘", '\'')
     }

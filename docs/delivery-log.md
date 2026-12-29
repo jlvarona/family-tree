@@ -29,7 +29,8 @@ Status: done; client, plus a shared name comparison in `:core`. No API or schema
   during the move to a card keeps the focus, also from the outside-the-view message; typing announces
   the count and the new highlight in one message, which the apps get as a live region; opening the
   search closes the root picker's list, so results and *Show in whole tree* fit a short window; and
-  every accented Latin, Greek and Cyrillic letter matches both of its spellings ("Nguyễn").
+  every accented Latin, Greek and Cyrillic letter matches both of its spellings ("Nguyễn"), and Greek σ and its
+  word-final ς count as one letter, so capitals find a name at every letter typed.
 - **Drafts.** The search lies over an open or hidden relationship draft and never changes it. While
   picking on the tree, finding someone centers them without picking them.
 - **Fixed on the way (web).** Once a text field had closed, keys did nothing until the next click:
@@ -39,8 +40,8 @@ Status: done; client, plus a shared name comparison in `:core`. No API or schema
   while picking.
 - **Verification.** `SearchTextTest`, `PersonSearchTest`, controller tests (inside and outside the view, drafts,
   Back, what closes the search), `PersonFinderTest` (rendered: keyboard, namesakes, phone, a long name) and
-  `KeysToCanvasWebTest` (both web targets). Shared client tests (JVM 660, JS and Wasm 472 each, Android host
-  482), `:core` and `:server` tests and the Android debug build pass. Chrome on the local stack, by
+  `KeysToCanvasWebTest` (both web targets). Shared client tests (JVM 661, JS and Wasm 473 each, Android host
+  483), `:core` and `:server` tests and the Android debug build pass. Chrome on the local stack, by
   keyboard after opening: an accented search, all results, Escape, someone outside *Ancestors* shown in the
   whole tree, a draft kept, browser Back, no request. Android emulator (Pixel 9 Pro XL): the same
   outside-the-view flow, with the Enter key sent instead of the on-screen Search key.
