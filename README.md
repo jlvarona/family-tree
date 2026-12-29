@@ -676,7 +676,8 @@ language settings and reload.
 2. Reload. The tab signs back in and the full tree shows the parents joined, with the
    child below.
    Drag the canvas with the mouse to move around it, and turn the wheel to zoom at the
-   pointer (FT-150; Shift+wheel moves sideways).
+   pointer (FT-150; Shift+wheel moves sideways). *Fit*, under the zoom buttons, shows the
+   whole tree (FT-152).
 3. Select the child, choose *Center tree here* (the canvas glides until they are in the middle;
    drag away and press it again, FT-151), then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.
@@ -760,7 +761,8 @@ Manual check:
 1. Launch the app: the sign-in screen. *Sign in* opens Keycloak in a browser tab; sign in
    as `dev@example.com` and the app opens on your trees. Closing the tab instead returns
    to the sign-in screen.
-2. Open a tree: the canvas fills the screen; scroll with one finger and pinch to zoom.
+2. Open a tree: the canvas fills the screen; scroll with one finger, pinch to zoom, and
+   press *Fit* to see the whole tree.
    Tap a person: their summary opens in a bottom sheet (*Open page*, *Center tree here*,
    *Side of …*); swipe it down or press Back to close it.
 3. Back walks the screens you visited (person page, tree, tree list), closing an open

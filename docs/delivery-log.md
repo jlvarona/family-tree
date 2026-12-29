@@ -9,6 +9,43 @@ up to date in place, not logged chronologically.
 
 ---
 
+## 2026-12-28 — FT-152 Fit the tree and keep the place while zooming
+
+Status: done; client only, no API or schema change.
+
+- ***Fit*** under the zoom buttons, on every platform, shows the whole drawn tree in the middle
+  with a margin, never above 100%. When someone would be behind the zoom controls it fits beside or
+  above them instead. Nothing fits by itself.
+- **How far (user decision).** *Fit* zooms out as far as the tree needs. By hand (wheel, pinch, −) one
+  can zoom out to that same level and no further; a tree that fits at 50% or more keeps the 50% minimum.
+- **Small cards (user decision).** Below 50% a card shows only the name, in larger letters; below 25% it
+  is plain, with its selected and root borders. Screen readers hear the same at every zoom.
+- **Steady zoom.** The buttons and the reset keep the middle of the canvas in place, a pinch the point
+  between the fingers (and it follows them when they move together). FT-150's visibility limit wins.
+- **Defaults, not user decisions:** below 50% the buttons go in steps of 1.5×; lines and borders keep
+  their 50% thickness on screen; in a canvas too short for a column the zoom controls are a row, or
+  two by two where the side panel leaves too little width for that.
+- **PR #99 review, fixed.** In a short window with the side panel open (600 × 360, or 640 × 360 with
+  the relationship editor) the row of zoom controls was wider than the canvas, so *Fit* and the reset
+  shrank to nothing. The controls now go two by two there, with a smaller margin, and every button
+  stays at least 48 dp wide. A button also keeps the keyboard focus when the arrangement changes.
+  Rendered through the whole screen at five window sizes, with the panel and with the editor, in
+  English and Spanish; the new tests fail on the code before the fix.
+- **PR #99, second review, fixed.** In a still shorter window (640 × 300 with the relationship editor)
+  *Fit* left people under the zoom controls: the grid left almost no canvas free, and the visibility
+  limit then moved the fitted tree 24 dp inward, under the buttons. The controls now always leave a
+  strip of 32 dp, moving closer together if they must (in a canvas lower than 88 dp they can't), and
+  a tree that is wholly in view is no longer moved. The rendered tests compare every card with every
+  button after *Fit*, through the whole screen at eight window sizes and on 36 small canvases.
+- **Verification.** `TreeFitTest` and `TreeZoomTest` (calculations) and `TreeFitRenderTest` (rendered:
+  small, wide and tall trees, each control, a pinch, the visibility limit, *Fit* during a move to a
+  person). Eight deliberate faults (among them the controls' corner, the middle, the fingers' point, the
+  smallest zoom and what screen readers hear) each fail at least one test. Shared JVM (606), Wasm and JS (439 each) and Android host (450) tests and the
+  Android debug build pass. On a disposable stack, Chrome: *Fit* on 23 and 59 people, +, reset, the
+  wheel stopping at the fit level, hiding the panel, *Fit* from the keyboard. Android emulator (Pixel 9
+  Pro XL): *Fit* at 11%, plain cards with their names still read out, +, and a two-finger pinch.
+- **Not verified:** iOS (not compiled; no Mac) and a physical phone.
+
 ## 2026-12-28 — FT-149 Open the tree after accepting an invitation
 
 Status: done; client only, no API or schema change.
@@ -4849,7 +4886,7 @@ for every unfinished story and proposed acceptance criteria for the thirteen bri
 placeholders. `To do` records scheduling; it does not imply that unresolved product
 decisions have been approved. Existing approved story criteria still apply.
 
-**Done (71)** · **In progress (1)** · **To do (22)** · **Blocked (2)** · **Draft (8)**
+**Done (72)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (8)**
 
 **Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
 before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
@@ -4932,7 +4969,7 @@ assigned and the optional partnership-link choice still open.
 | — | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
 | — | FT-151 | Center the canvas on the chosen person | E12 | P1 | Done |
 | — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Done |
-| 21 | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | To do |
+| — | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | Done |
 | 22 | FT-153 | Find a person in the tree | E12 | P2 | To do |
 | 23 | FT-154 | Move around the tree with the keyboard | E12 | P2 | To do |
 | 24 | FT-155 | Mini-map of the tree | E12 | P2 | To do |
@@ -4996,7 +5033,7 @@ until their stories identify a concrete need.
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
-| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27 as #18, #19 and #21–#24 |
+| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-152 done, FT-153–FT-155 are #22–#24 |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -7274,7 +7311,7 @@ Code inspection: after redeeming, `FamilyTreeController` reloads the tree list a
 
 **Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
 
-**Requested:** 2026-12-27. FT-150 and FT-151 are built; the other stories are planned.
+**Requested:** 2026-12-27. FT-150, FT-151 and FT-152 are built; the other stories are planned.
 
 Anyone can reach every person in a tree larger than the window at a readable zoom, without
 zooming out first.
@@ -7371,7 +7408,7 @@ person". Still owed: a check on an Android phone.
 
 #### FT-152 — Fit the tree and keep the place while zooming
 
-`To do · P2 · #21 · E12` · **Tracking:** [#88](https://github.com/jlvarona/family-tree/issues/88) · **Depends on:** FT-150 (zoom at a point).
+`Done · P2 · E12` · **Tracking:** [#88](https://github.com/jlvarona/family-tree/issues/88) · **Depends on:** FT-150 (zoom at a point).
 
 As someone exploring a tree, I can see all of it with one press, and zooming doesn't lose my place.
 
@@ -7389,6 +7426,9 @@ As someone exploring a tree, I can see all of it with one press, and zooming doe
 **Verification:** unit tests for the fit and anchoring calculations, including where the
 visibility limit wins; rendered tests for small,
 wide and tall trees and each zoom control; Chrome and Android checks.
+
+**Outcome (2026-12-28):** built; see the session entry "FT-152 Fit the tree and keep the place
+while zooming".
 
 #### FT-153 — Find a person in the tree
 

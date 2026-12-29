@@ -53,6 +53,8 @@
     <string name="zoom_in">Zoom in</string>
     <string name="zoom_out">Zoom out</string>
     <string name="zoom_reset">Reset zoom</string>
+    <string name="zoom_fit">Fit</string>
+    <string name="zoom_fit_label">Fit the whole tree</string>
 
     <!-- People -->
     <string name="private_person">Private</string>

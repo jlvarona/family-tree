@@ -45,7 +45,7 @@ private const val WHEEL_ZOOM_RATE = 0.0015f
 internal fun wheelZoomFactor(distance: Float): Float = exp(-distance * WHEEL_ZOOM_RATE)
 
 /** Stops a scroll animation (a reveal or, FT-151, a centering) so it doesn't work against the mouse. */
-private fun TreeViewport.stopAnimations(scope: CoroutineScope) {
+internal fun TreeViewport.stopAnimations(scope: CoroutineScope) {
     stopMove()
     if (!isScrolling()) return
     scope.launch { horizontal.stopScroll(MutatePriority.UserInput) }
