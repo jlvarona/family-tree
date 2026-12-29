@@ -147,13 +147,15 @@ import com.moxietech.family_tree.relationships.ChildLink
 import com.moxietech.family_tree.relationships.ParentRelations
 import family_tree.app.shared.generated.resources.relation_to_parent
 
-/** FT-152: the gap between the zoom controls and the canvas's edges, and in a canvas too narrow for it. */
+/** FT-152: the gap between the zoom controls and the canvas's edges, and in a canvas too small for it. */
 private val CONTROLS_MARGIN = 16.dp
 private val CONTROLS_TIGHT_MARGIN = 4.dp
 
-/** Material's smallest text button, and the smallest touch target. */
-private val ZOOM_BUTTON_WIDTH = 58.dp
+/** The smallest touch target. */
 private val ZOOM_BUTTON_TOUCH = 48.dp
+
+/** The strip of the canvas the zoom controls leave to the tree, beside or above them, for *Fit*. */
+private val TREE_RESERVE = 32.dp
 
 /** FT-147: an ended partnership's dots: 3 dp round, 6 dp apart, so still dots at 50% (FT-152: larger below it). */
 private const val ENDED_DOT_SIZE = 3f
@@ -976,7 +978,10 @@ private fun CardDatesLine(lines: CardDateLines) {
     }
 }
 
-/** FT-152: every button but *Fit* keeps the middle of the canvas in place. */
+/**
+ * FT-152: every button but *Fit* keeps the middle of the canvas in place. One layout for every
+ * arrangement ([arrangeControls]), so a button keeps the keyboard focus when it changes.
+ */
 @Composable
 private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Modifier = Modifier) {
     val zoom = viewport.zoom
@@ -989,42 +994,34 @@ private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Mo
         ZoomButton(stringResource(Res.string.zoom_reset), "${(zoom * 100).roundToInt().coerceAtLeast(1)}%", 12.sp, enabled = zoom != 1f) { viewport.zoomTo(1f) }
         ZoomButton(stringResource(Res.string.zoom_fit_label), stringResource(Res.string.zoom_fit), 12.sp, enabled = true, onClick = onFit)
     }
-    BoxWithConstraints(modifier) {
-        val tight = maxWidth < CONTROLS_MARGIN * 2 + ZOOM_BUTTON_WIDTH * 2
-        ZoomButtonsLayout(
-            Modifier.padding(if (tight) CONTROLS_TIGHT_MARGIN else CONTROLS_MARGIN)
-                .background(Palette.surface, RoundedCornerShape(10.dp))
-                .border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp)),
-            buttons,
+    Layout(
+        content = {
+            Box(Modifier.background(Palette.surface, RoundedCornerShape(10.dp)).border(BorderStroke(1.dp, Palette.border), RoundedCornerShape(10.dp)))
+            buttons()
+        },
+        modifier = modifier,
+    ) { measurables, constraints ->
+        val children = measurables.drop(1)
+        val at = arrangeControls(
+            width = constraints.maxWidth,
+            height = constraints.maxHeight,
+            count = children.size,
+            buttonWidth = children.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) },
+            buttonHeight = maxOf(ZOOM_BUTTON_TOUCH.roundToPx(), children.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) }),
+            margin = CONTROLS_MARGIN.roundToPx(),
+            tightMargin = CONTROLS_TIGHT_MARGIN.roundToPx(),
+            reserve = TREE_RESERVE.roundToPx(),
         )
-    }
-}
-
-/**
- * FT-152: the four buttons as a column; in a canvas too short for it (a phone on its side) as a
- * row, and when the side panel also leaves too little width for that, two by two. One layout, so
- * a button keeps the keyboard focus when the arrangement changes.
- */
-@Composable
-private fun ZoomButtonsLayout(modifier: Modifier, buttons: @Composable () -> Unit) {
-    Layout(buttons, modifier) { measurables, constraints ->
-        val width = measurables.maxOf { it.maxIntrinsicWidth(Constraints.Infinity) }
-        val height = maxOf(ZOOM_BUTTON_TOUCH.roundToPx(), measurables.maxOf { it.maxIntrinsicHeight(Constraints.Infinity) })
-        val count = measurables.size
-        val columns = when {
-            height * count <= constraints.maxHeight -> 1
-            width * count <= constraints.maxWidth -> count
-            else -> 2
-        }
-        val rows = (count + columns - 1) / columns
-        val cellWidth = minOf(width, constraints.maxWidth / columns)
-        val cellHeight = minOf(height, constraints.maxHeight / rows)
-        val placeables = measurables.map { it.measure(Constraints(maxWidth = cellWidth, maxHeight = cellHeight)) }
-        layout(cellWidth * columns, cellHeight * rows) {
+        val frameWidth = at.cellWidth * at.columns
+        val frameHeight = at.cellHeight * at.rows
+        val frame = measurables.first().measure(Constraints.fixed(frameWidth, frameHeight))
+        val placeables = children.map { it.measure(Constraints(maxWidth = at.cellWidth, maxHeight = at.cellHeight)) }
+        layout(frameWidth + 2 * at.margin, frameHeight + 2 * at.margin) {
+            frame.placeRelative(at.margin, at.margin)
             placeables.forEachIndexed { i, button ->
                 button.placeRelative(
-                    i % columns * cellWidth + (cellWidth - button.width) / 2,
-                    i / columns * cellHeight + (cellHeight - button.height) / 2,
+                    at.margin + i % at.columns * at.cellWidth + (at.cellWidth - button.width) / 2,
+                    at.margin + i / at.columns * at.cellHeight + (at.cellHeight - button.height) / 2,
                 )
             }
         }

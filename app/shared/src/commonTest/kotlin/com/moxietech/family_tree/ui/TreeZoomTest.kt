@@ -71,4 +71,27 @@ class TreeZoomTest {
         val (dx, dy) = tree.moveIntoView(kept.x, kept.y, kept.x + 300f, kept.y + 200f)
         assertTrue(abs(kept.x + dx - 208f) < 0.01f && kept.y + dy <= 72f, "back to the card: $dx, $dy")
     }
+
+    private fun controls(width: Int, height: Int) =
+        arrangeControls(width, height, count = 4, buttonWidth = 58, buttonHeight = 48, margin = 16, tightMargin = 4, reserve = 32)
+
+    @Test
+    fun theZoomControlsAreAColumnThenARowThenTwoByTwo() {
+        assertEquals(ControlsArrangement(1, 4, 58, 48, 16), controls(700, 500))
+        assertEquals(ControlsArrangement(4, 1, 58, 48, 16), controls(700, 200))
+        assertEquals(ControlsArrangement(4, 1, 58, 48, 4), controls(245, 150))
+        assertEquals(ControlsArrangement(2, 2, 58, 48, 4), controls(211, 183))
+    }
+
+    @Test
+    fun theZoomControlsLeaveTheTreeAStrip() {
+        for (width in 111..400) for (height in 90..300) {
+            val at = controls(width, height)
+            val beside = width - at.columns * at.cellWidth - 2 * at.margin
+            val above = height - at.rows * at.cellHeight - 2 * at.margin
+            assertTrue(beside >= 0 && above >= 0, "inside $width x $height: $at")
+            assertTrue(at.cellWidth >= 48 && at.cellHeight >= 24, "buttons of a usable size in $width x $height: $at")
+            assertTrue(maxOf(beside, above) >= 32, "room for the tree in $width x $height: $at")
+        }
+    }
 }

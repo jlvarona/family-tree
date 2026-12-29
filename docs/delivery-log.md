@@ -31,10 +31,16 @@ Status: done; client only, no API or schema change.
   stays at least 48 dp wide. A button also keeps the keyboard focus when the arrangement changes.
   Rendered through the whole screen at five window sizes, with the panel and with the editor, in
   English and Spanish; the new tests fail on the code before the fix.
+- **PR #99, second review, fixed.** In a still shorter window (640 × 300 with the relationship editor)
+  *Fit* left people under the zoom controls: the grid left almost no canvas free, and the visibility
+  limit then moved the fitted tree 24 dp inward, under the buttons. The controls now always leave a
+  strip of 32 dp, moving closer together if they must (in a canvas lower than 88 dp they can't), and
+  a tree that is wholly in view is no longer moved. The rendered tests compare every card with every
+  button after *Fit*, through the whole screen at eight window sizes and on 36 small canvases.
 - **Verification.** `TreeFitTest` and `TreeZoomTest` (calculations) and `TreeFitRenderTest` (rendered:
   small, wide and tall trees, each control, a pinch, the visibility limit, *Fit* during a move to a
   person). Eight deliberate faults (among them the controls' corner, the middle, the fingers' point, the
-  smallest zoom and what screen readers hear) each fail at least one test. Shared JVM (602), Wasm and JS (437 each) and Android host (448) tests and the
+  smallest zoom and what screen readers hear) each fail at least one test. Shared JVM (606), Wasm and JS (439 each) and Android host (450) tests and the
   Android debug build pass. On a disposable stack, Chrome: *Fit* on 23 and 59 people, +, reset, the
   wheel stopping at the fit level, hiding the panel, *Fit* from the keyboard. Android emulator (Pixel 9
   Pro XL): *Fit* at 11%, plain cards with their names still read out, +, and a two-finger pinch.

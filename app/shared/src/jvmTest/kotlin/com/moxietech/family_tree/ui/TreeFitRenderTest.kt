@@ -130,6 +130,26 @@ class TreeFitRenderTest {
     }
 
     @Test
+    fun theControlsLeaveTheTreeRoomInEverySmallCanvas() {
+        for (width in listOf(111, 151, 200, 245, 270, 320)) for (height in listOf(100, 123, 135, 160, 200, 226)) for ((tree, layout) in mapOf("wide" to wide, "tall" to tall)) runComposeUiTest {
+            size = DpSize(width.dp, height.dp)
+            canvas(TreeViewport(), layout)
+            press(fit)
+            val controls = listOf("Zoom in", "Zoom out", "Reset zoom", fit).map { button(it).fetchSemanticsNode().boundsInRoot }
+            assertTrue(controls.all { it.width >= 48f && it.height >= 24f && it.left >= 0f && it.top >= 0f }, "$width x $height: $controls")
+            val whole = Rect(0f, 0f, width.toFloat(), height.toFloat())
+            val cards = layout.people.map { card(it.personId) }
+            val extent = maxOf(cards.maxOf { it.right } - cards.minOf { it.left }, cards.maxOf { it.bottom } - cards.minOf { it.top })
+            assertTrue(extent >= 20f, "$tree in $width x $height is only $extent large")
+            layout.people.forEach { placed ->
+                val card = card(placed.personId)
+                assertTrue(whole.contains(card.topLeft) && whole.contains(card.bottomRight), "$tree in $width x $height: ${placed.personId} at $card")
+                assertTrue(controls.none { it.overlaps(card) }, "$tree in $width x $height: ${placed.personId} at $card behind $controls")
+            }
+        }
+    }
+
+    @Test
     fun aSmallTreeIsCenteredAtItsFullSize() = runComposeUiTest {
         val viewport = TreeViewport().apply { zoom = 1.5f }
         canvas(viewport, alone)

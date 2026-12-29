@@ -205,6 +205,10 @@ internal class TreeViewport {
         val visibility = visibility
         if (width == 0 || height == 0 || visibility == null) return target
         val start = inRange(target)
+        // FT-152: a tree in view as a whole is, however near the edge (*Fit* beside the zoom controls of a tiny canvas).
+        val (firstX, firstY) = toLayoutUnits(start)
+        val (lastX, lastY) = toLayoutUnits(start + Offset(width.toFloat(), height.toFloat()))
+        if (visibility.isWhollyIn(firstX, firstY, lastX, lastY)) return start
         val marginX = minOf(VISIBLE_MARGIN_DP * density, width / 4f)
         val marginY = minOf(VISIBLE_MARGIN_DP * density, height / 4f)
         val (left, top) = toLayoutUnits(Offset(start.x + marginX, start.y + marginY))

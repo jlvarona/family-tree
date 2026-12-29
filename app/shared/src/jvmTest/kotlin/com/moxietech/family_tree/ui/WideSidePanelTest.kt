@@ -164,6 +164,34 @@ class WideSidePanelTest {
     }
 
     @Test
+    fun fitKeepsEveryoneClearOfTheZoomControlsInAShortWindow() {
+        // FT-152 (PR #99, second review): the controls left a strip too thin, and the visibility
+        // limit then moved the fitted tree out of it, under them.
+        val five = (1..5).map { "p$it" }
+        val row = TreeGraphDto(TREE_ID, five.map { person(it, it) }, emptyList())
+        val family = TreeGraphDto(TREE_ID, five.map { person(it, it) }, listOf(union("U", "p1", "p2", "p3", "p4", "p5")))
+        val line = TreeGraphDto(TREE_ID, five.map { person(it, it) }, five.zipWithNext().map { (a, b) -> union("$a$b", a, null, b) })
+        for ((name, graph) in mapOf("row" to row, "family" to family, "line" to line))
+            for ((width, height) in listOf(640 to 300, 640 to 302, 640 to 304, 637 to 299, 600 to 300, 640 to 270, 700 to 280, 640 to 360)) for (editing in listOf(false, true)) runComposeUiTest {
+                val at = "$name in $width x $height, editing $editing"
+                val harness = AppHarness(graph)
+                setContent { Box(Modifier.size(width.dp, height.dp)) { FamilyTreeApp(harness.controller) } }
+                if (editing) harness.controller.openRelationshipEditor(EditorStart.Shortcut("p1", RelationshipKind.PARTNERS))
+                waitForIdle()
+                onNodeWithContentDescription("Fit the whole tree").performClick()
+                waitForIdle()
+                val panel = width - if (editing) 440 else 340
+                val controls = listOf("Zoom in", "Zoom out", "Reset zoom", "Fit the whole tree").map { onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot }
+                assertTrue(controls.all { it.width >= 48f && it.height >= 24f }, "$at: $controls")
+                five.forEach { id ->
+                    val cards = onAllNodesWithText(id).fetchSemanticsNodes().filter { it.positionInRoot.x < panel }.map { it.boundsInRoot }
+                    assertTrue(cards.isNotEmpty() && cards.all { it.width > 1f && it.height > 0.5f && it.right < panel }, "$at: $id at $cards")
+                    assertTrue(cards.none { card -> controls.any { it.overlaps(card) } }, "$at: $id at $cards behind $controls")
+                }
+            }
+    }
+
+    @Test
     fun aZoomButtonKeepsTheFocusWhenTheControlsAreRearranged() = runComposeUiTest {
         var height by mutableStateOf(600.dp)
         val harness = AppHarness(tree)

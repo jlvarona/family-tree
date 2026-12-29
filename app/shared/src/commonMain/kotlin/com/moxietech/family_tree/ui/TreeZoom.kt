@@ -59,3 +59,41 @@ internal fun nameSize(zoom: Float): Float = (ceil(10f / zoom / 4f - 0.01f) * 4f)
 
 /** FT-152: how much thicker lines and borders are drawn below 50%, so on screen they stay as thin as at 50%, not thinner. */
 internal fun lineBoost(zoom: Float): Float = maxOf(1f, ceil(ZOOM_STEPS.first() / zoom * 2f - 0.01f) / 2f)
+
+/** FT-152: how the zoom controls are laid out: equal cells, and the space around them (px). */
+internal data class ControlsArrangement(val columns: Int, val rows: Int, val cellWidth: Int, val cellHeight: Int, val margin: Int)
+
+/**
+ * FT-152: the zoom controls' [count] buttons in a canvas of [width] × [height] (px): a column,
+ * else a row (a phone on its side), as long as either leaves the tree a strip [reserve] wide
+ * beside them or high above them. In a smaller canvas (a short window beside the open side
+ * panel) they keep only [tightMargin] and are a row or two by two, whichever keeps the
+ * buttons taller, which then move closer together to leave that strip.
+ */
+internal fun arrangeControls(
+    width: Int,
+    height: Int,
+    count: Int,
+    buttonWidth: Int,
+    buttonHeight: Int,
+    margin: Int,
+    tightMargin: Int,
+    reserve: Int,
+): ControlsArrangement {
+    for (columns in listOf(1, count)) {
+        val rows = count / columns
+        val beside = width - columns * buttonWidth - 2 * margin
+        val above = height - rows * buttonHeight - 2 * margin
+        if (beside >= 0 && above >= 0 && maxOf(beside, above) >= reserve) return ControlsArrangement(columns, rows, buttonWidth, buttonHeight, margin)
+    }
+    val high = height - 2 * tightMargin
+    return listOf(count, 2).mapNotNull { columns ->
+        val rows = (count + columns - 1) / columns
+        val beside = width - columns * buttonWidth - 2 * tightMargin
+        if (beside < 0 && columns > 2) return@mapNotNull null
+        val cellWidth = minOf(buttonWidth, (width - 2 * tightMargin) / columns)
+        val cellHeight = (if (beside >= reserve) high else high - reserve) / rows
+        // In a canvas with no room for both, half a button's height is as low as they go.
+        ControlsArrangement(columns, rows, maxOf(0, cellWidth), cellHeight.coerceIn(minOf(buttonHeight / 2, maxOf(0, high / rows)), buttonHeight), tightMargin)
+    }.maxBy { it.cellHeight }
+}

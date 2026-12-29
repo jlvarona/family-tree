@@ -43,6 +43,10 @@ class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) 
         return best ?: (0f to 0f)
     }
 
+    /** FT-152: whether everything drawn is in the window [left]..[right] × [top]..[bottom]. */
+    fun isWhollyIn(left: Float, top: Float, right: Float, bottom: Float): Boolean =
+        drawn.isNotEmpty() && drawn.all { it.left >= left && it.top >= top && it.right <= right && it.bottom <= bottom }
+
     /** FT-152: a [zoom], and the point of the tree (layout units) it puts at the canvas's top-left corner. */
     data class Fit(val zoom: Float, val left: Float, val top: Float)
 
