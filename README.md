@@ -678,6 +678,9 @@ language settings and reload.
    Drag the canvas with the mouse to move around it, and turn the wheel to zoom at the
    pointer (FT-150; Shift+wheel moves sideways). *Fit*, under the zoom buttons, shows the
    whole tree (FT-152).
+   *Find person* (FT-153): type part of a name, without accents if you like, move with the
+   arrow keys and press Enter; the person is selected and centered. In a branch view, someone
+   who isn't in it is offered in the whole tree. Escape closes the search.
 3. Select the child, choose *Center tree here* (the canvas glides until they are in the middle;
    drag away and press it again, FT-151), then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.

@@ -181,6 +181,8 @@ class FamilyTreeController(
     fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
         // FT-141 (PR #53 review): the account panel, over everything, closes first; nothing under it changes.
         Layer.ACCOUNT -> true.also { closeAccountPanel() }
+        // FT-153: *Find person* lies over the tree and a draft beside it, which it leaves alone.
+        Layer.FINDER -> true.also { closeFinder() }
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
         // FT-129: when the draft stays open (a nested view unwound, the discard question), a
         // hidden side panel is shown again so the step Back took is visible.
@@ -210,6 +212,7 @@ class FamilyTreeController(
     /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
     private fun topLayer(state: AppState): Layer? {
         if (state.accountPanelOpen) return Layer.ACCOUNT
+        if (state.route is Route.Tree && state.treeScreen?.finder != null) return Layer.FINDER
         if (state.editor != null) return Layer.EDITOR
         if (state.personEditor != null) return Layer.PERSON_EDITOR
         if (state.removal != null) return Layer.REMOVAL
@@ -230,7 +233,7 @@ class FamilyTreeController(
         }
     }
 
-    private enum class Layer { ACCOUNT, EDITOR, PERSON_EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+    private enum class Layer { ACCOUNT, FINDER, EDITOR, PERSON_EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
 
     private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
 
@@ -656,8 +659,60 @@ class FamilyTreeController(
         updateTreeScreen(null) { it.copy(move = move) }
     }
 
-    /** FT-151: the canvas finished the move [id] (or the user stopped it, or the person isn't drawn). */
-    fun canvasMoved(id: Long) = updateTreeScreen(null) { if (it.move?.id == id) it.copy(move = null) else it }
+    /**
+     * FT-151: the canvas finished the move [id] (or the user stopped it, or the person isn't
+     * drawn; FT-153: which is said when they were looked for by name).
+     */
+    fun canvasMoved(id: Long, end: MoveEnd = MoveEnd.ARRIVED) = updateTreeScreen(null) { screen ->
+        val move = screen.move?.takeIf { it.id == id } ?: return@updateTreeScreen screen
+        val outside = move.kind == CanvasMove.Kind.FIND && end == MoveEnd.NOT_DRAWN
+        screen.copy(move = null, outsideView = if (outside) move.personId else screen.outsideView)
+    }
+
+    // --- FT-153: finding a person by name ------------------------------------------------
+
+    /** Opens *Find person* over the tree. A relationship draft stays as it is, also while it waits for a pick. */
+    fun openFinder() {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        if (screen.graph.valueOrNull == null || screen.merge != null || screen.proposals != null || screen.activity != null) return
+        updateTreeScreen(screen.instance) { it.copy(finder = it.finder ?: "", dropMenu = null) }
+    }
+
+    fun setFinderQuery(query: String) = updateTreeScreen(null) { if (it.finder != null) it.copy(finder = query) else it }
+
+    fun closeFinder() = updateTreeScreen(null) { it.copy(finder = null) }
+
+    /**
+     * A result chosen: the person is selected and centered in the view as it is. While the
+     * relationship editor waits for a pick on the tree they are only centered, so finding
+     * someone never fills in the draft. When the view doesn't draw them, the canvas says so
+     * ([canvasMoved]) once it is loaded, and *Show in whole tree* is offered.
+     */
+    fun findPerson(personId: String) {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        val people = screen.graph.valueOrNull?.people ?: return
+        if (people.none { it.id == personId && !it.redacted } || _state.value.removal?.sending == true) return
+        if (_state.value.editor?.view !is EditorView.PickOnTree) selectPerson(personId)
+        // A branch view still waiting for its person draws nobody.
+        val nobodyDrawn = screen.view != TreeViewKind.FULL && people.none { it.id == screen.rootPersonId }
+        updateTreeScreen(screen.instance) {
+            it.copy(
+                finder = null,
+                outsideView = personId.takeIf { nobodyDrawn },
+                move = if (nobodyDrawn) null else CanvasMove(nextInstance++, personId, CanvasMove.Kind.FIND),
+            )
+        }
+    }
+
+    /** *Show in whole tree*: the person found ([TreeScreen.outsideView]) centered there, with the root unchanged. */
+    fun showFoundInWholeTree() {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        val personId = screen.outsideView ?: return
+        navigate(Route.Tree(screen.treeId, TreeViewKind.FULL, screen.rootPersonId))
+        moveCanvas(personId, CanvasMove.Kind.FIND)
+    }
+
+    fun dismissOutsideView() = updateTreeScreen(null) { it.copy(outsideView = null) }
 
     /**
      * FT-015 "Side of [parent]": opens the side view anchored at [parentId], a parent the
@@ -784,7 +839,7 @@ class FamilyTreeController(
             state.copy(
                 editor = draft,
                 removal = null,
-                treeScreen = state.treeScreen?.let { if (it.dropMenu != null || it.sidebarCollapsed) it.copy(dropMenu = null, sidebarCollapsed = false) else it },
+                treeScreen = state.treeScreen?.let { if (it.dropMenu != null || it.sidebarCollapsed || it.finder != null) it.copy(dropMenu = null, sidebarCollapsed = false, finder = null) else it },
             )
         }
     }
@@ -1989,8 +2044,8 @@ class FamilyTreeController(
             // returns to its form (as Back would), so Save works on the person page.
             val editor = state.editor?.takeIf { routeTree != null && Route.sameId(it.treeId, routeTree) }
                 ?.let { if (it.view is EditorView.PickOnTree && route !is Route.Tree) it.copy(view = EditorView.Form, error = null) else it }
-            // FT-115: the drop menu belongs to the tree screen on display.
-            val treeScreen = state.treeScreen?.let { if (it.dropMenu != null && route !is Route.Tree) it.copy(dropMenu = null) else it }
+            // FT-115: the drop menu belongs to the tree screen on display; FT-153: so does Find person.
+            val treeScreen = state.treeScreen?.let { if ((it.dropMenu != null || it.finder != null) && route !is Route.Tree) it.copy(dropMenu = null, finder = null) else it }
             // FT-120: a removal's confirmation belongs to the screen it was asked on.
             // FT-132: Edit person belongs to the person page it was opened on.
             state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen, removal = null, personEditor = null)
@@ -2567,7 +2622,7 @@ class FamilyTreeController(
     /** Changes the tree screen if it is still [instance] (any screen when null). */
     private fun updateTreeScreen(instance: Long?, change: (TreeScreen) -> TreeScreen) = _state.update { state ->
         val screen = state.treeScreen
-        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen).withoutStaleMove(screen))
+        if (screen == null || (instance != null && screen.instance != instance)) state else state.copy(treeScreen = change(screen).settledFrom(screen))
     }
 
     private fun updateScreen(owner: CoroutineScope, instance: Long, change: (TreeScreen) -> TreeScreen) {

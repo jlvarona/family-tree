@@ -1,5 +1,13 @@
 package com.moxietech.family_tree.ui
 
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.geometry.Offset
+import family_tree.app.shared.generated.resources.find_person
+import com.moxietech.family_tree.state.MoveEnd
+import com.moxietech.family_tree.state.CanvasMove
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -227,6 +235,16 @@ private fun TreeContent(
     // the draft's preview stay in sight; it gives way to the banner while picking on the tree.
     val openEditor: (EditorStart) -> Unit = controller::openRelationshipEditor
 
+    // FT-153: closed without finding anyone, the keyboard focus goes back to its button.
+    val findButton = remember { FocusRequester() }
+    var findButtonAt by remember { mutableStateOf(Offset.Zero) }
+    var finderShown by remember(screen.instance) { mutableStateOf(false) }
+    LaunchedEffect(screen.finder != null) {
+        if (finderShown && screen.finder == null && screen.move == null && screen.outsideView == null) runCatching { findButton.requestFocus() }
+        finderShown = screen.finder != null
+    }
+    val outside = screen.outsideView?.let(peopleById::get)
+
     when (dialog) {
         TreeDialog.ADD_PERSON -> AddPersonForm(
             form = state.form,
@@ -241,10 +259,14 @@ private fun TreeContent(
             // FT-114 (PR #41 review): while picking on the tree only the views and the banner
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
             Column(Modifier.givesWayTo(viewport)) {
-                Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { dialog = it }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
+                Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { controller.closeFinder(); dialog = it }, findButton = Modifier.focusRequester(findButton).onGloballyPositioned { findButtonAt = it.boundsInWindow().bottomLeft }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
                 if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
                 if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
                 if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
+                // On a phone the found person's sheet covers this, so it says so itself (below).
+                if (outside != null && !(compact && editor == null && screen.selectedPersonId != null)) {
+                    OutsideViewNotice(label(outside), controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding()).padding(bottom = 12.dp))
+                }
             }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
@@ -309,6 +331,7 @@ private fun TreeContent(
                         }
                     }
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, sheetState = sheet, containerColor = Palette.surface) {
+                        outside?.let { OutsideViewNotice(label(it), controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding())) }
                         panel(Modifier.fillMaxWidth())
                     }
                 }
@@ -341,6 +364,8 @@ private fun TreeContent(
             }
         }
     }
+    // Over the tree screen, whose parent stacks what it holds.
+    if (dialog == null) screen.finder?.let { PersonFinder(it, graph, viewer, findButtonAt.takeUnless { compact }, controller::setFinderQuery, controller::findPerson, controller::closeFinder) }
 }
 
 @Composable
@@ -353,6 +378,7 @@ private fun Toolbar(
     onDialog: (TreeDialog) -> Unit,
     openEditor: (EditorStart) -> Unit,
     controller: FamilyTreeController,
+    findButton: Modifier,
     picking: Boolean = false,
     showDates: Boolean = true,
 ) {
@@ -373,7 +399,11 @@ private fun Toolbar(
                 DatesChip(showDates, controller)
             }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                RootPicker(screen, graph, label, controller)
+                // The picker gives way, so *Find person* stays on screen beside a long name and takes no row of its own.
+                Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RootPicker(screen, graph, label, controller)
+                }
+                FindButton(graph, findButton, controller)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
@@ -389,9 +419,18 @@ private fun Toolbar(
             DatesChip(showDates, controller)
             Spacer(Modifier.width(12.dp))
             RootPicker(screen, graph, label, controller)
+            FindButton(graph, findButton, controller)
             Spacer(Modifier.width(12.dp))
             if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
         }
+    }
+}
+
+/** FT-153: also beside a relationship draft and while picking on the tree, neither of which it changes. */
+@Composable
+private fun FindButton(graph: TreeGraphDto, modifier: Modifier, controller: FamilyTreeController) {
+    OutlinedButton(onClick = controller::openFinder, enabled = graph.people.isNotEmpty(), modifier = modifier) {
+        Text(stringResource(Res.string.find_person))
     }
 }
 
@@ -660,7 +699,11 @@ private fun CanvasArea(
             draft = draft,
             cardDates = cardDates,
             move = screen.move,
-            onMoved = controller::canvasMoved,
+            onMoved = { id, end ->
+                // FT-153: the keyboard goes on from the card found, now in the middle, unless the user moved away.
+                screen.move?.takeIf { it.id == id && it.kind == CanvasMove.Kind.FIND && end == MoveEnd.ARRIVED }?.let { viewport.returnFocusTo = it.personId }
+                controller.canvasMoved(id, end)
+            },
             // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no
             // handle shows while a flow is open.
             connect = if (canEdit && !LocalCompact.current && !editorOpen && screen.dropMenu == null) {

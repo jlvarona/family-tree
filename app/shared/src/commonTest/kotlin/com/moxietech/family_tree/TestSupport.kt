@@ -95,6 +95,13 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
         back()
     }
 
+    /** What screen readers were told, oldest first. */
+    val announcements = mutableListOf<String>()
+
+    override fun announce(text: String) {
+        announcements += text
+    }
+
     override fun setLeaveWarning(on: Boolean) {
         warnsOnLeave = on
     }

@@ -128,9 +128,14 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
 internal fun EscapeRoot(keepsFocus: Boolean, onEscape: () -> Boolean, content: @Composable () -> Unit) {
     val requester = remember { FocusRequester() }
     var lost by remember { mutableIntStateOf(0) }
-    if (keepsFocus) LaunchedEffect(lost) { runCatching { requester.requestFocus() } }
+    var held by remember { mutableStateOf(false) }
+    // Something may have taken the focus since it was lost: it keeps it.
+    if (keepsFocus) LaunchedEffect(lost) { if (!held) runCatching { requester.requestFocus() } }
     val focus = if (keepsFocus) {
-        Modifier.focusRequester(requester).onFocusChanged { if (!it.hasFocus) lost++ }.focusable()
+        Modifier.focusRequester(requester).onFocusChanged {
+            held = it.hasFocus
+            if (!it.hasFocus) lost++
+        }.focusable()
     } else {
         Modifier
     }

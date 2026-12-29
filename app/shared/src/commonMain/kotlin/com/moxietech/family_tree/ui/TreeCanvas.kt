@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.runtime.rememberCoroutineScope
 import com.moxietech.family_tree.state.CanvasMove
+import com.moxietech.family_tree.state.MoveEnd
 import com.moxietech.family_tree.tree.TreeVisibility
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -220,7 +221,7 @@ internal fun TreeCanvas(
     cardDates: Map<String, LifeFacts> = emptyMap(),
     /** FT-151: the person to center or bring into view; [onMoved] once that is done, stopped or not possible. */
     move: CanvasMove? = null,
-    onMoved: (Long) -> Unit = {},
+    onMoved: (Long, MoveEnd) -> Unit = { _, _ -> },
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
@@ -929,11 +930,11 @@ private fun OverviewName(name: String, size: Float) {
 }
 
 /** FT-133: a card's date line in full and in years, and what a screen reader says. */
-private class CardDateLines(val full: String, val years: String, val spoken: String)
+internal class CardDateLines(val full: String, val years: String, val spoken: String)
 
 /** Birth and death are labelled ("b." / "d."); a part with conflicting records says so instead of picking one. */
 @Composable
-private fun cardDateLines(life: LifeFacts): CardDateLines? {
+internal fun cardDateLines(life: LifeFacts): CardDateLines? {
     val births = life.born?.let { stringResource(Res.string.card_born, shownDate(it).orEmpty()) }
         ?: if (life.birthsDiffer) stringResource(Res.string.card_births_differ) else null
     val deaths = life.died?.let { stringResource(Res.string.card_died, shownDate(it).orEmpty()) }

@@ -89,7 +89,29 @@ data class TreeScreen(
     val treeLoad: Long = 0,
     val graphLoad: Long = 0,
     val branchLoad: Long = 0,
+    /** FT-153: what is typed in *Find person* while it is open, or null. */
+    val finder: String? = null,
+    /** FT-153: the person found who isn't in the view on screen; *Show in whole tree* is offered. */
+    val outsideView: String? = null,
 ) {
+    /** What no longer applies once the screen changed from [before]. */
+    internal fun settledFrom(before: TreeScreen): TreeScreen = withoutStaleMove(before).withoutStaleFind(before)
+
+    /**
+     * FT-153: choosing someone or something else, another view or root, or another flow closes
+     * *Find person*; the message that someone isn't in the view also ends when its people may have changed.
+     */
+    private fun withoutStaleFind(before: TreeScreen): TreeScreen {
+        if (finder == null && outsideView == null) return this
+        val moved = view != before.view || rootPersonId != before.rootPersonId || selectedPersonId != before.selectedPersonId
+        val otherFlow = selectedFamily != before.selectedFamily || dropMenu != null || merge != null || proposals != null || activity != null
+        val reloaded = graph != before.graph || branch != before.branch
+        return copy(
+            finder = finder.takeUnless { before.finder != null && (moved || otherFlow) },
+            outsideView = outsideView.takeUnless { it == before.outsideView && (moved || reloaded) },
+        )
+    }
+
     /**
      * FT-151: a move still waiting (its view may never have been drawn) ends with what it was asked
      * for: bringing someone into view with their selection, the view and its root; a centering
@@ -99,6 +121,7 @@ data class TreeScreen(
         val waiting = move?.takeIf { it.id == before.move?.id } ?: return this
         val stale = when (waiting.kind) {
             CanvasMove.Kind.CENTER -> rootPersonId != before.rootPersonId && waiting.personId != rootPersonId
+            CanvasMove.Kind.FIND -> selectedPersonId != before.selectedPersonId || view != before.view || rootPersonId != before.rootPersonId
             CanvasMove.Kind.REVEAL -> selectedPersonId != waiting.personId || view != before.view || rootPersonId != before.rootPersonId
         }
         return if (stale) copy(move = null) else this
@@ -117,8 +140,14 @@ data class CanvasMove(val id: Long, val personId: String, val kind: Kind) {
 
         /** The same, but only if the card is out of sight. */
         REVEAL,
+
+        /** FT-153: [CENTER] for someone found by name, who may not be in the view and isn't its root. */
+        FIND,
     }
 }
+
+/** How a [CanvasMove] ended. */
+enum class MoveEnd { ARRIVED, STOPPED, NOT_DRAWN }
 
 /**
  * FT-014: the change-proposal panel. [id] identifies this opening and [load] the latest
