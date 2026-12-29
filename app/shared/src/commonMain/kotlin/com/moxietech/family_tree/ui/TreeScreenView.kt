@@ -244,6 +244,8 @@ private fun TreeContent(
         finderShown = screen.finder != null
     }
     val outside = screen.outsideView?.let(peopleById::get)
+    // Its message may come after the search or the account panel was opened, which then keeps the focus.
+    val noticeTakesFocus = screen.finder == null && !state.accountPanelOpen
 
     when (dialog) {
         TreeDialog.ADD_PERSON -> AddPersonForm(
@@ -265,7 +267,7 @@ private fun TreeContent(
                 if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
                 // On a phone the found person's sheet covers this, so it says so itself (below).
                 if (outside != null && !(compact && editor == null && screen.selectedPersonId != null)) {
-                    OutsideViewNotice(label(outside), controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding()).padding(bottom = 12.dp))
+                    OutsideViewNotice(label(outside), noticeTakesFocus, controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding()).padding(bottom = 12.dp))
                 }
             }
             val selected = screen.selectedPersonId?.let(peopleById::get)
@@ -331,7 +333,7 @@ private fun TreeContent(
                         }
                     }
                     ModalBottomSheet(onDismissRequest = { controller.selectPerson(null) }, sheetState = sheet, containerColor = Palette.surface) {
-                        outside?.let { OutsideViewNotice(label(it), controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding())) }
+                        outside?.let { OutsideViewNotice(label(it), noticeTakesFocus, controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding())) }
                         panel(Modifier.fillMaxWidth())
                     }
                 }
@@ -481,6 +483,8 @@ private fun RootPicker(screen: TreeScreen, graph: TreeGraphDto, label: (PersonDt
         placeholder = stringResource(Res.string.choose_person),
         onSelect = { controller.centerOn(it.id) },
         enabled = graph.people.isNotEmpty(),
+        // FT-153: its open list would push *Find person*, or the way to someone outside the view, off a short window.
+        closedBy = (screen.finder != null) to screen.outsideView,
     )
 }
 
@@ -700,8 +704,12 @@ private fun CanvasArea(
             cardDates = cardDates,
             move = screen.move,
             onMoved = { id, end ->
-                // FT-153: the keyboard goes on from the card found, now in the middle, unless the user moved away.
-                screen.move?.takeIf { it.id == id && it.kind == CanvasMove.Kind.FIND && end == MoveEnd.ARRIVED }?.let { viewport.returnFocusTo = it.personId }
+                // FT-153: the keyboard goes on from the card found, now in the middle, unless the
+                // user moved away. The latest state decides: the search may be open again by now.
+                val now = controller.state.value
+                now.treeScreen?.takeIf { it.finder == null && !now.accountPanelOpen }?.move
+                    ?.takeIf { it.id == id && it.kind == CanvasMove.Kind.FIND && end == MoveEnd.ARRIVED }
+                    ?.let { viewport.returnFocusTo = it.personId }
                 controller.canvasMoved(id, end)
             },
             // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no

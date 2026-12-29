@@ -2,11 +2,14 @@ package com.moxietech.family_tree.ui
 
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
@@ -197,5 +200,147 @@ class PersonFinderTest {
         val button = onNodeWithText("Find person").fetchSemanticsNode()
         assertTrue(button.boundsInRoot.right <= 360f && button.size.width >= 100, "whole: ${button.boundsInRoot} of ${button.size}")
         assertTrue(button.size.height <= 48, "on one line: ${button.size}")
+    }
+
+    private val few = TreeGraphDto(TREE_ID, listOf(person("ana", given = "Ana"), person("bea", given = "Bea"), person("carla", given = "Carla")), emptyList())
+
+    /** PR #102 review: a focused result's own Enter took them, not the one the arrows had moved to. */
+    @Test
+    fun enterTakesWhoeverTheArrowsReachedAlsoAfterTab() = runComposeUiTest {
+        val harness = AppHarness(few).also { it.bridge.withHistory = true }
+        setContent { FamilyTreeApp(harness.controller) }
+        open()
+        field().performTextInput("a")
+        press(Key.Tab, 2)
+        onNode(isFocused() and hasText("Ana")).assertIsDisplayed()
+        press(Key.DirectionDown)
+        assertEquals("Bea", harness.bridge.announcements.last())
+        field().assertIsFocused()
+        press(Key.Enter)
+        assertEquals("bea", harness.controller.state.value.treeScreen?.selectedPersonId)
+    }
+
+    @Test
+    fun aResultFocusedWithTabIsTheOneHighlighted() = runComposeUiTest {
+        val harness = AppHarness(few).also { it.bridge.withHistory = true }
+        setContent { FamilyTreeApp(harness.controller) }
+        open()
+        field().performTextInput("a")
+        press(Key.Tab, 3)
+        onNode(isFocused() and isSelected() and hasText("Bea")).assertIsDisplayed()
+        assertEquals("Bea", harness.bridge.announcements.last())
+        press(Key.DirectionDown)
+        press(Key.Enter)
+        assertEquals("carla", harness.controller.state.value.treeScreen?.selectedPersonId)
+    }
+
+    /** PR #102 review: typing changed whom Enter takes without saying so. */
+    @Test
+    fun typingSaysWhomEnterTakesNow() = runComposeUiTest {
+        val harness = AppHarness(few).also { it.bridge.withHistory = true }
+        setContent { FamilyTreeApp(harness.controller) }
+        open()
+        val before = harness.bridge.announcements.size
+        field().performTextInput("a")
+        waitForIdle()
+        press(Key.DirectionDown)
+        field().performTextInput("r")
+        waitForIdle()
+        assertEquals(listOf("3 people found. Ana", "Bea", "1 person found. Carla"), harness.bridge.announcements.drop(before))
+        // The apps' screen readers read the live region instead.
+        onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion) and hasContentDescription("1 person found. Carla")).assertExists()
+        press(Key.Enter)
+        assertEquals("carla", harness.controller.state.value.treeScreen?.selectedPersonId)
+    }
+
+    @Test
+    fun movingToANamesakeWithoutDatesIsSaidToo() = runComposeUiTest {
+        val twins = TreeGraphDto(TREE_ID, listOf(person("a1", given = "Ana"), person("a2", given = "Ana"), person("a3", given = "Ana")), emptyList())
+        val harness = AppHarness(twins)
+        setContent { FamilyTreeApp(harness.controller) }
+        open()
+        field().performTextInput("ana")
+        waitForIdle()
+        press(Key.DirectionDown, 2)
+        assertEquals(listOf("3 people found. Ana", "Ana", "Ana"), harness.bridge.announcements.takeLast(3))
+    }
+
+    /** PR #102 review: the card found first took the focus from the search opened again meanwhile. */
+    @Test
+    fun aSearchOpenedAgainDuringTheMoveKeepsTheFocus() = runComposeUiTest {
+        val harness = webApp()
+        setContent { FamilyTreeApp(harness.controller) }
+        open()
+        field().performTextInput("child20")
+        waitForIdle()
+        mainClock.autoAdvance = false
+        field().performKeyInput { pressKey(Key.Enter) }
+        mainClock.advanceTimeBy(80)
+        assertNotNull(harness.controller.state.value.treeScreen?.move, "still on its way")
+        harness.controller.openFinder()
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertNull(harness.controller.state.value.treeScreen?.move, "arrived")
+        field().assertIsFocused()
+        field().performTextInput("ana")
+        assertEquals("ana", harness.controller.state.value.treeScreen?.finder)
+    }
+
+    /** The same for the message that someone isn't in the view, which waits until the search is closed. */
+    @Test
+    fun theOutsideMessageLeavesTheFocusToASearchOpenedAgain() = runComposeUiTest {
+        val harness = webApp()
+        setContent { FamilyTreeApp(harness.controller) }
+        harness.controller.centerOn("ana")
+        harness.controller.showView(TreeViewKind.BLOODLINE)
+        waitForIdle()
+        mainClock.autoAdvance = false
+        harness.controller.findPerson("jose1")
+        harness.controller.openFinder()
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertEquals("jose1", harness.controller.state.value.treeScreen?.outsideView)
+        field().assertIsFocused()
+        press(Key.Escape)
+        onNodeWithText("Show in whole tree").assertIsFocused()
+    }
+
+    /** Nor from an editor opened meanwhile: the move ends there. */
+    @Test
+    fun anEditorOpenedDuringTheMoveEndsIt() = runComposeUiTest {
+        val harness = webApp()
+        setContent { FamilyTreeApp(harness.controller) }
+        waitForIdle()
+        mainClock.autoAdvance = false
+        harness.controller.findPerson("child20")
+        mainClock.advanceTimeBy(80)
+        assertNotNull(harness.controller.state.value.treeScreen?.move, "still on its way")
+        harness.controller.openRelationshipEditor(EditorStart.Connect("ana"))
+        assertNull(harness.controller.state.value.treeScreen?.move)
+        mainClock.advanceTimeBy(1_000)
+        mainClock.autoAdvance = true
+        waitForIdle()
+        onNode(isFocused() and hasText("Child20 Muñoz")).assertDoesNotExist()
+    }
+
+    /** PR #102 review: the root picker's open list left the search and the way on no room. */
+    @Test
+    fun theRootPickersListGivesWayInAShortWindow() = runDesktopComposeUiTest(1280, 360) {
+        val harness = webApp()
+        setContent { FamilyTreeApp(harness.controller) }
+        harness.controller.centerOn("ana")
+        harness.controller.showView(TreeViewKind.BLOODLINE)
+        waitForIdle()
+        onNode(hasText("Ana Muñoz") and hasText("  ▾")).performClick()
+        waitForIdle()
+        onNode(hasText("Child30 Muñoz") and !hasText("Deceased")).assertExists("the list is open")
+        open()
+        field().performTextInput("jose")
+        waitForIdle()
+        onNode(hasText("b. 1890", substring = true) and hasClickAction()).assertIsDisplayed()
+        press(Key.Enter)
+        onNodeWithText("Show in whole tree").assertIsDisplayed()
     }
 }

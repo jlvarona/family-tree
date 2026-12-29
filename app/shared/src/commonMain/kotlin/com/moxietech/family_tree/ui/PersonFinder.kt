@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -47,8 +49,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -76,9 +80,10 @@ import org.jetbrains.compose.resources.stringResource
 /**
  * FT-153: *Find person*, a panel over the tree screen: a name field and everyone who matches,
  * with their dates to tell namesakes apart. In the page rather than a popup, so the web's
- * accessibility tree follows it. The keyboard focus stays in the field: the arrow keys
- * move the highlighted result, which is announced, and Enter takes it, so typing goes on at any
- * moment. The first match is highlighted once something is typed.
+ * accessibility tree follows it. One result is highlighted, and Enter takes it: the first match
+ * once something is typed, then whichever the arrow keys move to or the Tab key focuses. The
+ * arrows bring the keyboard focus back to the field, so typing goes on at any moment. Every
+ * change of the highlight is announced, after typing together with how many were found.
  * Escape and Back close it through [com.moxietech.family_tree.state.FamilyTreeController.closeTopPane],
  * as does a press beside it. It opens [under] its button (a point in the window; the top of
  * the page when null, as on a phone, where the keyboard takes the rest).
@@ -102,7 +107,8 @@ internal fun PersonFinder(
     val list = rememberLazyListState()
     val announcer = LocalAnnouncer.current
     var highlighted by remember(query, results) { mutableStateOf(if (typed) 0 else -1) }
-    var arrows by remember { mutableStateOf(0) }
+    // Whether the highlight moved since the last change of the text, whose count was then already said.
+    var moved by remember(query, results) { mutableStateOf(false) }
     LaunchedEffect(Unit) { field.requestFocus() }
     LaunchedEffect(highlighted, results) {
         val row = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == highlighted }
@@ -116,15 +122,26 @@ internal fun PersonFinder(
         val below = at.offset + at.size - info.viewportEndOffset
         if (below > 0) list.scrollBy(below.toFloat()) else if (at.offset < 0) list.scrollBy(at.offset.toFloat())
     }
-    results.getOrNull(highlighted)?.let { person ->
-        val spoken = listOfNotNull(Viewer.fullName(person), dates[person.id]?.let { cardDateLines(it) }?.spoken).joinToString(". ")
-        LaunchedEffect(arrows) { if (arrows > 0) announcer(spoken) }
+    val status = when {
+        results.isEmpty() -> stringResource(Res.string.editor_no_matches)
+        typed -> pluralStringResource(Res.plurals.find_person_count, results.size, results.size)
+        else -> null
     }
+    // One message, as a second one at the same moment would replace the first.
+    val spoken = listOfNotNull(
+        status?.takeUnless { moved },
+        results.getOrNull(highlighted)?.let(Viewer::fullName),
+        results.getOrNull(highlighted)?.let { dates[it.id] }?.let { cardDateLines(it) }?.spoken,
+    ).joinToString(". ")
+    // Also when it moves to a namesake without dates, who sounds the same.
+    LaunchedEffect(spoken, highlighted) { if (spoken.isNotEmpty()) announcer(spoken) }
 
     fun move(by: Int) {
         if (results.isEmpty()) return
         highlighted = (highlighted + by).coerceIn(0, results.lastIndex)
-        arrows++
+        moved = true
+        // From a result or Close reached with Tab, whose own Enter would do something else.
+        field.requestFocus()
     }
 
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -146,6 +163,8 @@ internal fun PersonFinder(
             Column(Modifier.padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     val name = stringResource(Res.string.find_person)
+                    // The same message for the apps' screen readers, which read live regions themselves.
+                    Box(Modifier.size(1.dp).semantics { liveRegion = LiveRegionMode.Polite; contentDescription = spoken })
                     OutlinedTextField(
                         value = query,
                         onValueChange = onQuery,
@@ -158,12 +177,7 @@ internal fun PersonFinder(
                     )
                     TextButton(onClick = onClose) { Text(stringResource(Res.string.account_close)) }
                 }
-                val status = when {
-                    results.isEmpty() -> stringResource(Res.string.editor_no_matches)
-                    typed -> pluralStringResource(Res.plurals.find_person_count, results.size, results.size)
-                    else -> null
-                }
-                status?.let { Text(it, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).announced(it)) }
+                status?.let { Text(it, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
                 Box(Modifier.weight(1f, fill = false)) {
                     LazyColumn(state = list) {
                         itemsIndexed(results, key = { _, person -> person.id }) { index, person ->
@@ -171,6 +185,12 @@ internal fun PersonFinder(
                                 person,
                                 dates[person.id],
                                 highlighted = index == highlighted,
+                                onFocus = {
+                                    if (highlighted != index) {
+                                        highlighted = index
+                                        moved = true
+                                    }
+                                },
                                 onClick = { onFind(person.id) },
                             )
                         }
@@ -192,13 +212,14 @@ private fun Modifier.below(point: Offset) = layout { measurable, constraints ->
 
 /** [highlighted]: what Enter takes. */
 @Composable
-private fun ResultRow(person: PersonDto, life: LifeFacts?, highlighted: Boolean, onClick: () -> Unit) {
+private fun ResultRow(person: PersonDto, life: LifeFacts?, highlighted: Boolean, onFocus: () -> Unit, onClick: () -> Unit) {
     val dates = life?.let { cardDateLines(it) }
     Column(
         Modifier.fillMaxWidth()
             .background(if (highlighted) Palette.noticeBackground else Palette.surface)
             .then(if (highlighted) Modifier.border(2.dp, Palette.accent) else Modifier)
             .semantics { selected = highlighted }
+            .onFocusChanged { if (it.isFocused) onFocus() }
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
     ) {
@@ -207,13 +228,16 @@ private fun ResultRow(person: PersonDto, life: LifeFacts?, highlighted: Boolean,
     }
 }
 
-/** FT-153: someone found by name isn't in the view on screen, which never changes by itself. */
+/**
+ * FT-153: someone found by name isn't in the view on screen, which never changes by itself.
+ * [takesFocus]: nothing opened since is using the keyboard.
+ */
 @Composable
-internal fun OutsideViewNotice(name: String, onShow: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OutsideViewNotice(name: String, takesFocus: Boolean, onShow: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val message = stringResource(Res.string.outside_view, name)
     val show = remember { FocusRequester() }
     // The panel that had the keyboard focus is gone: the way on takes it.
-    LaunchedEffect(name) { runCatching { show.requestFocus() } }
+    LaunchedEffect(name, takesFocus) { if (takesFocus) runCatching { show.requestFocus() } }
     Column(
         modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

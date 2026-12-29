@@ -839,7 +839,8 @@ class FamilyTreeController(
             state.copy(
                 editor = draft,
                 removal = null,
-                treeScreen = state.treeScreen?.let { if (it.dropMenu != null || it.sidebarCollapsed || it.finder != null) it.copy(dropMenu = null, sidebarCollapsed = false, finder = null) else it },
+                // FT-153: someone just found no longer moves the canvas, whose end would take the editor's focus.
+                treeScreen = state.treeScreen?.let { it.copy(dropMenu = null, sidebarCollapsed = false, finder = null, move = it.move?.takeUnless { move -> move.kind == CanvasMove.Kind.FIND }) },
             )
         }
     }

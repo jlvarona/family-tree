@@ -22,9 +22,14 @@ Status: done; client, plus a shared name comparison in `:core`. No API or schema
   written as separate marks). Hidden people are left out before anything is compared.
 - **Outside the view.** "*Zoe isn't in this view*" with *Show in whole tree*, in the person's sheet on a
   phone. It goes when the selection, view or root changes.
-- **Keyboard and screen readers.** The focus stays in the field; the arrows move the highlighted result,
-  which is announced, Enter takes it and Escape or Back closes the search. Then the focus is on
-  the person's card, on *Show in whole tree*, or back on the button.
+- **Keyboard and screen readers.** The arrows move the highlighted result and keep the focus in the
+  field; Enter takes it and Escape or Back closes the search. Then the focus is on the person's card,
+  on *Show in whole tree*, or back on the button. Every change of the highlight is announced.
+- **PR #102 review.** Enter after Tab and an arrow takes the person announced; a search opened again
+  during the move to a card keeps the focus, also from the outside-the-view message; typing announces
+  the count and the new highlight in one message, which the apps get as a live region; opening the
+  search closes the root picker's list, so results and *Show in whole tree* fit a short window; and
+  every accented Latin, Greek and Cyrillic letter matches both of its spellings ("Nguyễn").
 - **Drafts.** The search lies over an open or hidden relationship draft and never changes it. While
   picking on the tree, finding someone centers them without picking them.
 - **Fixed on the way (web).** Once a text field had closed, keys did nothing until the next click:
@@ -34,7 +39,7 @@ Status: done; client, plus a shared name comparison in `:core`. No API or schema
   while picking.
 - **Verification.** `SearchTextTest`, `PersonSearchTest`, controller tests (inside and outside the view, drafts,
   Back, what closes the search), `PersonFinderTest` (rendered: keyboard, namesakes, phone, a long name) and
-  `KeysToCanvasWebTest` (both web targets). Shared client tests (JVM 652, JS and Wasm 472 each, Android host
+  `KeysToCanvasWebTest` (both web targets). Shared client tests (JVM 660, JS and Wasm 472 each, Android host
   482), `:core` and `:server` tests and the Android debug build pass. Chrome on the local stack, by
   keyboard after opening: an accented search, all results, Escape, someone outside *Ancestors* shown in the
   whole tree, a draft kept, browser Back, no request. Android emulator (Pixel 9 Pro XL): the same

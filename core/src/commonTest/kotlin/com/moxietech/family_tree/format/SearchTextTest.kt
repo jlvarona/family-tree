@@ -10,6 +10,9 @@ class SearchTextTest {
         // The same name with the accents as separate marks, as macOS writes it.
         assertEquals("jose munoz", SearchText.fold("Jose\u0301 Mun\u0303oz"))
         assertEquals("lukasz strauss", SearchText.fold("Łukasz Strauß"))
+        // Both ways a keyboard writes the same Vietnamese surname (PR #102 review).
+        assertEquals("nguyen", SearchText.fold("Nguyễn"))
+        assertEquals("nguyen", SearchText.fold("Nguye\u0302\u0303n"))
         assertEquals("ibrahim", SearchText.fold("İbrahim"))
         assertEquals("o'brien", SearchText.fold("O’Brien"))
     }
