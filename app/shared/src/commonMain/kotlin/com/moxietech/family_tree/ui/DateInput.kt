@@ -112,6 +112,9 @@ internal fun DateInput(
         // change from outside (tidied on leaving the field, another format, a picked day) is
         // written back. The example is a placeholder only: it is never the field's text.
         val field = rememberTextFieldState(shown)
+        // FT-158: the format the text was last read in.
+        var typedIn by remember { mutableStateOf(format) }
+        val latestFormat by rememberUpdatedState(format)
         val latestShown by rememberUpdatedState(shown)
         val latestChange by rememberUpdatedState(onChange)
         val latestRead by rememberUpdatedState { typed: String -> read(typed, labels, format) }
@@ -120,15 +123,19 @@ internal fun DateInput(
         }
         LaunchedEffect(field) {
             snapshotFlow { field.text.toString() }.collect { typed ->
-                if (typed != latestShown) latestChange(latestRead(typed))
+                if (typed != latestShown) {
+                    typedIn = latestFormat
+                    latestChange(latestRead(typed))
+                }
             }
         }
         // FT-158: what was typed was read in the format it was typed in. When the format changes, a
         // date keeps its day and month and is written the new way (never left looking like another
-        // day), and text that couldn't be read is tried again as it stands.
-        var typedIn by remember { mutableStateOf(format) }
-        LaunchedEffect(format) {
-            if (typedIn == format) return@LaunchedEffect
+        // day). Text that couldn't be read is tried again as it stands, but only once the format is
+        // saved: a failed save takes it back, and the text must then be as invalid as before.
+        val saved = LocalDateFormatSaved.current
+        LaunchedEffect(format, saved) {
+            if (typedIn == format || (value.invalid && !saved)) return@LaunchedEffect
             typedIn = format
             val typed = value.text ?: return@LaunchedEffect
             if (value.invalid) onChange(read(typed, labels, format)) else if (value.iso != null) onChange(value.copy(text = null))

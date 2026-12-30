@@ -8,6 +8,7 @@ import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.cache.CacheOrigin
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.client.FamilyTreeApi
@@ -16,6 +17,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Proxy
@@ -32,6 +34,10 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     var account = AccountDto("owner", "owner@example.com", "Owner", "en")
     var accountFailure: ApiFailure? = null
     var accountGate: CompletableDeferred<Unit>? = null
+
+    /** FT-158: the account is answered from the offline copy saved then. */
+    var accountSavedAt: Long? = null
+    var graphGate: CompletableDeferred<Unit>? = null
     var dateFormatFailure: ApiFailure? = null
     var dateFormatGate: CompletableDeferred<Unit>? = null
     private val tree = TreeDto(TREE_ID, "Romero", "owner", 0)
@@ -71,6 +77,7 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
         override suspend fun me(): AccountDto {
             accountGate?.await()
             accountFailure?.let { throw ApiException(it) }
+            accountSavedAt?.let { currentCoroutineContext()[CacheOrigin]?.servedFrom(it) }
             return answers["me"] as? AccountDto ?: account
         }
 
@@ -86,6 +93,7 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
         }
 
         override suspend fun graph(treeId: String): TreeGraphDto {
+            graphGate?.await()
             refused("graph")
             return answering.graph(treeId)
         }

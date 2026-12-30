@@ -388,6 +388,142 @@ class AccountSettingsTest {
         }
     }
 
+    private fun ComposeUiTest.showLarge(harness: AppHarness, width: Int, height: Int) {
+        setContent {
+            androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, fontScale = 2f)) {
+                Box(Modifier.size(width.dp, height.dp)) { FamilyTreeApp(harness.controller) }
+            }
+        }
+        waitForIdle()
+    }
+
+    private fun ComposeUiTest.addPersonForm(birth: String) {
+        onNodeWithText("Add person").performScrollTo()
+        press("Add person")
+        onNode(hasSetTextAction() and hasContentDescription("Given names")).performTextInput("Rosa")
+        onNode(hasSetTextAction() and hasText("Birth date", substring = true)).performTextInput(birth)
+        waitForIdle()
+    }
+
+    @Test
+    fun tryingAgainFromSettingsReadsOnlyTheAccountAndKeepsTheFormUnderIt() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree) { accountSavedAt = 0 }
+            show(harness)
+            addPersonForm("03/04/1901")
+            openSettings()
+            val gate = CompletableDeferred<Unit>()
+            harness.graphGate = gate
+            // The server answers with an error first, then as usual.
+            harness.accountFailure = ApiFailure.SERVER
+            press("Try again")
+            onNodeWithText("Date format").assertExists()
+            harness.accountFailure = null
+            harness.accountSavedAt = null
+            press("Try again")
+            onNodeWithText("Try again").assertDoesNotExist()
+            gate.complete(Unit)
+            waitForIdle()
+            press("Back")
+            onNode(hasSetTextAction() and hasText("Rosa")).assertExists()
+            onNode(hasSetTextAction() and hasText("03/04/1901")).assertExists()
+        }
+    }
+
+    @Test
+    fun aFormatThatCouldntBeSavedLeavesAnUnreadableDateUnreadable() = inLocale("en-US") {
+        for (fails in listOf(true, false)) runComposeUiTest {
+            val harness = AppHarness(tree)
+            show(harness)
+            addPersonForm("23/04/1901")
+            fun wrong() = onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Error)).fetchSemanticsNodes().size
+            assertEquals(1, wrong(), "a day/month date can't be read as month/day")
+            openSettings()
+            val gate = CompletableDeferred<Unit>()
+            harness.dateFormatGate = gate
+            if (fails) harness.dateFormatFailure = ApiFailure.UNAVAILABLE
+            press("Day/month/year · for example 12/03/1901")
+            press("Back")
+            assertEquals(1, wrong(), "not accepted while the format may still be taken back")
+            gate.complete(Unit)
+            waitForIdle()
+            onNode(hasSetTextAction() and hasText("23/04/1901")).assertExists()
+            assertEquals(if (fails) 1 else 0, wrong())
+        }
+    }
+
+    @Test
+    fun theKeyboardStaysInTheMenuWhileItIsOpen() = inLocale("en-US") {
+        for (overSettings in listOf(false, true)) runComposeUiTest {
+            show(AppHarness(tree))
+            if (overSettings) openSettings()
+            press("Account")
+            val settings = onNode(hasText("Settings") and androidx.compose.ui.test.hasClickAction())
+            settings.assertIsFocused()
+            key(Key.Tab)
+            onNodeWithText("Sign out").assertIsFocused()
+            key(Key.Tab)
+            settings.assertIsFocused()
+            onRoot().performKeyInput { keyDown(Key.ShiftLeft); pressKey(Key.Tab); keyUp(Key.ShiftLeft) }
+            waitForIdle()
+            onNodeWithText("Sign out").assertIsFocused()
+            key(Key.DirectionDown)
+            settings.assertIsFocused()
+            key(Key.Enter)
+            onNodeWithText("Sign out").assertDoesNotExist()
+            onNodeWithText("Date format").assertExists()
+        }
+    }
+
+    @Test
+    fun aLongEmailOrLargeTextNeverTakesAccountsRoomInTheHeader() = inLocale("en-US") {
+        val long = AccountDto("owner", "maria.fernandez.de.cordoba.y.garcia.romero@example.com", "María", "en")
+        for (width in listOf(600, 640)) for (large in listOf(false, true)) runComposeUiTest {
+            val harness = AppHarness(tree) { account = long }
+            if (large) showLarge(harness, width, 600) else show(harness, width, 600)
+            onNodeWithText("Account").assertIsDisplayed()
+            press("Account")
+            onNodeWithText("Settings").assertIsDisplayed()
+            onNodeWithText("Sign out").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun aFailedAccountCanBeTriedAgainWithLargeTextInAShortWindow() = inLocale("en-US") {
+        for (width in listOf(640, 800)) runComposeUiTest {
+            val harness = AppHarness(tree) { accountFailure = ApiFailure.UNAVAILABLE }
+            showLarge(harness, width, 360)
+            press("Account")
+            press("Settings")
+            onNodeWithText("Try again").performScrollTo().assertIsDisplayed()
+            harness.accountFailure = null
+            press("Try again")
+            onNodeWithText("Date format").assertExists()
+        }
+    }
+
+    @Test
+    fun aLateSaveErrorLeavesRoomForTheMenuWithLargeText() = inLocale("en-US") {
+        for ((width, height) in listOf(360 to 640, 400 to 720)) runComposeUiTest {
+            val harness = AppHarness(tree) { accountSavedAt = 0 } // the offline notice above it too
+            showLarge(harness, width, height)
+            openSettings()
+            val gate = CompletableDeferred<Unit>()
+            harness.dateFormatGate = gate
+            harness.dateFormatFailure = ApiFailure.UNAVAILABLE
+            onNodeWithText("Day/month/year", substring = true).performScrollTo().performClick()
+            waitForIdle()
+            press("Back")
+            gate.complete(Unit)
+            waitForIdle()
+            val message = onNodeWithText("couldn’t be saved", substring = true).fetchSemanticsNode()
+            assertTrue(message.size.width > width / 2, "$width: ${message.size}")
+            onNodeWithText("Dismiss").performScrollTo().assertIsDisplayed()
+            press("Account")
+            onNodeWithText("Sign out").assertIsDisplayed()
+        }
+    }
+
     @Test
     fun theOutsideMessageDoesntTakeTheFocusFromAccountWhenTheMenuCloses() = inLocale("en-US") {
         runComposeUiTest {

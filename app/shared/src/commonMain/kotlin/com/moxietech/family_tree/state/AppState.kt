@@ -494,7 +494,8 @@ data class AppState(
         get() {
             val shown = buildList<Loadable<*>?> {
                 add(account)
-                when (val current = route) {
+                // FT-158: Settings covers the page and shows only the account.
+                if (!settingsOpen) when (val current = route) {
                     Route.Trees -> add(trees)
                     is Route.Tree -> treeScreen?.takeIf { it.treeId == current.treeId }?.let { screen ->
                         addAll(listOf(screen.tree, screen.graph, screen.capabilities, screen.branch))

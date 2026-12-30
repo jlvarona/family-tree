@@ -34,6 +34,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
@@ -79,27 +85,38 @@ private const val SAMPLE = "1901-03-12"
 /**
  * FT-158: the header's account menu: *Settings* and *Sign out*, also when the account couldn't be
  * loaded. In the page rather than a popup, so the web's accessibility tree follows it. It takes
- * the keyboard focus; Back, Escape, *Account* or a press beside it close it.
+ * the keyboard focus and keeps it (Tab and the arrows go round its items, never to the page
+ * behind it); Back, Escape, *Account* or a press beside it close it.
  */
 @Composable
 internal fun AccountMenu(controller: FamilyTreeController, modifier: Modifier = Modifier) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    val settings = remember { FocusRequester() }
+    val signOut = remember { FocusRequester() }
+    var onSignOut by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { settings.requestFocus() } }
     Box(modifier.fillMaxSize().pointerInput(controller) { detectTapGestures { controller.closeAccountMenu() } }) {
         Column(
             Modifier.align(Alignment.TopEnd).padding(horizontal = screenPadding())
                 .background(Palette.surface).border(1.dp, Palette.border)
+                .onPreviewKeyEvent { event ->
+                    // With two items, forward and back both lead to the other one.
+                    if (event.key !in MENU_KEYS) return@onPreviewKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) runCatching { (if (onSignOut) settings else signOut).requestFocus() }
+                    true
+                }
                 // A press on the menu's own edge isn't one beside it.
                 .pointerInput(Unit) { detectTapGestures { } }
                 .width(IntrinsicSize.Max).widthIn(min = 180.dp)
                 // Large text in a short window: both actions can still be reached.
                 .verticalScroll(rememberScrollState()).padding(4.dp),
         ) {
-            MenuItem(Res.string.settings, controller::openSettings, Modifier.focusRequester(first))
-            MenuItem(Res.string.sign_out, controller::signOut)
+            MenuItem(Res.string.settings, controller::openSettings, Modifier.focusRequester(settings))
+            MenuItem(Res.string.sign_out, controller::signOut, Modifier.focusRequester(signOut).onFocusChanged { onSignOut = it.isFocused })
         }
     }
 }
+
+private val MENU_KEYS = setOf(Key.Tab, Key.DirectionDown, Key.DirectionUp)
 
 @Composable
 private fun MenuItem(label: StringResource, onClick: () -> Unit, modifier: Modifier = Modifier) {

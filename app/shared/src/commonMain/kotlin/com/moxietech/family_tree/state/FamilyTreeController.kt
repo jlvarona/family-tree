@@ -288,6 +288,9 @@ class FamilyTreeController(
         val current = _state.value
         if (current.auth !is AuthState.SignedIn) return
         loadAccount()
+        // FT-158: over Settings only what Settings shows is read again. Reading the page under it
+        // would take its forms away while it loads, and what was typed in them.
+        if (current.settingsOpen) return
         if (current.route == Route.Trees || current.trees !is Loadable.Loading) loadTrees()
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
@@ -2124,6 +2127,10 @@ class FamilyTreeController(
             val stale = started != dateFormatChanges || state.dateFormatSaving
             val account = if (stale && result is Loadable.Ready && shown != null && shown.id == result.value.id) {
                 Loadable.Ready(result.value.copy(dateFormat = shown.dateFormat), result.savedAt)
+            } else if (result is Loadable.Failed && shown != null && result.failure !in REFUSALS) {
+                // FT-158: an account already shown stays when reading it again fails: a failure page
+                // in its place would drop the page's unsaved work. Refusals still show.
+                state.account
             } else {
                 result
             }
@@ -2714,6 +2721,9 @@ class FamilyTreeController(
     }
 
     companion object {
+        /** FT-158: answers that replace an account already shown; any other failure to read it again keeps it. */
+        private val REFUSALS = setOf(ApiFailure.SESSION_EXPIRED, ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND)
+
         /** FT-133: the [BrowserBridge.preferenceGet] key and values of [AppState.showCardDates]. */
         internal const val CARD_DATES_KEY = "family-tree.card-dates"
         internal const val CARD_DATES_ON = "shown"

@@ -150,7 +150,7 @@ Status: done; client only, no API or schema change.
   selection and unsaved work, a half-filled *Add person* included. Meanwhile nothing of the page is
   drawn, focusable or read out. Settings has no address: a reload shows the page.
 - **Dates being typed.** A format change keeps the day and month and rewrites the text (`03/04/1901`,
-  4 March, becomes `04/03/1901`). Text that couldn't be read is tried again in the new format.
+  4 March, becomes `04/03/1901`). Text that couldn't be read is tried again once the new format is saved.
 - **A failed save** restores the earlier choice and says so, over the page if Settings was already left.
 - **Offline (apps).** The offline notice stays while a choice is tried, a line says that changing the
   format needs a connection, and a format saved online still applies after an offline restart.
@@ -166,6 +166,16 @@ Status: done; client only, no API or schema change.
   session, and Back after it. Android emulator (Pixel 9 Pro XL): the same screen, system Back, an offline
   restart and a failed change, text at 200%, sign-out and Back.
 - **Not verified:** iOS (not compiled; no Mac), a real screen reader and a physical phone.
+- **Review fixes (PR #105, 2026-12-30).** Each has a test that fails without it.
+  - *Try again* over Settings reads only the account, so a form on the page keeps what was typed. An
+    account already shown also stays when reading it again fails (a refusal still shows).
+  - A format that couldn't be saved no longer turns an unreadable date into a valid one.
+  - Tab and the arrows stay in the account menu while it is open.
+  - A long email or large text no longer takes *Account*'s room in the header.
+  - A failed page's *Try again* can be scrolled to in a short window, on every page that uses it.
+  - The messages above the page wrap and take at most two fifths of the height, scrolling in it.
+  - Rerun: core 166, server 322, shared 682 on the JVM, 476 on JS and on Wasm, 486 on Android; the
+    Android debug build; in Chrome, Tab and Shift+Tab in the open menu. The Android walkthrough wasn't repeated.
 
 ## 2026-12-29 — Plan E13 user profile and account settings
 
