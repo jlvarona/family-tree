@@ -38,7 +38,8 @@ services:
       retries: 10
 
   keycloak:
-    image: quay.io/keycloak/keycloak:26.0
+    # Keep this in sync with the production base image in ops/railway/auth.Dockerfile.
+    image: quay.io/keycloak/keycloak:26.7.1
     container_name: family-tree-keycloak
     command: start-dev --import-realm
     environment:

@@ -65,9 +65,7 @@ class KeycloakBrowserTokenTest {
         private const val PASSWORD = "devpassword" // the seeded local dev user from realm-export.json
 
         /** Self-typed so Kotlin can infer Testcontainers' recursive generic. */
-        private class KeycloakContainer : GenericContainer<KeycloakContainer>(
-            System.getProperty("family_tree.keycloakImage", "quay.io/keycloak/keycloak:26.0"),
-        )
+        private class KeycloakContainer(image: String) : GenericContainer<KeycloakContainer>(image)
 
         private var keycloak: KeycloakContainer? = null
         private var postgres: PostgreSQLContainer<*>? = null
@@ -78,7 +76,12 @@ class KeycloakBrowserTokenTest {
         fun setUp() {
             val realm = listOf("../ops/keycloak/realm-export.json", "ops/keycloak/realm-export.json")
                 .map(::File).first { it.isFile }
-            val kc = KeycloakContainer()
+            // Follow production by default. A local override can exercise a candidate upgrade.
+            val image = System.getProperty("family_tree.keycloakImage")
+                ?: File(realm.parentFile.parentFile, "railway/auth.Dockerfile").useLines { lines ->
+                    lines.first { it.startsWith("FROM ") }.removePrefix("FROM ").trim()
+                }
+            val kc = KeycloakContainer(image)
             kc.withCommand("start-dev", "--import-realm")
             kc.withEnv("KC_BOOTSTRAP_ADMIN_USERNAME", "admin")
             kc.withEnv("KC_BOOTSTRAP_ADMIN_PASSWORD", "admin")
@@ -163,7 +166,7 @@ class KeycloakBrowserTokenTest {
                                 page.waitForFunction("dark => document.documentElement.classList.contains('pf-v5-theme-dark') === dark",
                                     scheme == ColorScheme.DARK)
                                 for (error in errors.all()) if (error.isVisible) assertReadable(error, "$scenario invalid-password message")
-                                val imageVersion = System.getProperty("family_tree.keycloakImage", "26.0").substringAfterLast(':')
+                                val imageVersion = keycloak!!.dockerImageName.substringAfterLast(':')
                                 val screenshot = File("build/reports/keycloak-theme/$imageVersion/$locale-$scheme-$width.png")
                                 screenshot.parentFile.mkdirs()
                                 page.screenshot(com.microsoft.playwright.Page.ScreenshotOptions().setPath(screenshot.toPath()).setFullPage(true))

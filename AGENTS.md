@@ -38,6 +38,9 @@ ancestor/descendant views on web; photo upload.
 
 ## Stack
 
+- Keep local development and CI as close to production as practical. Match deployed
+  service versions and defaults when upgrading, and document necessary differences.
+  Keep credentials, data and test resources isolated from production.
 - Kotlin 2.4, Gradle (Kotlin DSL) with version catalog `gradle/libs.versions.toml`. Add every dependency there, never inline versions.
 - Server: Ktor 3 (Netty), logback, kotlinx.serialization, PostgreSQL, Exposed, Flyway, and Keycloak OIDC.
   Integration tests use Testcontainers. AWS SDK integrations are planned for S3, SES, and SQS.
