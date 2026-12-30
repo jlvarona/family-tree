@@ -12,6 +12,7 @@ import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.client.FamilyTreeApi
 import com.moxietech.family_tree.state.FamilyTreeController
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -26,11 +27,15 @@ import java.lang.reflect.Proxy
  * controller runs on an unconfined scope, so each action has finished when it returns.
  */
 /** FT-132: [extra] answers more reads by method name (a person page's `person` and `events`). */
-internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMap()) {
-    private val account = AccountDto("owner", "owner@example.com", "Owner", "en")
+internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMap(), prepare: AppHarness.() -> Unit = {}) {
+    /** FT-158: the account the server holds, and what makes reading it or saving its date format fail or wait. */
+    var account = AccountDto("owner", "owner@example.com", "Owner", "en")
+    var accountFailure: ApiFailure? = null
+    var accountGate: CompletableDeferred<Unit>? = null
+    var dateFormatFailure: ApiFailure? = null
+    var dateFormatGate: CompletableDeferred<Unit>? = null
     private val tree = TreeDto(TREE_ID, "Romero", "owner", 0)
     private val answers: Map<String, Any> = mapOf(
-        "me" to account,
         "trees" to listOf(tree),
         "tree" to tree,
         "graph" to graph,
@@ -52,7 +57,7 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
             "hashCode" -> System.identityHashCode(proxy)
             "equals" -> proxy === args?.firstOrNull()
             // FT-141: the account as the server stores it after the change.
-            "updateDateFormat" -> account.copy(dateFormat = args!![0] as String)
+            "updateDateFormat" -> account.copy(dateFormat = args!![0] as String).also { account = it }
             else -> answers[method.name] ?: throw ApiException(ApiFailure.UNAVAILABLE)
         }
     }) as FamilyTreeApi
@@ -61,6 +66,18 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     private val api = object : FamilyTreeApi by answering {
         private fun refused(read: String) {
             (answers[read] as? ApiFailure)?.let { throw ApiException(it) }
+        }
+
+        override suspend fun me(): AccountDto {
+            accountGate?.await()
+            accountFailure?.let { throw ApiException(it) }
+            return answers["me"] as? AccountDto ?: account
+        }
+
+        override suspend fun updateDateFormat(dateFormat: String): AccountDto {
+            dateFormatGate?.await()
+            dateFormatFailure?.let { throw ApiException(it) }
+            return answering.updateDateFormat(dateFormat)
         }
 
         override suspend fun tree(treeId: String): TreeDto {
@@ -77,6 +94,7 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     val bridge = FakeBridge("http://localhost:3000/#/trees/$TREE_ID")
 
     val controller = FamilyTreeController(session, api, bridge, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)).also {
+        prepare()
         it.start()
         session.state.value = AuthState.SignedIn("owner")
     }

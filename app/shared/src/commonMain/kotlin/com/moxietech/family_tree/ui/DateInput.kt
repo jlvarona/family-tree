@@ -123,6 +123,16 @@ internal fun DateInput(
                 if (typed != latestShown) latestChange(latestRead(typed))
             }
         }
+        // FT-158: what was typed was read in the format it was typed in. When the format changes, a
+        // date keeps its day and month and is written the new way (never left looking like another
+        // day), and text that couldn't be read is tried again as it stands.
+        var typedIn by remember { mutableStateOf(format) }
+        LaunchedEffect(format) {
+            if (typedIn == format) return@LaunchedEffect
+            typedIn = format
+            val typed = value.text ?: return@LaunchedEffect
+            if (value.invalid) onChange(read(typed, labels, format)) else if (value.iso != null) onChange(value.copy(text = null))
+        }
         val calendarName = stringResource(Res.string.date_calendar)
         val openText = stringResource(if (calendarOpen) Res.string.date_calendar_open else Res.string.date_calendar_closed)
         OutlinedTextField(

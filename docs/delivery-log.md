@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**108 stories** · **Done (75)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (9)**
+**108 stories** · **Done (76)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -89,7 +89,7 @@
 | 26 | [FT-121](#ft-121--relationship-workflow-walkthrough-per-milestone) | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
 | — | [FT-156](#ft-156--resolve-a-persons-blood-relatives) | Resolve a person's blood relatives | E2 | P2 | Done |
 | — | [FT-157](#ft-157--bloodline-view-on-the-tree) | Bloodline view on the tree | E2 | P2 | Done |
-| 29 | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | To do |
+| — | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | Done |
 | 30 | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | To do |
 | 31 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
 | 32 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
@@ -137,6 +137,35 @@ Entries appear newest first. The backlog and database design are maintained in p
 - Verified Compose configuration, all five live tests and eight screenshots on
   26.7.1. The CI check accepted the matching image and rejected a temporary Compose
   configuration pinned to 26.0.
+
+## 2026-12-29 — FT-158 Open Settings from the account menu
+
+Status: done; client only, no API or schema change.
+
+- **Account** opens a menu with *Settings* and *Sign out*, on every signed-in screen and also when the
+  account couldn't be loaded. A press beside it, Back or Escape closes it. The date choices left it.
+- **Settings** shows the account name and email in full, and the date format with a sample for each
+  choice. While the account loads it says so; a failed load offers *Try again* and *Back*.
+- **The page waits underneath.** Settings lies over it, so Back brings back the same view, zoom, place,
+  selection and unsaved work, a half-filled *Add person* included. Meanwhile nothing of the page is
+  drawn, focusable or read out. Settings has no address: a reload shows the page.
+- **Dates being typed.** A format change keeps the day and month and rewrites the text (`03/04/1901`,
+  4 March, becomes `04/03/1901`). Text that couldn't be read is tried again in the new format.
+- **A failed save** restores the earlier choice and says so, over the page if Settings was already left.
+- **Offline (apps).** The offline notice stays while a choice is tried, a line says that changing the
+  format needs a connection, and a format saved online still applies after an offline restart.
+- **Fixed on the way.** *Account* drifted towards the middle of the header beside a tree's name; it
+  stays at the end now. On the web, the chosen format says "selected" in its name, since Compose's
+  accessibility tree there doesn't carry a radio button's state.
+- **Defaults, not user decisions:** the Spanish names (*Ajustes*, *Perfil*), and Settings without an address.
+- **Verification.** `AccountSettingsTest` (rendered), controller tests (Back order, leaving, sign-out) and
+  an offline cache test. Full run on the final source: core 166,
+  server 322, shared 676 on the JVM, 476 on JS and on Wasm, 486 on Android; the Android debug build.
+  Chrome on the local stack: the menu by mouse and keyboard, browser Back and Escape, zoom and place kept,
+  an unsaved person with a date through a format change, sign-out from over Settings ending the Keycloak
+  session, and Back after it. Android emulator (Pixel 9 Pro XL): the same screen, system Back, an offline
+  restart and a failed change, text at 200%, sign-out and Back.
+- **Not verified:** iOS (not compiled; no Mac), a real screen reader and a physical phone.
 
 ## 2026-12-29 — Plan E13 user profile and account settings
 
@@ -5132,7 +5161,7 @@ open at that time and proposes acceptance criteria for thirteen placeholders.
 
 **Delivery order**
 
-E13 occupies #29–#31. GEDCOM preview, new tree and merge follow
+E13 occupies #30–#31 (FT-158, #29, is done). GEDCOM preview, new tree and merge follow
 at #32–#34, before FT-030 (#35). FT-118 keeps #25 but is blocked on a Mac. Its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
 subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
@@ -5171,7 +5200,7 @@ until their stories identify a concrete need.
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 done, FT-154 and FT-155 are #23 and #24 |
-| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | FT-158, FT-160 and FT-161 at #29–#31 before GEDCOM import. FT-159 deferred. |
+| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 done (2026-12-29); FT-160 and FT-161 at #30–#31 before GEDCOM import. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -7820,13 +7849,12 @@ hiding and the remembered choice; Chrome walkthrough on a large tree.
 **Goal**
 
 Give every signed-in user one place to manage their own account, even
-before they join a tree. Today the account menu contains the date choices and
-Sign out. The app always uses light colors.
+before they join a tree. The app always uses light colors.
 
 **Delivery order**
 
-Start with [Settings and date format](#ft-158--open-settings-from-the-account-menu)
-at #29. Password change follows at #30 and profile editing at #31, before GEDCOM
+[Settings and date format](#ft-158--open-settings-from-the-account-menu)
+is done. Password change follows at #30 and profile editing at #31, before GEDCOM
 import. The app keeps its current light theme. Appearance controls are deferred
 and do not block any of these stories.
 
@@ -7851,7 +7879,7 @@ The existing *Show dates* toggle stays with the tree.
 #### FT-158 — Open Settings from the account menu
 
 - **Priority** P2
-- **Status** To do · #29 · E13
+- **Status** Done · E13 (2026-12-29, [session entry](#2026-12-29--ft-158-open-settings-from-the-account-menu))
 - **Depends on** FT-141 (account date format), FT-148 (web sign-out)
 - **Story** As a signed-in user, I want to see my account details and date preferences together, so I can check which account I am using and avoid confusing the day and month when entering family dates.
 

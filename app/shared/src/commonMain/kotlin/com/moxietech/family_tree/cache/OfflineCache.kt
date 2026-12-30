@@ -125,6 +125,22 @@ class OfflineCache(
         return value
     }
 
+    /**
+     * FT-158: [call] changes the account's own record on the server, whose answer is saved under
+     * [key]. A read begun before that answer never replaces it, as it may carry the old value.
+     * Online only: a failure changes nothing saved.
+     */
+    suspend fun <T> change(key: String, serializer: KSerializer<T>, call: suspend () -> T): T {
+        val owner = account ?: return call()
+        val value = call()
+        val body = json.encodeToString(serializer, value)
+        write(owner) {
+            saveResponse(owner, key, null, body, now())
+            savedRequests[key] = ++requests
+        }
+        return value
+    }
+
     /** FT-149: how often each tree was deleted whole, noted before the tree list is requested, for [keepOnlyTrees]. */
     suspend fun treeDeletions(): Map<String, Long>? = guarded { generations.mapValues { it.value.whole } }
 

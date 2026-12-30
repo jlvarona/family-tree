@@ -471,13 +471,18 @@ data class AppState(
     val unexpectedFailure: Boolean = false,
     /** FT-141: the account's date format is being saved (shown at once, before the answer). */
     val dateFormatSaving: Boolean = false,
-    /** FT-141: the last date-format change failed and was undone; the account panel says so. */
+    /** FT-141: the last date-format change failed and was undone; Settings says so, or a message over the page once it is closed. */
     val dateFormatError: ApiFailure? = null,
     /**
-     * FT-141 (PR #53 review): the account panel is open. It is the top layer for Back and
-     * Escape ([FamilyTreeController.closeTopPane]): it closes before anything under it.
+     * FT-158: the header's account menu (*Settings*, *Sign out*) is open. It is the top layer for
+     * Back and Escape ([FamilyTreeController.closeTopPane]): it closes before anything under it.
      */
-    val accountPanelOpen: Boolean = false,
+    val accountMenuOpen: Boolean = false,
+    /**
+     * FT-158: the Settings screen is open, over whatever the route shows. It is a layer rather
+     * than a route, so the page under it, its unsaved work included, is there again on Back.
+     */
+    val settingsOpen: Boolean = false,
 ) {
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time

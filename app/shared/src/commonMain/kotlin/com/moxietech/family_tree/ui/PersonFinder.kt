@@ -33,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -230,14 +231,16 @@ private fun ResultRow(person: PersonDto, life: LifeFacts?, highlighted: Boolean,
 
 /**
  * FT-153: someone found by name isn't in the view on screen, which never changes by itself.
- * [takesFocus]: nothing opened since is using the keyboard.
+ * [takesFocus]: the search, if opened again since, is closed. [covered]: the account menu or
+ * Settings is open, which keeps the focus and gives it back to *Account*, not to this (FT-158).
  */
 @Composable
-internal fun OutsideViewNotice(name: String, takesFocus: Boolean, onShow: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+internal fun OutsideViewNotice(name: String, takesFocus: Boolean, covered: Boolean, onShow: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
     val message = stringResource(Res.string.outside_view, name)
     val show = remember { FocusRequester() }
     // The panel that had the keyboard focus is gone: the way on takes it.
-    LaunchedEffect(name, takesFocus) { if (takesFocus) runCatching { show.requestFocus() } }
+    val isCovered by rememberUpdatedState(covered)
+    LaunchedEffect(name, takesFocus) { if (takesFocus && !isCovered) runCatching { show.requestFocus() } }
     Column(
         modifier.fillMaxWidth().background(Palette.noticeBackground, MaterialTheme.shapes.medium).padding(horizontal = 16.dp, vertical = 8.dp),
     ) {

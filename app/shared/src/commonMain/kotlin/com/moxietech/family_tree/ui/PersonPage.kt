@@ -256,8 +256,9 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
     if (editor != null && graphValue != null) {
         val privateLabel = stringResource(Res.string.private_person)
         // FT-117: on a phone a bottom sheet over the page (below); wider, a pane in its place.
+        // FT-158: and no sheet over Settings, being a window of its own.
         if (LocalCompact.current) {
-            RelationshipEditorSheet(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
+            if (!appState.settingsOpen) RelationshipEditorSheet(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
         } else {
             RelationshipEditorPane(editor, graphValue, { viewer.displayName(it) ?: privateLabel }, canPickOnTree = false, controller = controller)
             return
