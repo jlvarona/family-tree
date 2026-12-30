@@ -85,7 +85,7 @@ internal fun DateInput(
 ) {
     val labels = dateLabels()
     val format = LocalDateFormat.current
-    val shown = value.text ?: value.iso?.let { DateEntry.text(it, labels, format) }.orEmpty()
+    val shown = value.textIn(format) ?: value.iso?.let { DateEntry.text(it, labels, format) }.orEmpty()
     val examples = listOf("1901-03-12", "1890~", "[1880..1885]", "1880/1885").map { DateEntry.text(it, labels, format) }
     // FT-145: the gray example in an empty field, in the person's format and the app's language.
     val example = DateEntry.text(PLACEHOLDER_DATE, labels, format)
@@ -112,9 +112,6 @@ internal fun DateInput(
         // change from outside (tidied on leaving the field, another format, a picked day) is
         // written back. The example is a placeholder only: it is never the field's text.
         val field = rememberTextFieldState(shown)
-        // FT-158: the format the text was last read in.
-        var typedIn by remember { mutableStateOf(format) }
-        val latestFormat by rememberUpdatedState(format)
         val latestShown by rememberUpdatedState(shown)
         val latestChange by rememberUpdatedState(onChange)
         val latestRead by rememberUpdatedState { typed: String -> read(typed, labels, format) }
@@ -123,22 +120,18 @@ internal fun DateInput(
         }
         LaunchedEffect(field) {
             snapshotFlow { field.text.toString() }.collect { typed ->
-                if (typed != latestShown) {
-                    typedIn = latestFormat
-                    latestChange(latestRead(typed))
-                }
+                if (typed != latestShown) latestChange(latestRead(typed))
             }
         }
-        // FT-158: what was typed was read in the format it was typed in. When the format changes, a
-        // date keeps its day and month and is written the new way (never left looking like another
-        // day). Text that couldn't be read is tried again as it stands, but only once the format is
-        // saved: a failed save takes it back, and the text must then be as invalid as before.
+        // FT-158: when the format changes, a date keeps its day and month and is written the new way
+        // ([DateFieldValue.textIn]). Text that couldn't be read is tried again as it stands, also if
+        // the format changed while this field was off the screen, but only once the format is saved:
+        // a failed save takes it back, and the text must then be as invalid as before.
         val saved = LocalDateFormatSaved.current
-        LaunchedEffect(format, saved) {
-            if (typedIn == format || (value.invalid && !saved)) return@LaunchedEffect
-            typedIn = format
-            val typed = value.text ?: return@LaunchedEffect
-            if (value.invalid) onChange(read(typed, labels, format)) else if (value.iso != null) onChange(value.copy(text = null))
+        val readAgain = value.invalid && saved && value.readIn != null && value.readIn != format
+        LaunchedEffect(readAgain, format) {
+            val typed = value.text
+            if (readAgain && typed != null) onChange(read(typed, labels, format))
         }
         val calendarName = stringResource(Res.string.date_calendar)
         val openText = stringResource(if (calendarOpen) Res.string.date_calendar_open else Res.string.date_calendar_closed)
@@ -168,7 +161,7 @@ internal fun DateInput(
             },
             modifier = Modifier.fillMaxWidth().onFocusChanged { focus ->
                 // Tidied only on leaving the field, so the caret, deletion and paste are never disturbed.
-                if (!focus.isFocused && value.text != null && value.iso != null && !value.invalid) onChange(value.copy(text = null))
+                if (!focus.isFocused && value.text != null && value.iso != null && !value.invalid) onChange(value.tidied())
             },
         )
         if (!calendarFits) Text(stringResource(Res.string.date_calendar_ranges, examples[2]), color = Palette.muted, style = MaterialTheme.typography.bodySmall)
@@ -233,9 +226,9 @@ internal fun DateInput(
 
 private fun read(typed: String, labels: com.moxietech.family_tree.format.DateLabels, format: DateFormat): DateFieldValue =
     when (val result = DateEntry.read(typed, labels, format)) {
-        DateEntry.Result.Empty -> DateFieldValue(text = typed)
-        is DateEntry.Result.Valid -> DateFieldValue(text = typed, iso = result.iso)
-        is DateEntry.Result.Invalid -> DateFieldValue(text = typed, problem = result.problem)
+        DateEntry.Result.Empty -> DateFieldValue(text = typed, readIn = format)
+        is DateEntry.Result.Valid -> DateFieldValue(text = typed, iso = result.iso, readIn = format)
+        is DateEntry.Result.Invalid -> DateFieldValue(text = typed, problem = result.problem, readIn = format)
     }
 
 private fun millis(year: Int, month: Int, day: Int): Long? = IsoDates.epochDay(year, month, day)?.let { it * DAY_MILLIS }

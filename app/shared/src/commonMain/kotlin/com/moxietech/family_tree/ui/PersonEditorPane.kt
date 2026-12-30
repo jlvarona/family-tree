@@ -204,7 +204,7 @@ private fun LifeFieldInput(label: StringResource, field: LifeField, invalid: Boo
     if (field.several || field.orphaned) {
         Text(stringResource(label), fontSize = 13.sp, color = Palette.muted)
         if (field.orphaned) {
-            val typed = field.date.text?.takeIf { it.isNotBlank() } ?: shownDate(field.date.iso).orEmpty()
+            val typed = field.date.textIn(LocalDateFormat.current)?.takeIf { it.isNotBlank() } ?: shownDate(field.date.iso).orEmpty()
             Text(
                 stringResource(Res.string.life_edit_event_removed, typed),
                 color = MaterialTheme.colorScheme.error,

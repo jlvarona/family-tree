@@ -180,6 +180,11 @@ Status: done; client only, no API or schema change.
     format, only one was kept, as the form sent itself back whole. Its fields now change one at a time.
     Tested with the format saved at once and late, up to the dates sent; also for a partnership's dates.
     Rerun: shared 683 on the JVM, 476 on JS and on Wasm, 486 on Android; the Android debug build.
+  - Third review: an unreadable date stayed so when its field was off the screen while the format
+    changed (the form left, before or during the save, or the death date hidden). The format a date was
+    typed in is now kept with the date, not in the drawn field. Tested for those cases and for a phone
+    turned under Settings, with dates that could and couldn't be read, up to the dates sent.
+    Rerun: shared 686 on the JVM, 477 on JS and on Wasm, 487 on Android; the Android debug build.
 
 ## 2026-12-29 — Plan E13 user profile and account settings
 

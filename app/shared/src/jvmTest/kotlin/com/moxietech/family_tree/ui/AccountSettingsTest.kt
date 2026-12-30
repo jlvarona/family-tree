@@ -513,6 +513,69 @@ class AccountSettingsTest {
         }
     }
 
+    /** When a date's field is off the screen while a new format is chosen or saved. */
+    private enum class Away { LEFT_BEFORE, LEFT_WHILE_SAVING, BACK_WHILE_SAVING, DEATH_HIDDEN, PHONE_TURNED }
+
+    private fun datesAway(away: Away, birth: String, death: String, sent: Pair<String, String>, shown: Pair<String, String>) = runComposeUiTest {
+        val harness = AppHarness(tree)
+        val controller = harness.controller
+        var width by mutableStateOf(1280)
+        setContent { Box(Modifier.size(width.dp, 800.dp)) { FamilyTreeApp(controller) } }
+        waitForIdle()
+        fun type(label: String, text: String) {
+            onNode(hasSetTextAction() and hasText(label, substring = true)).performScrollTo().performTextInput(text)
+            waitForIdle()
+        }
+        fun living(value: Boolean) {
+            controller.editRelationship(EditorAction.SetNewPerson { it.copy(isLiving = value) })
+            waitForIdle()
+        }
+        fun leave() {
+            controller.editorBack()
+            waitForIdle()
+            onNodeWithText("Save person").assertDoesNotExist()
+        }
+        fun reopen() {
+            controller.editRelationship(EditorAction.OpenNewPerson(PersonSlot.SECOND))
+            waitForIdle()
+        }
+        controller.openRelationshipEditor(EditorStart.NewPersonAs("ana", RelationshipKind.PARTNERS))
+        controller.editRelationship(EditorAction.SetNewPerson { it.copy(givenNames = "Rosa", isLiving = false) })
+        waitForIdle()
+        type("Birth date", birth)
+        type("Death date", death)
+        if (away == Away.LEFT_BEFORE) leave()
+        if (away == Away.DEATH_HIDDEN) living(true)
+        openSettings()
+        // The editor becomes a sheet, which is left out under Settings.
+        if (away == Away.PHONE_TURNED) width = 400
+        waitForIdle()
+        val gate = CompletableDeferred<Unit>()
+        if (away == Away.LEFT_WHILE_SAVING || away == Away.BACK_WHILE_SAVING) harness.dateFormatGate = gate
+        press("Day/month/year · for example 12/03/1901")
+        press("Back")
+        if (away == Away.LEFT_WHILE_SAVING || away == Away.BACK_WHILE_SAVING) leave()
+        if (away == Away.BACK_WHILE_SAVING) reopen()
+        gate.complete(Unit)
+        waitForIdle()
+        if (away == Away.LEFT_BEFORE || away == Away.LEFT_WHILE_SAVING) reopen()
+        if (away == Away.DEATH_HIDDEN) living(false)
+        onNode(hasSetTextAction() and hasText(shown.first)).assertExists("$away: birth")
+        onNode(hasSetTextAction() and hasText(shown.second)).assertExists("$away: death")
+        press("Save person")
+        assertEquals(listOf<Pair<String?, String?>>(sent), harness.peopleCreated.map { it.birthDate to it.deathDate }, "$away")
+    }
+
+    @Test
+    fun unreadableDatesAreReadAgainWhenTheirFieldsComeBack() = inLocale("en-US") {
+        for (away in Away.entries) datesAway(away, "23/04/1901", "25/06/1981", "1901-04-23" to "1981-06-25", "23/04/1901" to "25/06/1981")
+    }
+
+    @Test
+    fun readableDatesKeepTheirDayWhenTheirFieldsComeBack() = inLocale("en-US") {
+        for (away in Away.entries) datesAway(away, "03/04/1901", "05/06/1981", "1901-03-04" to "1981-05-06", "04/03/1901" to "06/05/1981")
+    }
+
     @Test
     fun theKeyboardStaysInTheMenuWhileItIsOpen() = inLocale("en-US") {
         for (overSettings in listOf(false, true)) runComposeUiTest {
