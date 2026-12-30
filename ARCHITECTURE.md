@@ -156,9 +156,10 @@ Feature packages under `com.moxietech.family_tree.server.<feature>`, each with `
   language picker does not add native-app locale synchronization.
   The theme keeps a light palette under both OS color preferences, including inherited
   status colors, alerts and control states. Opt-in Chromium checks measure rendered text
-  contrast and compare light/dark appearance on disposable Keycloak 26.0 and 26.7.1 in
-  the dedicated CI job (README commands); optional authentication flows still need the
-  deployment/platform walkthroughs.
+  contrast and compare light/dark appearance on a disposable instance of the Railway
+  Keycloak base image (`ops/railway/auth.Dockerfile`). CI checks that Compose uses the
+  same image before running the live suite. Local and test instances use the development
+  realm and `start-dev`. Optional flows still need deployment/platform walkthroughs.
   These checks live in the isolated `server/src/keycloakTest` source set and explicit
   `:server:keycloakTest` task; only its classpath contains Playwright. Ordinary server
   tests/check do not resolve the browser driver. CI verifies execution and uploads

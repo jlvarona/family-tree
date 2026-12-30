@@ -11,7 +11,7 @@
   --ft-muted: #5b635f;
   --ft-border: #d9dcd7;
   --ft-subtle: #eceeea;
-  /* Keycloak 26.0 toggles the dark class even for this deliberately light theme.
+  /* Keycloak toggles the dark class even for this deliberately light theme.
      Pin the inherited status/neutral tokens as well as our own surfaces. */
   --pf-v5-global--palette--black-50: #fafafa;
   --pf-v5-global--palette--black-100: #fafafa;

@@ -87,7 +87,7 @@ If another project uses port 5432 or 8081, choose
 [other host ports](#using-other-host-ports-ft-064).
 
 ```bash
-# Start Postgres 16 + Keycloak 26 in the background
+# Start Postgres 16 and the same Keycloak version as Railway
 docker compose up -d postgres keycloak
 
 # Check they're healthy / see what they're doing
@@ -189,15 +189,20 @@ Recovery, registration and MFA pages inherit Keycloak's behavior and appear only
 when enabled in that realm; this change does not enable those features or configure
 email delivery. To roll back, select the previous login theme in Realm settings.
 
-The bundled version is Keycloak 26.0 (`keycloak.v2`, PatternFly 5). Check the theme
-and all enabled authentication flows when upgrading Keycloak. During local theme
-development only, add `--spi-theme-static-max-age=-1 --spi-theme-cache-themes=false
+Compose uses Keycloak 26.7.1 (`keycloak.v2`, PatternFly 5), matching the
+[Railway base image](ops/railway/auth.Dockerfile). Update both image tags together
+and check the theme and enabled sign-in flows on upgrade. Compose can recreate
+Keycloak when the image changes. Export any local users or realm changes you need
+to keep before running `docker compose up`. The bundled container has no data volume.
+
+During local theme development only, add
+`--spi-theme-static-max-age=-1 --spi-theme-cache-themes=false
 --spi-theme-cache-templates=false` to `start-dev` and reload the page after edits;
 keep production caching enabled. See [Keycloak's theme guide](https://www.keycloak.org/ui-customization/themes).
 
 The theme deliberately stays light even when the OS prefers dark. Its status colors,
 alert text/backgrounds, borders, focus and disabled states are pinned as well; setting
-CSS `color-scheme` alone does not stop Keycloak 26.0's inherited dark-mode script.
+CSS `color-scheme` alone does not stop Keycloak's inherited dark-mode script.
 The templates and authentication scripts remain inherited.
 
 Scope, platform behavior and acceptance evidence are recorded in
@@ -935,9 +940,10 @@ The dedicated task is not attached to `check`, has no assumption-based skip flag
 and regenerates its live results and screenshots on every explicit invocation.
 Playwright's version is in the Gradle catalog. The former `-PkeycloakIt` and
 `-PkeycloakBrowserIt` flags are replaced by this separate task.
-To check the other supported Keycloak version, append
-`"-PkeycloakImage=quay.io/keycloak/keycloak:26.7.1"` to the test command (default: `26.0`;
-the quotes also keep PowerShell from splitting the image name).
+The live suite defaults to the base image in `ops/railway/auth.Dockerfile`.
+To try a candidate upgrade locally, append
+`"-PkeycloakImage=quay.io/keycloak/keycloak:<tag>"` to the test command,
+replacing `<tag>` with the candidate version.
 
 The browser matrix covers English/Spanish, 360/1280 px widths and light/dark system
 preferences. It submits invalid credentials to the inherited form, measures error
@@ -1001,12 +1007,13 @@ credentials, and the actions are GitHub's own (`actions/checkout`,
 `actions/setup-java`) pinned to full commit SHAs. Every database is a disposable PostgreSQL 16 container and every
 token is signed by a key generated for that test run.
 
-The separate **Keycloak theme tests** matrix runs the live sign-in and Chromium
-checks on Keycloak `26.0` and `26.7.1` when theme, realm, authentication-test, build or
-workflow files change. It also runs on manual workflow dispatch. It uses disposable
-containers and the repository's seeded test realm; no deployed Keycloak is touched.
+The separate **Keycloak theme tests** job checks that Compose resolves the same
+Keycloak image as Railway, then runs live sign-in and Chromium checks once on that
+version. Changes to either image definition, the theme, realm, authentication code,
+tests, build or workflow trigger the job, as does manual workflow dispatch.
+It uses disposable containers and the repository's seeded test realm.
 Other pull requests retain the usual core/server checks without installing Chromium.
-Each theme job verifies that the live suite and browser case actually executed with
+The theme job verifies that the live suite and browser case actually executed with
 no skipped tests and all eight screenshots. It uploads HTML/JUnit reports and the
 screenshots as `keycloak-theme-<version>-attempt-<n>` artifacts, retained for 14 days,
 including available evidence after a test failure.

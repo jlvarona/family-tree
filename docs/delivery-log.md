@@ -127,6 +127,17 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 
 Entries appear newest first. The backlog and database design are maintained in place.
 
+## 2026-12-29 — Align local Keycloak with Railway
+
+- Updated Compose from Keycloak 26.0 to Railway's 26.7.1. The live suite reads the
+  production base image from `ops/railway/auth.Dockerfile`. The local realm and
+  credentials stay separate. No running service or production configuration changed.
+- CI checks the image match and runs one version of the sign-in suite. Changes to
+  either image definition trigger the check. All eight browser scenarios remain.
+- Verified Compose configuration, all five live tests and eight screenshots on
+  26.7.1. The CI check accepted the matching image and rejected a temporary Compose
+  configuration pinned to 26.0.
+
 ## 2026-12-29 — Plan E13 user profile and account settings
 
 - Scheduled [FT-158, FT-160 and FT-161](#e13--user-profile-and-account-settings) as P2 for
@@ -5947,8 +5958,9 @@ tests passed on disposable Keycloak 26.0/PostgreSQL: localized headings/assets,
 invalid-password validation, successful PKCE sign-in/access-token API acceptance,
 and rejection of ID/no-audience tokens. Browser checks covered English/Spanish,
 a 360 px viewport and password visibility; rendering was also checked on disposable
-Keycloak 26.7.1. The review follow-up adds an automated Chromium matrix on both
-Keycloak versions for EN/ES, light/dark and 360/1280 px, and a dedicated CI job.
+Keycloak 26.7.1. The review follow-up added a dedicated CI job on both versions.
+Since [the local Keycloak update](#2026-12-29--align-local-keycloak-with-railway),
+the job covers EN/ES, light/dark and 360/1280 px on the production version.
 Compose validation and `git diff --check` passed. These checks do
 not prove an Android Custom Tab or an iOS sheet on a device. Optional recovery,
 registration and MFA flows were inherited but not enabled or exercised. PR review
