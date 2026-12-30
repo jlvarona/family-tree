@@ -86,6 +86,10 @@ Run the relevant tests before saying a change is done.
 
 ## Story review workflow
 
+- Track epics and stories only in [the delivery log](docs/delivery-log.md#story-status).
+  Do not create, update or rely on GitHub issues for project tracking. Existing
+  issue links are historical. Use FT IDs in branches, commits and pull requests.
+  Keep the linked status table, totals, epic summaries and story details in sync.
 - Start each story on a dedicated branch based on `main`. Include the story ID in
   the branch name and pull request title when one exists.
 - Commit the implementation, tests, and affected documentation on the story branch.

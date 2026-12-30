@@ -1,13 +1,142 @@
 # Delivery Log
 
-Session-by-session record of what was actually built, why, and what's still open. This
-complements [concept-architecture.md](concept-architecture.md) (product scope, data
-model, decisions, roadmap) — that document says what the product is; this one says what
-exists in the repo right now and how it got there. Session entries are newest first;
-the **Backlog** and **Database design** sections below them are living references kept
-up to date in place, not logged chronologically.
+[Product decisions](concept-architecture.md#decisions) · [Epics](#epics) · [E13 account settings](#e13--user-profile-and-account-settings) · [Session history](#session-history) · [Database design](#database-design)
 
----
+## Story status
+
+<a name="status-board"></a>
+
+**108 stories** · **Done (75)** · **In progress (1)** · **To do (21)** · **Blocked (2)** · **Draft (9)**
+
+| Order | ID | Story | Epic | Priority | Status |
+| --- | --- | --- | --- | --- | --- |
+| — | [FT-090](#ft-090--resolve-auth-provider--persistence-library) | Resolve auth provider + persistence library | E0 | P1 | Done |
+| — | [FT-091](#ft-091--core-domain-model-with-typed-ids) | `:core` domain model with typed ids | E0 | P1 | Done |
+| — | [FT-092](#ft-092--core-shared-logic-dates-names-duplicates-validation) | `:core` shared logic: dates, names, duplicates, validation | E0 | P1 | Done |
+| — | [FT-093](#ft-093--core-api-dtos) | `:core` API DTOs | E0 | P1 | Done |
+| — | [FT-094](#ft-094--server-scaffold-postgres-flyway-keycloak-jwt-error-mapping) | Server scaffold: Postgres, Flyway, Keycloak JWT, error mapping | E0 | P1 | Done |
+| — | [FT-095](#ft-095--accounts-trees-memberships) | Accounts, trees, memberships | E0 | P1 | Done |
+| — | [FT-096](#ft-096--graph-api-people-unions-children-events-places-ancestorsdescendants) | Graph API: people, unions, children, events, places, ancestors/descendants | E0 | P1 | Done |
+| — | [FT-097](#ft-097--sources-createlist) | Sources create/list | E0 | P1 | Done |
+| — | [FT-098](#ft-098--initial-audit-logging-and-redacted-person-views) | Initial audit logging and redacted person views | E0 | P1 | Done |
+| — | [FT-099](#ft-099--local-dev-environment) | Local dev environment | E0 | P1 | Done |
+| — | [FT-100](#ft-100--repair-the-desktopshared-starter-build) | Repair the desktop/shared starter build | E0 | P2 | Done |
+| — | [FT-063](#ft-063--restore-postgresql-integration-tests-on-docker) | Restore PostgreSQL integration tests on Docker | E7 | P1 | Done |
+| — | [FT-065](#ft-065--enforce-tenant-isolation-in-graph-routes-and-postgresql) | Enforce tenant isolation in graph routes and PostgreSQL | E7 | P1 | Done |
+| — | [FT-068](#ft-068--require-active-membership-and-authorize-writes-separately) | Require active membership and authorize writes separately | E7 | P1 | Done |
+| — | [FT-066](#ft-066--apply-living-person-privacy-across-api-responses) | Apply living-person privacy across API responses | E7 | P1 | Done |
+| — | [FT-067](#ft-067--require-api-audience-on-keycloak-access-tokens) | Require API audience on Keycloak access tokens | E7 | P1 | Done |
+| — | [FT-003](#ft-003--bind-local-accounts-to-oidc-issuer-and-subject) | Bind local accounts to OIDC issuer and subject | E1 | P1 | Done |
+| — | [FT-072](#ft-072--require-authenticated-postgresql-regression-tests-in-ci) | Require authenticated PostgreSQL regression tests in CI | E7 | P1 | Done |
+| — | [FT-060](#ft-060--keep-private-data-out-of-routine-server-logs) | Keep private data out of routine server logs | E7 | P2 | Done |
+| — | [FT-069](#ft-069--complete-transactional-audit-coverage) | Complete transactional audit coverage | E7 | P2 | Done |
+| — | [FT-070](#ft-070--return-structured-client-errors-for-invalid-inputs-and-duplicate-links) | Return structured client errors for invalid inputs and duplicate links | E7 | P2 | Done |
+| — | [FT-071](#ft-071--correct-uncertain-and-inverted-date-bounds) | Correct uncertain and inverted date bounds | E7 | P2 | Done |
+| — | [FT-004](#ft-004--whole-tree-bundle-endpoint) | "Whole tree" bundle endpoint | E1 | P1 | Done |
+| — | [FT-005](#ft-005--authenticated-owner-workflow-and-web-tree-views) | Authenticated owner workflow and web tree views | E1 | P1 | Done |
+| — | [FT-006](#ft-006--person-page-ui) | Person page UI | E1 | P1 | Done |
+| — | [FT-001](#ft-001--update--delete-endpoints) | Update & delete endpoints | E1 | P1 | Done |
+| — | [FT-002](#ft-002--citation-routes) | Citation routes | E1 | P1 | Done |
+| — | [FT-007](#ft-007--duplicate-merge-workflow) | Duplicate-merge workflow | E1 | P1 | Done |
+| — | [FT-008](#ft-008--photo-upload-s3-presigned-urls) | Photo upload (S3 presigned URLs) | E1 | P1 | Done |
+| — | [FT-064](#ft-064--make-compose-host-ports-configurable) | Make compose host ports configurable | E7 | P2 | Done |
+| — | [FT-010](#ft-010--grant--grantscope-tables-branch-resolution) | `Grant` + `GrantScope` tables, branch resolution | E2 | P1 | Done |
+| — | [FT-011](#ft-011--invitations--account-to-person-linking) | Invitations + account-to-person linking | E2 | P1 | Done |
+| — | [FT-012](#ft-012--grant-based-authorization) | Grant-based authorization | E2 | P1 | Done |
+| — | [FT-013](#ft-013--grant-based-living-person-redaction) | Grant-based living-person redaction | E2 | P1 | Done |
+| — | [FT-014](#ft-014--changeproposal-workflow) | `ChangeProposal` workflow | E2 | P1 | Done |
+| — | [FT-015](#ft-015--maternalpaternal-side-views) | Maternal/paternal "side" views | E2 | P1 | Done |
+| — | [FT-016](#ft-016--activity-feed-ui--revert) | Activity feed UI + revert | E2 | P1 | Done |
+| — | [FT-062](#ft-062--decide-which-citation-source-types-come-first) | Decide which citation source types come first | E7 | P2 | Done |
+| — | [FT-020](#ft-020--android-compose-screens) | Android Compose screens | E3 | P3 | Done |
+| — | [FT-021](#ft-021--ios-compose-screens) | iOS Compose screens | E3 | P3 | Done |
+| — | [FT-022](#ft-022--offline-cache-sqldelight) | Offline cache (SQLDelight) | E3 | P3 | Done |
+| — | [FT-023](#ft-023--camera-upload) | Camera upload | E3 | P3 | Done |
+| — | [FT-123](#ft-123--brand-the-hosted-keycloak-sign-in-pages) | Brand the hosted Keycloak sign-in pages | E7 | P2 | Done |
+| — | [FT-110](#ft-110--prototype-and-agree-the-relationship-editing-contract) | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
+| — | [FT-113](#ft-113--save-a-new-family-and-child-link-in-one-step) | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
+| — | [FT-114](#ft-114--shared-contextual-relationship-editor-and-person-chooser) | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
+| — | [FT-115](#ft-115--family-connectors-relationship-selection-and-draft-previews) | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
+| — | [FT-120](#ft-120--inspect-edit-and-remove-existing-relationships) | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
+| — | [FT-116](#ft-116--web-pointer-keyboard-touch-and-browser-navigation) | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
+| — | [FT-117](#ft-117--android-tap-to-connect-and-back-navigation) | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
+| — | [FT-129](#ft-129--collapse-and-resume-the-web-tree-sidebar) | Collapse and resume the web tree sidebar | E9 | P2 | Done |
+| — | [FT-134](#ft-134--recover-from-web-failures-without-exposing-internals) | Recover from web failures without exposing internals | E9 | P2 | Done |
+| — | [FT-130](#ft-130--scroll-relationship-forms-with-fixed-actions) | Scroll relationship forms with fixed actions | E9 | P2 | Done |
+| — | [FT-140](#ft-140--store-dates-as-iso-8601-and-validate-them-in-the-api) | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
+| — | [FT-141](#ft-141--choose-a-preferred-date-format-on-the-account) | Choose a preferred date format on the account | E9 | P2 | Done |
+| — | [FT-131](#ft-131--locale-aware-date-picker-and-keyboard-entry) | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
+| — | [FT-132](#ft-132--capture-optional-birth-and-death-dates) | Capture optional birth and death dates | E9 | P2 | Done |
+| — | [FT-133](#ft-133--toggle-responsive-life-dates-on-tree-cards) | Toggle responsive life dates on tree cards | E9 | P2 | Done |
+| — | [FT-148](#ft-148--end-the-keycloak-session-when-signing-out-on-the-web) | End the Keycloak session when signing out on the web | E11 | P1 | Done |
+| — | [FT-144](#ft-144--keep-typed-dates-and-the-calendar-on-the-same-day-and-month) | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
+| — | [FT-146](#ft-146--restore-photo-display-and-verify-the-media-path-end-to-end) | Restore photo display and verify the media path end to end | E11 | P1 | Done |
+| — | [FT-143](#ft-143--open-the-side-panel-when-a-tree-target-is-selected) | Open the side panel when a tree target is selected | E11 | P2 | Done |
+| — | [FT-145](#ft-145--put-a-calendar-icon-and-a-format-example-inside-the-date-field) | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
+| — | [FT-147](#ft-147--draw-ended-partnerships-with-dotted-lines) | Draw ended partnerships with dotted lines | E11 | P2 | Done |
+| — | [FT-111](#ft-111--model-each-parents-relationship-to-a-child) | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
+| — | [FT-112](#ft-112--migrate-and-persist-parent-specific-relationship-types) | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
+| — | [FT-142](#ft-142--edit-and-show-biological-and-step-relationships-per-parent) | Edit and show biological and step relationships per parent | E11 | P1 | Done |
+| — | [FT-150](#ft-150--pan-the-tree-by-dragging-and-zoom-with-the-wheel) | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
+| — | [FT-151](#ft-151--center-the-canvas-on-the-chosen-person) | Center the canvas on the chosen person | E12 | P1 | Done |
+| — | [FT-149](#ft-149--open-the-tree-after-accepting-an-invitation-even-after-an-earlier-refusal) | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Done |
+| — | [FT-152](#ft-152--fit-the-tree-and-keep-the-place-while-zooming) | Fit the tree and keep the place while zooming | E12 | P2 | Done |
+| — | [FT-153](#ft-153--find-a-person-in-the-tree) | Find a person in the tree | E12 | P2 | Done |
+| 23 | [FT-154](#ft-154--move-around-the-tree-with-the-keyboard) | Move around the tree with the keyboard | E12 | P2 | To do |
+| 24 | [FT-155](#ft-155--mini-map-of-the-tree) | Mini-map of the tree | E12 | P2 | To do |
+| — | [FT-122](#ft-122--queue-a-combined-relationship-change-as-one-proposal) | Queue a combined relationship change as one proposal | E8 | P2 | Done |
+| 25 | [FT-118](#ft-118--ios-tap-to-connect-dismissal-and-voiceover) | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
+| 26 | [FT-121](#ft-121--relationship-workflow-walkthrough-per-milestone) | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
+| — | [FT-156](#ft-156--resolve-a-persons-blood-relatives) | Resolve a person's blood relatives | E2 | P2 | Done |
+| — | [FT-157](#ft-157--bloodline-view-on-the-tree) | Bloodline view on the tree | E2 | P2 | Done |
+| 29 | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | To do |
+| 30 | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | To do |
+| 31 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
+| 32 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
+| 33 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
+| 34 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
+| 35 | [FT-030](#ft-030--stripe-plans--usage-limits) | Stripe plans + usage limits | E4 | P3 | To do |
+| 36 | [FT-032](#ft-032--gedcom-7--pdf-export) | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 37 | [FT-040](#ft-040--comments) | Comments | E5 | P3 | To do |
+| 38 | [FT-041](#ft-041--live-presence--websocket-updates) | Live presence / WebSocket updates | E5 | P3 | To do |
+| 39 | [FT-050](#ft-050--how-are-we-related-calculator) | "How are we related?" calculator | E6 | P3 | To do |
+| 40 | [FT-051](#ft-051--memory-prompts) | Memory prompts | E6 | P3 | To do |
+| 41 | [FT-052](#ft-052--photo-face-tagging-suggestions) | Photo face-tagging suggestions | E6 | P3 | To do |
+| 42 | [FT-053](#ft-053--birthday--anniversary-reminders) | Birthday / anniversary reminders | E6 | P3 | To do |
+| 43 | [FT-054](#ft-054--fan-hourglass-timeline-map-views) | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 44 | [FT-055](#ft-055--printpdf-charts-and-photo-books) | Print/PDF charts and photo books | E6 | P3 | To do |
+| 45 | [FT-017](#ft-017--row-level-security-on-tree_id) | Row-level security on `tree_id` | E2 | P3 | To do |
+| 46 | [FT-061](#ft-061--audit_log-json-columns-text--jsonb) | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 47 | [FT-018](#ft-018--depth-control-for-side-views) | Depth control for side views | E2 | P3 | To do |
+| — | [FT-119](#ft-119--native-desktop-host-signed-in-shared-client) | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
+| — | [FT-124](#ft-124--roll-out-the-login-theme-to-an-existing-keycloak-realm) | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
+| — | [FT-125](#ft-125--validate-themed-sign-in-on-android) | Validate themed sign-in on Android | E3 | P2 | Draft |
+| — | [FT-126](#ft-126--validate-themed-sign-in-on-ios) | Validate themed sign-in on iOS | E3 | P2 | Blocked |
+| — | [FT-135](#ft-135--agree-the-person-name-history-model-and-display-rules) | Agree the person name-history model and display rules | E10 | P2 | Draft |
+| — | [FT-136](#ft-136--persist-and-authorize-person-name-history) | Persist and authorize person name history | E10 | P2 | Draft |
+| — | [FT-137](#ft-137--view-and-edit-a-persons-name-history) | View and edit a person's name history | E10 | P2 | Draft |
+| — | [FT-138](#ft-138--find-and-merge-people-across-historical-names) | Find and merge people across historical names | E10 | P2 | Draft |
+| — | [FT-139](#ft-139--preserve-name-history-through-gedcom-import-and-export) | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
+| — | [FT-159](#ft-159--choose-system-light-or-dark-appearance) | Choose System, Light or Dark appearance | E13 | P3 | Draft |
+
+Keep this table, counts, story details and epic summary in sync in the same commit.
+Track work here using FT IDs. Do not create or maintain GitHub issues. Existing issue
+links are historical. See [queue rules](#backlog-status-priority-and-order-of-work).
+
+## Session history
+
+Entries appear newest first. The backlog and database design are maintained in place.
+
+## 2026-12-29 — Plan E13 user profile and account settings
+
+- Scheduled [FT-158, FT-160 and FT-161](#e13--user-profile-and-account-settings) as P2 for
+  web, Android and iOS. GEDCOM import and later work move down three places together.
+- Deferred [FT-159](#ft-159--choose-system-light-or-dark-appearance) at the user's request.
+  Its acceptance criteria remain available for a future enhancement.
+- Moved the linked status table to the top. The delivery log is the sole tracker
+  for epics and stories. Pull requests remain the review process.
+- Checked the rendered board, totals, story links, queue positions and dependencies.
+  Planning only. No application, schema or deployment changes.
 
 ## 2026-12-29 — FT-153 Find a person in the tree
 
@@ -4971,9 +5100,8 @@ anyone later.)
 
 ## Backlog: status, priority, and order of work
 
-Every story has a **status**, a **priority**, and a place in the **order** below. This
-section is kept up to date in place: change a story's status when work on it starts or
-finishes, in both the status board and the story's own line, in the same commit.
+Every story has a **status**, a **priority**, and a row in [Story status](#story-status).
+Use the story ID for references. Order numbers are queue positions and can change.
 
 - **Status:** `Done` · `In progress` · `To do` · `Blocked` (waiting on a decision or an
   outside dependency, named in the story) · `Draft` (proposed scope awaiting the
@@ -4987,130 +5115,20 @@ finishes, in both the status board and the story's own line, in the same commit.
 IDs are stable, so commits and PRs can reference them. E0's stories were numbered after
 the fact (FT-090 to FT-099) so they don't collide with the IDs already in use.
 
-### Status board
+The [2026-12-12 backlog review](backlog-review-2026-12-12.md) covers the stories
+open at that time and proposes acceptance criteria for thirteen placeholders.
+`To do` records scheduling. Open product decisions still need approval. Existing approved story criteria still apply.
 
-**Definition readiness:** see the [2026-12-12 backlog review](backlog-review-2026-12-12.md)
-for every unfinished story and proposed acceptance criteria for the thirteen brief
-placeholders. `To do` records scheduling; it does not imply that unresolved product
-decisions have been approved. Existing approved story criteria still apply.
+**Delivery order**
 
-**Done (75)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (8)**
-
-**Review decisions (2026-12-12):** GEDCOM preview/new-tree/merge now occupy #29–#31,
-before FT-030 (#32), after the Bloodline stories took #27–#28 on 2026-12-27. FT-118 keeps #25 but is blocked on a Mac; its device work is
+E13 occupies #29–#31. GEDCOM preview, new tree and merge follow
+at #32–#34, before FT-030 (#35). FT-118 keeps #25 but is blocked on a Mac. Its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
 subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
 and FT-124 remain unscheduled drafts, deferred by the user. Later placeholder slots
 are future reservations: their proposed criteria and unresolved decisions must be
 refined before implementation. Name-history policy is partly approved, with no slots
 assigned and the optional partnership-link choice still open.
-
-| Order | ID | Story | Epic | Priority | Status |
-| --- | --- | --- | --- | --- | --- |
-| — | FT-090 | Resolve auth provider + persistence library | E0 | P1 | Done |
-| — | FT-091 | `:core` domain model with typed ids | E0 | P1 | Done |
-| — | FT-092 | `:core` shared logic: dates, names, duplicates, validation | E0 | P1 | Done |
-| — | FT-093 | `:core` API DTOs | E0 | P1 | Done |
-| — | FT-094 | Server scaffold: Postgres, Flyway, Keycloak JWT, error mapping | E0 | P1 | Done |
-| — | FT-095 | Accounts, trees, memberships | E0 | P1 | Done |
-| — | FT-096 | Graph API: people, unions, children, events, places, ancestors/descendants | E0 | P1 | Done |
-| — | FT-097 | Sources create/list | E0 | P1 | Done |
-| — | FT-098 | Initial audit logging and redacted person views | E0 | P1 | Done |
-| — | FT-099 | Local dev environment | E0 | P1 | Done |
-| — | FT-100 | Repair the desktop/shared starter build | E0 | P2 | Done |
-| — | FT-063 | Restore PostgreSQL integration tests on Docker | E7 | P1 | Done |
-| — | FT-065 | Enforce tenant isolation in graph routes and PostgreSQL | E7 | P1 | Done |
-| — | FT-068 | Require active membership and authorize writes separately | E7 | P1 | Done |
-| — | FT-066 | Apply living-person privacy across API responses | E7 | P1 | Done |
-| — | FT-067 | Require API audience on Keycloak access tokens | E7 | P1 | Done |
-| — | FT-003 | Bind local accounts to OIDC issuer and subject | E1 | P1 | Done |
-| — | FT-072 | Require authenticated PostgreSQL regression tests in CI | E7 | P1 | Done |
-| — | FT-060 | Keep private data out of routine server logs | E7 | P2 | Done |
-| — | FT-069 | Complete transactional audit coverage | E7 | P2 | Done |
-| — | FT-070 | Return structured client errors for invalid inputs and duplicate links | E7 | P2 | Done |
-| — | FT-071 | Correct uncertain and inverted date bounds | E7 | P2 | Done |
-| — | FT-004 | "Whole tree" bundle endpoint | E1 | P1 | Done |
-| — | FT-005 | Authenticated owner workflow and web tree views | E1 | P1 | Done |
-| — | FT-006 | Person page UI | E1 | P1 | Done |
-| — | FT-001 | Update & delete endpoints | E1 | P1 | Done |
-| — | FT-002 | Citation routes | E1 | P1 | Done |
-| — | FT-007 | Duplicate-merge workflow | E1 | P1 | Done |
-| — | FT-008 | Photo upload (S3 presigned URLs) | E1 | P1 | Done |
-| — | FT-064 | Make compose host ports configurable | E7 | P2 | Done |
-| — | FT-010 | `Grant` + `GrantScope` tables, branch resolution | E2 | P1 | Done |
-| — | FT-011 | Invitations + account-to-person linking | E2 | P1 | Done |
-| — | FT-012 | Grant-based authorization | E2 | P1 | Done |
-| — | FT-013 | Grant-based living-person redaction | E2 | P1 | Done |
-| — | FT-014 | `ChangeProposal` workflow | E2 | P1 | Done |
-| — | FT-015 | Maternal/paternal "side" views | E2 | P1 | Done |
-| — | FT-016 | Activity feed UI + revert | E2 | P1 | Done |
-| — | FT-062 | Decide which citation source types come first | E7 | P2 | Done |
-| — | FT-020 | Android Compose screens | E3 | P3 | Done |
-| — | FT-021 | iOS Compose screens | E3 | P3 | Done |
-| — | FT-022 | Offline cache (SQLDelight) | E3 | P3 | Done |
-| — | FT-023 | Camera upload | E3 | P3 | Done |
-| — | FT-123 | Brand the hosted Keycloak sign-in pages | E7 | P2 | Done |
-| — | FT-110 | Prototype and agree the relationship editing contract (Milestone A) | E8 | P2 | Done |
-| — | FT-113 | Save a new family and child link in one step (Milestone A) | E8 | P2 | Done |
-| — | FT-114 | Shared contextual relationship editor and person chooser (Milestone A) | E8 | P2 | Done |
-| — | FT-115 | Family connectors, relationship selection, and draft previews (Milestone A) | E8 | P2 | Done |
-| — | FT-120 | Inspect, edit, and remove existing relationships (Milestone A) | E8 | P2 | Done |
-| — | FT-116 | Web: pointer, keyboard, touch, and browser navigation (Milestone A) | E8 | P2 | Done |
-| — | FT-117 | Android: tap-to-connect and Back navigation (Milestone A) | E8 | P2 | Done |
-| — | FT-129 | Collapse and resume the web tree sidebar | E9 | P2 | Done |
-| — | FT-134 | Recover from web failures without exposing internals | E9 | P2 | Done |
-| — | FT-130 | Scroll relationship forms with fixed actions | E9 | P2 | Done |
-| — | FT-140 | Store dates as ISO 8601 and validate them in the API | E9 | P2 | Done |
-| — | FT-141 | Choose a preferred date format on the account | E9 | P2 | Done |
-| — | FT-131 | Locale-aware date picker and keyboard entry | E9 | P2 | Done |
-| — | FT-132 | Capture optional birth and death dates | E9 | P2 | Done |
-| — | FT-133 | Toggle responsive life dates on tree cards | E9 | P2 | Done |
-| — | FT-148 | End the Keycloak session when signing out on the web | E11 | P1 | Done |
-| — | FT-144 | Keep typed dates and the calendar on the same day and month | E11 | P1 | Done |
-| — | FT-146 | Restore photo display and verify the media path end to end | E11 | P1 | Done |
-| — | FT-143 | Open the side panel when a tree target is selected | E11 | P2 | Done |
-| — | FT-145 | Put a calendar icon and a format example inside the date field | E11 | P2 | Done |
-| — | FT-147 | Draw ended partnerships with dotted lines | E11 | P2 | Done |
-| — | FT-111 | Model each parent's relationship to a child (Milestone B) | E8 | P2 | Done |
-| — | FT-112 | Migrate and persist parent-specific relationship types (Milestone B) | E8 | P2 | Done |
-| — | FT-142 | Edit and show biological and step relationships per parent | E11 | P1 | Done |
-| — | FT-150 | Pan the tree by dragging and zoom with the wheel | E12 | P1 | Done |
-| — | FT-151 | Center the canvas on the chosen person | E12 | P1 | Done |
-| — | FT-149 | Open the tree after accepting an invitation, even after an earlier refusal | E11 | P2 | Done |
-| — | FT-152 | Fit the tree and keep the place while zooming | E12 | P2 | Done |
-| — | FT-153 | Find a person in the tree | E12 | P2 | Done |
-| 23 | FT-154 | Move around the tree with the keyboard | E12 | P2 | To do |
-| 24 | FT-155 | Mini-map of the tree | E12 | P2 | To do |
-| — | FT-122 | Queue a combined relationship change as one proposal | E8 | P2 | Done |
-| 25 | FT-118 | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
-| 26 | FT-121 | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
-| — | FT-156 | Resolve a person's blood relatives | E2 | P2 | Done |
-| — | FT-157 | Bloodline view on the tree | E2 | P2 | Done |
-| 29 | FT-031 | GEDCOM import: read a file and preview it | E4 | P3 | To do |
-| 30 | FT-127 | Import a GEDCOM file as a new tree | E4 | P3 | To do |
-| 31 | FT-128 | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
-| 32 | FT-030 | Stripe plans + usage limits | E4 | P3 | To do |
-| 33 | FT-032 | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 34 | FT-040 | Comments | E5 | P3 | To do |
-| 35 | FT-041 | Live presence / WebSocket updates | E5 | P3 | To do |
-| 36 | FT-050 | "How are we related?" calculator | E6 | P3 | To do |
-| 37 | FT-051 | Memory prompts | E6 | P3 | To do |
-| 38 | FT-052 | Photo face-tagging suggestions | E6 | P3 | To do |
-| 39 | FT-053 | Birthday / anniversary reminders | E6 | P3 | To do |
-| 40 | FT-054 | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 41 | FT-055 | Print/PDF charts and photo books | E6 | P3 | To do |
-| 42 | FT-017 | Row-level security on `tree_id` | E2 | P3 | To do |
-| 43 | FT-061 | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 44 | FT-018 | Depth control for side views | E2 | P3 | To do |
-| — | FT-119 | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
-| — | FT-124 | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
-| — | FT-125 | Validate themed sign-in on Android | E3 | P2 | Draft |
-| — | FT-126 | Validate themed sign-in on iOS | E3 | P2 | Blocked |
-| — | FT-135 | Agree the person name-history model and display rules | E10 | P2 | Draft |
-| — | FT-136 | Persist and authorize person name history | E10 | P2 | Draft |
-| — | FT-137 | View and edit a person's name history | E10 | P2 | Draft |
-| — | FT-138 | Find and merge people across historical names | E10 | P2 | Draft |
-| — | FT-139 | Preserve name history through GEDCOM import and export | E10 | P3 | Draft |
 
 E9 records the web improvements requested on 2026-12-04. Its interaction decisions
 are confirmed and all its stories are Done. FT-129 (collapse), FT-134 (failure recovery)
@@ -5142,38 +5160,73 @@ until their stories identify a concrete need.
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 done, FT-154 and FT-155 are #23 and #24 |
+| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | FT-158, FT-160 and FT-161 at #29–#31 before GEDCOM import. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
 
 The 2026-11-13 entry records the server foundation. FT-100 records the subsequent
 desktop/shared build repair.
 
-- **FT-090 Resolve auth provider + persistence library.** `Done · P1` — Keycloak and
+#### FT-090 — Resolve auth provider + persistence library
+
+`Done · P1` — Keycloak and
   Exposed + Flyway, recorded in `concept-architecture.md`.
-- **FT-091 `:core` domain model with typed ids.** `Done · P1`
-- **FT-092 `:core` shared logic.** `Done · P1` — `GedcomDateParser`,
+
+#### FT-091 — `:core` domain model with typed ids
+
+`Done · P1`
+
+#### FT-092 — `:core` shared logic: dates, names, duplicates, validation
+
+`Done · P1` — `GedcomDateParser`,
   `PersonNameFormatter`, `DuplicatePersonScorer` (accent-insensitive), `Validation`;
   24 core tests at the 2026-11-14 review.
-- **FT-093 `:core` API DTOs.** `Done · P1`
-- **FT-094 Server scaffold.** `Done · P1` — HikariCP + Flyway `V1__init.sql`, Exposed
+
+#### FT-093 — `:core` API DTOs
+
+`Done · P1`
+
+#### FT-094 — Server scaffold: Postgres, Flyway, Keycloak JWT, error mapping
+
+`Done · P1` — HikariCP + Flyway `V1__init.sql`, Exposed
   tables, Keycloak JWT auth via JWKS, `StatusPagesConfig` error mapping.
-- **FT-095 Accounts, trees, memberships.** `Done · P1` — just-in-time account
+
+#### FT-095 — Accounts, trees, memberships
+
+`Done · P1` — just-in-time account
   provisioning (`GET /me`), tree create/list/get, owner membership seeded on creation.
-- **FT-096 Graph API.** `Done · P1` — people (with duplicate check), unions, union
+
+#### FT-096 — Graph API: people, unions, children, events, places, ancestors/descendants
+
+`Done · P1` — people (with duplicate check), unions, union
   children, events, places, recursive-CTE ancestors/descendants.
-- **FT-097 Sources create/list.** `Done · P1`
-- **FT-098 Initial audit logging and redacted person views.** `Done · P1` — audit
+
+#### FT-097 — Sources create/list
+
+`Done · P1`
+
+#### FT-098 — Initial audit logging and redacted person views
+
+`Done · P1` — audit
   snapshots are written with tree, person, union, child link, event, and source
   creation. Person list/detail and branch results redact names, bio, and profile media
   for non-owners. FT-066 extended this to every response; FT-069 tracks audit coverage.
-- **FT-099 Local dev environment.** `Done · P1` — `docker-compose.yml` (Postgres 16 +
+
+#### FT-099 — Local dev environment
+
+`Done · P1` — `docker-compose.yml` (Postgres 16 +
   Keycloak 26), seeded realm, dev database on the shared Postgres instance.
-- **FT-100 Repair the desktop/shared starter build.** `Done · P2` — updated
+
+#### FT-100 — Repair the desktop/shared starter build
+
+`Done · P2` — updated
   `Greeting.kt` after removal of `sayHello()` (`44d6653`).
 
 ### E1 — Close out Phase 1 (Foundations)
 
-- **FT-001 Update & delete endpoints.** `Done · P1` — Person, Union, UnionChild,
+#### FT-001 — Update & delete endpoints
+
+`Done · P1` — Person, Union, UnionChild,
   Event, Place, and Source currently support create/read. Reuse tree-scoped lookups,
   owner write checks, and transactional audits (FT-065, FT-068, FT-069). Use existing
   version columns for optimistic concurrency and define a version strategy for Place
@@ -5184,7 +5237,10 @@ desktop/shared build repair.
   records, V4 version columns and a V5 child-link version sequence. A referenced record
   returns `409`; a successful deletion leaves a before-only audit entry. See the
   2026-11-16 FT-001 entries for the contract and verification.
-- **FT-002 Citation routes.** `Done · P1` — use the current `citation` table
+
+#### FT-002 — Citation routes
+
+`Done · P1` — use the current `citation` table
   and `:core`'s `CitationTarget` (person/event/union). Resolve both the source and
   the polymorphic target within the authorized tree, audit writes in the same
   transaction, and enforce the target's visibility policy (FT-065, FT-066). Follow
@@ -5192,7 +5248,10 @@ desktop/shared build repair.
   `FOR KEY SHARE` before inserting or retargeting a citation.
 
   PR #18 adds creation and target-scoped reads. See the FT-002 delivery entry for the privacy rules and verification.
-- **FT-003 Bind local accounts to OIDC issuer and subject.** `Done · P1`.
+
+#### FT-003 — Bind local accounts to OIDC issuer and subject
+
+`Done · P1`.
   Update `AuthConfig`, `CurrentAccount`, `AccountRoutes`, and
   `AccountService`/`AccountRepository`. Pass the verified `iss` and `sub` to
   a transactional get-or-create. Add a unique constraint on the pair through Flyway.
@@ -5207,7 +5266,10 @@ desktop/shared build repair.
   **Acceptance:** parallel first requests create one account, an email change preserves
   the account ID and tree access, a different subject with the former email cannot
   inherit membership, and verified backfills preserve existing foreign keys.
-- **FT-004 "Whole tree" bundle endpoint.** `Done · P1` — one call returning every
+
+#### FT-004 — "Whole tree" bundle endpoint
+
+`Done · P1` — one call returning every
   person + union for a tree, for a client's first paint, instead of composing it from
   two separate list calls. `Branch.direction = WHOLE_TREE` already exists in `:core`,
   unused. Build the bundle from the tree-scoped, viewer-safe projections established
@@ -5231,7 +5293,10 @@ desktop/shared build repair.
   placeholders with union type and hidden dates, tenant isolation and denied readers,
   and an empty tree; `/graph` joins the read-route list for the invitee and member
   checks. Not yet run: `:server:test`, `:core:jvmTest`.
-- **FT-005 Authenticated owner workflow and web tree views.** `Done · P1`.
+
+#### FT-005 — Authenticated owner workflow and web tree views
+
+`Done · P1`.
   Build the first workflow in Compose for Web using the tree mockup
   ([layout reference](mockups/tree-view.dc.html)). Keep the API client, DTO usage,
   view models, and layout in `app/shared`, and keep platform entry points thin.
@@ -5252,7 +5317,12 @@ desktop/shared build repair.
   descendant views on a layered canvas, the selected-person panel, add-person and
   link-child forms, and a minimal person destination for FT-006. See the session
   entry for verification details.
-- **FT-006 Person page UI** (Compose for Web). `Done · P1` — first render
+
+#### FT-006 — Person page UI
+
+Compose for Web.
+
+`Done · P1` — first render
   the selected person's profile, story, family links, and permitted timeline from the
   existing API. Show the localized private placeholder for redacted records. Verify
   navigation from the tree and back, plus reload of the selected person. Add source
@@ -5268,11 +5338,17 @@ desktop/shared build repair.
   the person page from the FT-002 lists, the tree's sources and on-demand FT-008 scans,
   with timeline events linked to their citations and a Sources card. See the
   "FT-006 follow-up" delivery entry.
-- **FT-007 Duplicate-merge workflow.** `Done · P1` — PR #19 adds an owner-only
+
+#### FT-007 — Duplicate-merge workflow
+
+`Done · P1` — PR #19 adds an owner-only
   merge API and a web comparison from the duplicate notice, toolbar, and selected
   person. It preserves relationships, events, membership and citations on the
   selected survivor and audits the merge. See the FT-007 delivery entry.
-- **FT-008 Photo upload** (S3 presigned URLs + a `media` table). `Done · P1` — the
+
+#### FT-008 — Photo upload (S3 presigned URLs)
+
+`Done · P1` — S3 presigned URLs and a media table. The
   user chose local S3-compatible verification and deferred AWS deployment
   configuration (decisions table). V6 adds `media` and same-tree, attach-once
   references from `person.profile_media_id` and `citation.media_id`. Owner-only
@@ -5282,19 +5358,28 @@ desktop/shared build repair.
 
 ### E2 — Phase 2: Branches and sharing
 
-- **FT-010 `Grant` + `GrantScope` tables and branch resolution.** `Done · P1` —
+#### FT-010 — `Grant` + `GrantScope` tables, branch resolution
+
+`Done · P1` —
   V7/V8 grants and the derived scope cache. `:core` `BranchResolution` and a matching
   server CTE resolve all four directions. Generation stamps keep cached scopes
   consistent with committed changes, and a read-only snapshot API serves FT-012/FT-013.
   Grant writes are owner-only and audited. See the FT-010 entry.
-- **FT-011 Invitations** (email or link) **and account-to-person linking.**
-  `Done · P1` — derives each member's home branch automatically once linked.
+
+#### FT-011 — Invitations + account-to-person linking
+
+Invitations by email or link.
+
+`Done · P1` — derives each member's home branch automatically once linked.
   Enable invitations for users after FT-072 passes and FT-012 through FT-014 cover
   shared-tree authorization and proposals. Server side and the web join page built
   behind the default-off `INVITATIONS_ENABLED` (2026-11-17 entry), with email-addressed
   invitations claimable only by the matching verified email. Owners use the API to
   create invitations.
-- **FT-012 Real grant-based authorization.** `Done · P1` — replaces today's
+
+#### FT-012 — Grant-based authorization
+
+`Done · P1` — replaces today's
   Phase 1 owner-only write policy from FT-068 with resolution against `GrantScope`.
   Keep the active membership requirement and pair grant checks with FT-014.
 
@@ -5304,7 +5389,10 @@ desktop/shared build repair.
   uploads; whole-tree admins manage invitations and grants behind the invitation gate;
   merges and member linking stay owner-only; out-of-branch writes are refused with
   nothing written until FT-014.
-- **FT-013 Grant-based living-person redaction.** `Done · P1` — extend the
+
+#### FT-013 — Grant-based living-person redaction
+
+`Done · P1` — extend the
   response policy from FT-066 to allow visibility when a grant covers the person.
 
   See the 2026-11-18 FT-013 entry. A living person is
@@ -5314,7 +5402,10 @@ desktop/shared build repair.
   projection, and from the locked grants inside writes, which also may not reveal hidden
   people indirectly. `PersonDto.redacted` marks placeholders; the web client renders it
   instead of recomputing privacy. Invitations stay off until FT-014.
-- **FT-014 `ChangeProposal` workflow.** `Done · P1` — out-of-branch edits become
+
+#### FT-014 — `ChangeProposal` workflow
+
+`Done · P1` — out-of-branch edits become
   a proposal with a before/after diff, approved per field by the branch owner or the
   tree owner.
 
@@ -5327,21 +5418,34 @@ desktop/shared build repair.
   write with only the approved fields, in one transaction; redacted lists and details;
   a capability snapshot, contributor graph controls and a localized proposal panel on the
   web tree screen. Core, server, shared JVM and browser checks and both localized live workflows passed.
-- **FT-015 Maternal/paternal "side" views** (`Branch.direction = SIDE`).
-  `Done · P1` — ancestors of an anchor plus all of their descendants, nothing on
+
+#### FT-015 — Maternal/paternal "side" views
+
+`Branch.direction = SIDE`.
+
+`Done · P1` — ancestors of an anchor plus all of their descendants, nothing on
   the other side. The resolution rule (depth caps only the ascent) is in `:core`
   `BranchResolution` since FT-010; this story adds the views: the `…/side` route, the web
   *Side* view for an explicit anchor, and "Side of [parent]" shortcuts on the selected
   person, one per recorded parent, so the user picks the parent (2026-12-01 entry).
-- **FT-016 Activity feed UI + revert.** `Done · P1` — the owner's and whole-tree admins'
+
+#### FT-016 — Activity feed UI + revert
+
+`Done · P1` — the owner's and whole-tree admins'
   activity feed over `audit_log` (`GET …/activity`, paged) and revert of a graph record's
   latest change through the same write checks (`POST …/activity/{entryId}/revert`); V11
   adds the feed index and `reverts_entry_id`; the web *Activity* pane (2026-12-01 FT-016
   entry).
-- **FT-017 Row-level security on `tree_id`.** `To do · P3 · #42` — the defense-in-depth
+
+#### FT-017 — Row-level security on `tree_id`
+
+`To do · P3 · #45` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
-- **FT-018 Depth control for side views.** `To do · P3 · #44` — a "generations up" control
+
+#### FT-018 — Depth control for side views
+
+`To do · P3 · #47` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -5429,18 +5533,33 @@ Chrome walkthrough with a blended family, and an Android check.
 
 ### E3 — Phase 3: Mobile
 
-- **FT-020 Android Compose screens.** `Done · P3` — the shared client on Android: Custom Tab
+#### FT-020 — Android Compose screens
+
+`Done · P3` — the shared client on Android: Custom Tab
   sign-in with a Keystore-encrypted session, phone layouts, Back handling, the photo
   picker (2026-12-01 FT-020 entry).
-- **FT-021 iOS Compose screens.** `Done · P3` — the shared client on iOS: sign-in in an
+
+#### FT-021 — iOS Compose screens
+
+`Done · P3` — the shared client on iOS: sign-in in an
   `ASWebAuthenticationSession` sheet with the session in the Keychain, the photo picker
   (HEIC converted to JPEG); not yet built or run on a Mac (2026-12-01 FT-021 entry).
-- **FT-022 Offline cache** (SQLDelight) on mobile. `Done · P3` — read-only: what was viewed
+
+#### FT-022 — Offline cache (SQLDelight)
+
+`Done · P3` — read-only on mobile: what was viewed
   online stays readable offline, with a banner; profile photos within 50 MB (2026-12-02
   FT-022 entry).
-- **FT-023 Camera upload**, straight into the presigned-URL flow from FT-008.
-  `Done · P3` — *Take photo* on Android and iOS profile photos, shrunk to 2048 px on the
+
+#### FT-023 — Camera upload
+
+Use the presigned-URL flow from FT-008.
+
+`Done · P3` — *Take photo* on Android and iOS profile photos, shrunk to 2048 px on the
   device, never kept (2026-12-02 FT-023 entry).
+
+#### Mobile sign-in verification
+
 - **FT-125 Validate themed sign-in on Android.** `Draft · P2` — actual Custom Tab,
   keyboard/accessibility and callback/cancellation walkthrough. [Full acceptance criteria](#ft-125--validate-themed-sign-in-on-android)
   are grouped with the login-theme stories below.
@@ -5450,20 +5569,29 @@ Chrome walkthrough with a blended family, and an Android check.
 
 ### E4 — Phase 4: Billing and import
 
-- **FT-030 Stripe plans + usage limits**, opening the product to the public.
-  `To do · P3 · #32`
-- **GEDCOM import** is three stories, each usable on its own (user decisions, 2026-12-03;
+#### FT-030 — Stripe plans + usage limits
+
+Open the product to the public.
+
+`To do · P3 · #35`
+
+#### GEDCOM import
+
+Import is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
   The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
-  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (#29–#31 since 2026-12-27),
+  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (now #32–#34 after Bloodline and E13),
   after the relationship milestone and before billing. Parent-specific mapping is
   refined against the FT-111 contract; settled import product choices are not reopened.
-- **FT-032 GEDCOM 7 / PDF export.** `To do · P3 · #33`
+
+#### FT-032 — GEDCOM 7 / PDF export
+
+`To do · P3 · #36`
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`To do · P3 · #29 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+`To do · P3 · #32 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
 parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
@@ -5562,7 +5690,7 @@ rendered test of the report.
 
 #### FT-127 — Import a GEDCOM file as a new tree
 
-`To do · P3 · #30 · E4` · **Depends on:** FT-031.
+`To do · P3 · #33 · E4` · **Depends on:** FT-031.
 
 **User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
 my own, with its people, families, facts and sources.
@@ -5596,7 +5724,7 @@ completely, audit and activity entries; a client test from preview to the opened
 
 #### FT-128 — Merge a GEDCOM file into an existing tree
 
-`To do · P3 · #31 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+`To do · P3 · #34 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
 
 **User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
 already there are recognised and filled in from the file, and the rest are added, without
@@ -5728,19 +5856,45 @@ duplicates.
 
 ### E5 — Phase 5: Collaboration depth
 
-- **FT-040 Comments** on a person, event, or photo. `To do · P3 · #34`
-- **FT-041 Live presence / WebSocket-pushed updates**, so collaborators see each
-  other's edits without refreshing. `To do · P3 · #35`
+#### FT-040 — Comments
+
+Attach comments to a person, event or photo.
+
+`To do · P3 · #37`
+
+#### FT-041 — Live presence / WebSocket updates
+
+Collaborators see each other’s edits without refreshing.
+
+`To do · P3 · #38`
 
 ### E6 — Phase 6: Delight
 
-- **FT-050 "How are we related?" relationship calculator.** `To do · P3 · #36`
-- **FT-051 Memory prompts** — text and voice answers added to a person's bio.
-  `To do · P3 · #37`
-- **FT-052 Photo face-tagging suggestions.** `To do · P3 · #38`
-- **FT-053 Birthday / anniversary reminders.** `To do · P3 · #39`
-- **FT-054 Fan chart, hourglass chart, timeline, and map views.** `To do · P3 · #40`
-- **FT-055 Print/PDF charts and photo books.** `To do · P3 · #41`
+#### FT-050 — "How are we related?" calculator
+
+`To do · P3 · #39`
+
+#### FT-051 — Memory prompts
+
+Text and voice answers are added to a person's bio.
+
+`To do · P3 · #40`
+
+#### FT-052 — Photo face-tagging suggestions
+
+`To do · P3 · #41`
+
+#### FT-053 — Birthday / anniversary reminders
+
+`To do · P3 · #42`
+
+#### FT-054 — Fan, hourglass, timeline, map views
+
+`To do · P3 · #43`
+
+#### FT-055 — Print/PDF charts and photo books
+
+`To do · P3 · #44`
 
 ### E7 — Hardening & housekeeping
 
@@ -5893,25 +6047,42 @@ remains a dependency, as documented for FT-021.
 
 #### Other hardening stories
 
-- **FT-060 Keep private data out of routine server logs.** `Done · P2`.
+The remaining E7 stories cover server reliability, security and maintenance.
+
+#### FT-060 — Keep private data out of routine server logs
+
+`Done · P2`.
   Set the root level in `server/src/main/resources/logback.xml` to `INFO`. Keep
   verbose tracing opt-in for local debugging. Check application, JDBC/Exposed,
   and request logging during a person or event write. Logs should show operational
   status without bearer tokens, request bodies, or SQL bind values containing
   names, dates, locations, or notes.
-- **FT-061 Migrate `audit_log.before_json`/`after_json` from `text` to `jsonb`.**
-  `To do · P3 · #43` — once something actually needs to query into them (deferred
+
+#### FT-061 — `audit_log` JSON columns `text` → `jsonb`
+
+Migrate `audit_log.before_json` and `after_json` from `text` to `jsonb`.
+
+`To do · P3 · #46` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
-- **FT-062 Decide which citation source types to prioritize.** `Done · P2` — user
+
+#### FT-062 — Decide which citation source types come first
+
+`Done · P2` — user
   decision (decisions table, "Source types (FT-062)"): the original seven stay, and
   notarial, military, immigration and cemetery records are added (V12, `SourceType`,
   English and Spanish labels; 2026-12-01 FT-062 entry).
-- **FT-063 Restore PostgreSQL integration tests on Docker.** `Done · P1`.
+
+#### FT-063 — Restore PostgreSQL integration tests on Docker
+
+`Done · P1`.
   Testcontainers 1.21.4 ran the graph regression against a fresh PostgreSQL 16
   container on Docker Engine 29.7.2. Flyway applied the schema, the graph
   assertions passed, and teardown closed Hikari. The README has the Windows and
   Linux test commands.
-- **FT-064 Make compose host ports configurable.** `Done · P2` — this dev
+
+#### FT-064 — Make compose host ports configurable
+
+`Done · P2` — this dev
   machine runs Postgres (5432) and Keycloak (8081) for another project on the same host
   ports `docker-compose.yml` claims. Worked around manually today (session entry 7);
   parameterizing the ports (or a per-developer override file) would let both projects'
@@ -5922,8 +6093,10 @@ remains a dependency, as documented for FT-021.
   container ports and the default rendering are unchanged. The README documents the
   settings that move together (`DB_URL`, `OIDC_ISSUER`, the web `config.json` issuer)
   and the issuer's role in account identity. See the FT-064 delivery entry.
-- **FT-065 Enforce tenant isolation in graph routes and PostgreSQL.**
-  `Done · P1`. In `server/graph`, require the authorized tree ID for
+
+#### FT-065 — Enforce tenant isolation in graph routes and PostgreSQL
+
+`Done · P1`. In `server/graph`, require the authorized tree ID for
   resource lookups and constrain each anchor, join, and recursive step in the
   ancestor/descendant queries. Scope person event reads and embedded places. For
   event creation, resolve the event's person or union and optional place in that
@@ -5943,7 +6116,10 @@ remains a dependency, as documented for FT-021.
   resource within A, with no data from B or mutation/audit in either tree. Direct
   inserts with cross-tree references fail database constraints. Test malformed
   historical links in the migration preflight and normal same-tree graph traversal.
-- **FT-066 Apply living-person privacy across API responses.** `Done · P1`.
+
+#### FT-066 — Apply living-person privacy across API responses
+
+`Done · P1`.
   After FT-065 and FT-068, reuse one visibility policy for current routes. Owners
   can see full details in their own tree. For other active members, project hidden
   living people as a private placeholder, omit their events, and suppress union
@@ -5957,7 +6133,10 @@ remains a dependency, as documented for FT-021.
   notes, and no private union dates. Test the duplicate response with a known
   hidden name at the policy boundary as well as the route, since FT-068 denies
   non-owner create requests in Phase 1.
-- **FT-067 Require API audience on Keycloak access tokens.** `Done · P1`.
+
+#### FT-067 — Require API audience on Keycloak access tokens
+
+`Done · P1`.
   Configure the resource-server audience in `AuthConfig.kt` and make it configurable
   for deployment. Configure the Keycloak realm/client mapper so the browser client's
   access tokens include that audience. Validate audience and that the credential is an
@@ -5968,8 +6147,10 @@ remains a dependency, as documented for FT-021.
   succeeds. Signed tokens with a missing or wrong audience, ID tokens, and expired
   tokens return `401`. Verify the browser client's Keycloak token against a real
   API request.
-- **FT-068 Require active membership and authorize writes separately.**
-  `Done · P1`. In `TreeRepository` and `TreeService`, query active
+
+#### FT-068 — Require active membership and authorize writes separately
+
+`Done · P1`. In `TreeRepository` and `TreeService`, query active
   memberships for both tree lists and tree-specific access. Introduce a distinct
   check for writes to an existing tree and require the active caller to be the
   owner during Phase 1. Apply it to people, unions, child links, events, places,
@@ -5981,7 +6162,10 @@ remains a dependency, as documented for FT-021.
   An active non-owner can read viewer-safe data and receives `403` for every
   current mutation under that tree. An active owner can complete existing create
   and read flows.
-- **FT-069 Complete transactional audit coverage.** `Done · P2`.
+
+#### FT-069 — Complete transactional audit coverage
+
+`Done · P2`.
   Wrap `PlaceService.createPlace` in one Exposed transaction with its
   `AuditLogRepository.append`. Record the tree, actor, place ID, `CREATE`, a null
   before snapshot, and the serialized created place as the after snapshot.
@@ -5990,8 +6174,10 @@ remains a dependency, as documented for FT-021.
   **Acceptance:** a successful place create has exactly one matching audit entry.
   A failed audit write rolls back place creation, and a rejected request adds
   neither a place nor an audit record.
-- **FT-070 Return structured client errors for invalid inputs and duplicate links.**
-  `Done · P2`. Parse path and request body UUIDs through field-aware
+
+#### FT-070 — Return structured client errors for invalid inputs and duplicate links
+
+`Done · P2`. Parse path and request body UUIDs through field-aware
   validation. Map invalid enum values such as `CreatePersonRequest.sex`, and
   malformed JSON, to structured `400` responses through `StatusPagesConfig`.
   Compare parsed UUIDs when checking whether union partners are the same. Map the
@@ -6001,7 +6187,10 @@ remains a dependency, as documented for FT-021.
   **Acceptance:** table-driven route cases cover malformed IDs and enums,
   invalid JSON, an unknown valid ID (`404`), and a repeated link (`409`).
   A concurrent duplicate attempt leaves one link and one audit record.
-- **FT-071 Correct uncertain and inverted date bounds.** `Done · P2`.
+
+#### FT-071 — Correct uncertain and inverted date bounds
+
+`Done · P2`.
   In `:core`, change `Validation.validateDateOrder` to reject a range only when
   the earliest possible start is later than the latest possible end. In
   `GedcomDateParser`, preserve the display text and omit bounds for a reversed
@@ -6011,8 +6200,10 @@ remains a dependency, as documented for FT-021.
   **Acceptance:** unit tests cover two same-year dates, overlapping bounds,
   clearly reversed bounds, a reversed `BET` expression, and out-of-range years.
   Existing English and Spanish date parsing continues to pass.
-- **FT-072 Require authenticated PostgreSQL regression tests in CI.**
-  `Done · P1`. Use the test environment from FT-063 and add Ktor
+
+#### FT-072 — Require authenticated PostgreSQL regression tests in CI
+
+`Done · P1`. Use the test environment from FT-063 and add Ktor
   `testApplication` route tests backed by a clean PostgreSQL 16 Testcontainer
   with Flyway migrations. Authenticate through the production verifier using
   test-signed JWTs and a controlled JWKS. Seed two trees, separate owners,
@@ -6342,7 +6533,7 @@ legacy preservation is not required.
 
 #### FT-113 — Save a new family and child link in one step
 
-`Done · P2 · #18 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
+`Done · P2 · E8 (Milestone A)` · **Depends on:** FT-110. Milestone B extends it to
 per-parent types after FT-111/FT-112.
 
 **User story.** As an editor, saving the relationship I reviewed either completes
@@ -7423,7 +7614,7 @@ Code inspection: after redeeming, `FamilyTreeController` reloads the tree list a
 
 **Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
 
-**Requested:** 2026-12-27. FT-150, FT-151 and FT-152 are built; the other stories are planned.
+**Requested:** 2026-12-27. FT-150 through FT-153 are built. FT-154 and FT-155 are planned.
 
 Anyone can reach every person in a tree larger than the window at a readable zoom, without
 zooming out first.
@@ -7609,6 +7800,139 @@ As someone in a large tree, I see where I am in the whole drawing and jump elsew
 
 **Verification:** unit tests for the map's scale and positions; rendered tests for click, drag,
 hiding and the remembered choice; Chrome walkthrough on a large tree.
+
+---
+
+### E13 — User profile and account settings
+
+**Goal**
+
+Give every signed-in user one place to manage their own account, even
+before they join a tree. Today the account menu contains the date choices and
+Sign out. The app always uses light colors.
+
+**Delivery order**
+
+Start with [Settings and date format](#ft-158--open-settings-from-the-account-menu)
+at #29. Password change follows at #30 and profile editing at #31, before GEDCOM
+import. The app keeps its current light theme. Appearance controls are deferred
+and do not block any of these stories.
+
+**Shared acceptance criteria**
+
+- Cover web, Android and iOS. Use English and Spanish for text, accessible names
+  and feedback. All actions stay reachable on a small screen and at large text
+  sizes. Check focus order, keyboard operation where available and screen readers.
+- Only the signed-in user can manage their account. Tree roles grant no additional
+  access. Changing an account never edits a linked person, tree membership or grant.
+  The app audits changes to account data without recording passwords or tokens.
+- On mobile, a cached account remains readable offline with the usual notice.
+  Explain which actions require a connection. Never queue offline writes. Ended
+  sessions clear the account view and cached details before another user signs in.
+- Verify each story on all three clients. Record missing device checks explicitly,
+  including iOS checks that need a Mac. A phone-sized browser only covers web.
+
+Only Settings and Sign out appear in the menu for now. Leave room to add actions
+later. A language selector, account photo and native desktop host are outside E13.
+The existing *Show dates* toggle stays with the tree.
+
+#### FT-158 — Open Settings from the account menu
+
+- **Priority** P2
+- **Status** To do · #29 · E13
+- **Depends on** FT-141 (account date format), FT-148 (web sign-out)
+- **Story** As a signed-in user, I want to see my account details and date preferences together, so I can check which account I am using and avoid confusing the day and month when entering family dates.
+
+**Acceptance criteria**
+
+- On every signed-in screen, opening **Account** offers **Settings** and **Sign out**.
+  The menu contains no preference controls. Dismissing it returns focus to Account.
+- **Settings** closes the menu and opens a dedicated screen. **Profile** shows my
+  account display name and email even when I have no trees. Long values remain
+  readable. While account details load, the screen indicates progress. A failed
+  load offers a retry and a way back.
+- **Date format** marks my saved choice and shows a sample for each option.
+  Keep Automatic (device locale), day/month/year, month/day/year, year-month-day
+  and month by name. The Automatic sample reflects the current device.
+- A selection updates date display and entry immediately and persists across
+  sign-ins and devices. Stored dates stay unchanged. A failed save restores the
+  previous choice, announces the error and lets me try again.
+- Back from Settings returns to the previous screen with the same tree view,
+  zoom, position, selection and unsaved work. Web Escape and platform Back close
+  one layer at a time. Changing date format never silently changes a draft date.
+- Sign out remains reachable from the menu even if the account fails to load.
+  On web it still ends the Keycloak session. Back cannot redisplay account details
+  after sign-out.
+
+#### FT-159 — Choose System, Light or Dark appearance
+
+- **Priority** P3
+- **Status** Draft · E13 · Deferred for a future enhancement, unscheduled
+- **Depends on** FT-158
+- **Story** As a user who switches devices, I want to choose how the app looks, so I can read the tree comfortably without configuring every device separately.
+
+**Acceptance criteria**
+
+- **Settings → Appearance** shows **System**, **Light** and **Dark** with my saved
+  choice selected. Accounts without a preference, including older offline copies,
+  default to System.
+- System follows the current device, including changes while the app is open.
+  Light and Dark stay fixed. Two devices with opposite system settings display
+  different themes when the same account selects System.
+- Changing the option immediately updates the signed-in app, including the
+  tree canvas, person pages, forms, calendars and dialogs. Text, focus indicators,
+  errors, selected cards, private people and relationship lines remain legible
+  and distinguishable in both themes. Hosted Keycloak pages keep their own theme.
+- The choice survives restart and appears on another device at the next account
+  load. A failed save restores the prior choice and announces how to retry.
+  A delayed response cannot undo newer date or appearance settings.
+- An invalid choice is rejected without changing the account. Changing my
+  preference leaves other accounts on the device unaffected.
+
+#### FT-160 — Change my password from Settings
+
+- **Priority** P2
+- **Status** To do · #30 · E13
+- **Depends on** FT-158, FT-003 (Keycloak identity)
+- **Story** As a signed-in user, I want to go straight to the password change form, so I can replace a password I no longer trust without searching through account administration pages.
+
+**Acceptance criteria**
+
+- **Settings → Security → Change password** starts Keycloak's password change
+  flow directly in the platform's sign-in browser. Keycloak handles any required
+  reauthentication, password entry, policy feedback and confirmation.
+- Passwords never pass through the app, its API, logs or audit records.
+  A rejected password lets me correct the entry in Keycloak.
+- After a successful change I return to Settings if still signed in. With a
+  disposable test account, verify the new password works and the old one fails.
+- Cancelling or dismissing the browser returns me to the app without claiming
+  success. If the session has ended, the normal sign-in flow applies.
+- If the action cannot start, explain the failure and allow retry or return.
+  A stale return after sign-out cannot reopen the previous account.
+
+#### FT-161 — Edit my account name and email through Keycloak
+
+- **Priority** P2
+- **Status** To do · #31 · E13
+- **Depends on** FT-158, FT-003 (Keycloak identity)
+- **Story** As a returning user, I want to correct my account name and email, so I can keep my contact details current without losing access to my trees.
+
+**Acceptance criteria**
+
+- **Settings → Profile → Edit profile** opens Keycloak for my account. I can
+  change my name or email subject to the realm's permissions and verification
+  requirements. Explain any field I cannot edit.
+- After I return, Settings shows the confirmed name and email. The header shows
+  the updated email wherever it displays one. Both changes survive a fresh sign-in,
+  including for existing users whose name was copied only at account creation.
+- A pending address is never presented as verified. An email-addressed invitation
+  still requires the matching verified email. The same email on a different
+  identity never links accounts or transfers access.
+- Cancelling leaves unchanged fields intact. If refresh fails, explain that the
+  latest details could not be confirmed and offer retry without resubmitting the
+  edit. A delayed response from another session cannot revert a confirmed change.
+- Changing both fields keeps the same account, preferences, memberships and access.
+  A linked person's name stays unchanged.
 
 ---
 
