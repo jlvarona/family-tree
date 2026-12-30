@@ -55,6 +55,26 @@ private fun jsPickFile(accept: String, maxBytes: Double, onDone: (String, Double
 internal actual fun pickFileBase64(accept: String, maxBytes: Double, onDone: (String, Double, Boolean, String) -> Unit) =
     jsPickFile(accept, maxBytes, onDone)
 
+private fun jsSendKeysToCanvas(): Unit = js(
+    """(function () {
+    if (window.__familyTreeKeys) return;
+    window.__familyTreeKeys = true;
+    var forward = function (event) {
+        if (event.target !== document.body && event.target !== document.documentElement) return;
+        var canvas = null;
+        var hosts = document.body.querySelectorAll('*');
+        for (var i = 0; i < hosts.length && !canvas; i++) {
+            if (hosts[i].shadowRoot) canvas = hosts[i].shadowRoot.querySelector('canvas');
+        }
+        if (!canvas) return;
+        canvas.focus({ preventScroll: true });
+        if (!canvas.dispatchEvent(new KeyboardEvent(event.type, event))) event.preventDefault();
+    };
+    window.addEventListener('keydown', forward);
+    window.addEventListener('keyup', forward);
+})()"""
+)
+
 internal actual fun windowOrigin(): String = jsOrigin()
 internal actual fun windowHref(): String = jsHref()
 internal actual fun windowAssign(url: String) = jsAssign(url)
@@ -64,6 +84,7 @@ internal actual fun windowOnHashChange(listener: () -> Unit) = jsOnHashChange(li
 internal actual fun windowHistoryBack() = jsHistoryBack()
 internal actual fun windowSetLeaveWarning(on: Boolean) = jsSetLeaveWarning(on)
 internal actual fun windowAnnounce(text: String) = jsAnnounce(text)
+internal actual fun windowSendKeysToCanvas() = jsSendKeysToCanvas()
 internal actual fun sessionStorageWorks(): Boolean = jsSessionWorks()
 internal actual fun sessionStorageGet(key: String): String? = jsSessionGet(key)
 internal actual fun sessionStorageSet(key: String, value: String): Boolean = jsSessionSet(key, value)

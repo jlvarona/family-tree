@@ -26,6 +26,14 @@ internal expect fun windowSetLeaveWarning(on: Boolean)
 /** FT-116: one hidden polite `aria-live` element, created on first use, says [text]. */
 internal expect fun windowAnnounce(text: String)
 
+/**
+ * FT-153: Compose (1.12) hears keys only on its canvas, or on the hidden input of a focused text
+ * field, and removes that input without focusing the canvas again: after typing, the arrows,
+ * Enter and Escape reach the bare page and do nothing. Such keys are sent on to the canvas,
+ * which takes the browser's focus back.
+ */
+internal expect fun windowSendKeysToCanvas()
+
 /** False when sessionStorage throws (blocked site data, some private modes). */
 internal expect fun sessionStorageWorks(): Boolean
 internal expect fun sessionStorageGet(key: String): String?

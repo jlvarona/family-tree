@@ -21,6 +21,7 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.moxietech.family_tree.state.CanvasMove
+import com.moxietech.family_tree.state.MoveEnd
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.LayoutConfig
 import com.moxietech.family_tree.tree.TreeLayout
@@ -336,26 +337,30 @@ internal fun MoveToPerson(
     layout: TreeLayout,
     config: LayoutConfig,
     viewport: TreeViewport,
-    onMoved: (Long) -> Unit,
+    onMoved: (Long, MoveEnd) -> Unit,
 ) {
     LaunchedEffect(move?.id, layout) {
         if (move == null) return@LaunchedEffect
         val point = targetPoint(layout, CanvasTarget.Person(move.personId), config)
+        var end = MoveEnd.NOT_DRAWN
         if (point != null) {
             // Its own job: a gesture cancels the move, not this effect, which then reports it.
             coroutineScope {
-                viewport.moving = launch {
+                val moving = launch {
                     // By the next frame the canvas is measured with this layout and its new size.
                     withFrameNanos {}
-                    val center = move.kind == CanvasMove.Kind.CENTER
+                    val center = move.kind != CanvasMove.Kind.REVEAL
                     // Pulled up to full height, the sheet hides whoever the canvas is asked to show.
                     viewport.sheet?.takeIf { it.currentValue == SheetValue.Expanded && it.hasPartiallyExpandedState }?.partialExpand()
                     snapshotFlow { viewport.sheet?.let { it.isVisible && it.currentValue == it.targetValue && !it.isAnimationRunning } != false }.first { it }
                     viewport.makeRoom(config.cardHeight)
                     viewport.glideTo(Offset(point.first, point.second), onlyIfHidden = !center)
                 }
+                viewport.moving = moving
+                moving.join()
+                end = if (moving.isCancelled) MoveEnd.STOPPED else MoveEnd.ARRIVED
             }
         }
-        onMoved(move.id)
+        onMoved(move.id, end)
     }
 }
