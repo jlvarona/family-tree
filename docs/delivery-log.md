@@ -176,6 +176,10 @@ Status: done; client only, no API or schema change.
   - The messages above the page wrap and take at most two fifths of the height, scrolling in it.
   - Rerun: core 166, server 322, shared 682 on the JVM, 476 on JS and on Wasm, 486 on Android; the
     Android debug build; in Chrome, Tab and Shift+Tab in the open menu. The Android walkthrough wasn't repeated.
+  - Second review: when both dates of the editor's *New person* form became readable in a newly saved
+    format, only one was kept, as the form sent itself back whole. Its fields now change one at a time.
+    Tested with the format saved at once and late, up to the dates sent; also for a partnership's dates.
+    Rerun: shared 683 on the JVM, 476 on JS and on Wasm, 486 on Android; the Android debug build.
 
 ## 2026-12-29 — Plan E13 user profile and account settings
 

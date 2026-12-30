@@ -727,29 +727,30 @@ private fun NewPersonBody(
     fields: NewPersonFields,
     act: (EditorAction) -> Unit,
 ) {
+    fun edit(change: (NewPersonFields) -> NewPersonFields) = act(EditorAction.SetNewPerson(change))
     Note(stringResource(Res.string.editor_new_person_note))
     // FT-130 (PR #50 review): each Save person without a name brings this field into view.
     val nameMissing = draft.error == EditorError.NAME_REQUIRED
-    LabeledTextField(Res.string.given_names, fields.givenNames, modifier = Modifier.revealWhenMissing(nameMissing), isError = nameMissing) {
-        act(EditorAction.SetNewPerson(fields.copy(givenNames = it)))
+    LabeledTextField(Res.string.given_names, fields.givenNames, modifier = Modifier.revealWhenMissing(nameMissing), isError = nameMissing) { value ->
+        edit { it.copy(givenNames = value) }
     }
-    LabeledTextField(Res.string.surname_paternal, fields.surnamePaternal) { act(EditorAction.SetNewPerson(fields.copy(surnamePaternal = it))) }
-    LabeledTextField(Res.string.surname_maternal, fields.surnameMaternal) { act(EditorAction.SetNewPerson(fields.copy(surnameMaternal = it))) }
+    LabeledTextField(Res.string.surname_paternal, fields.surnamePaternal) { value -> edit { it.copy(surnamePaternal = value) } }
+    LabeledTextField(Res.string.surname_maternal, fields.surnameMaternal) { value -> edit { it.copy(surnameMaternal = value) } }
     Section(Res.string.sex, false) {
         listOf(Sex.FEMALE to Res.string.sex_female, Sex.MALE to Res.string.sex_male, Sex.UNKNOWN to Res.string.sex_unknown).forEach { (sex, text) ->
-            ChoiceRow(stringResource(text), fields.sex == sex) { act(EditorAction.SetNewPerson(fields.copy(sex = sex))) }
+            ChoiceRow(stringResource(text), fields.sex == sex) { edit { it.copy(sex = sex) } }
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Checkbox(checked = fields.isLiving, onCheckedChange = { act(EditorAction.SetNewPerson(fields.copy(isLiving = it))) })
+        Checkbox(checked = fields.isLiving, onCheckedChange = { value -> edit { it.copy(isLiving = value) } })
         Text(stringResource(Res.string.is_living))
     }
     LifeDateInputs(
         fields.birthDate,
         fields.deathDate,
         fields.isLiving,
-        onBirth = { act(EditorAction.SetNewPerson(fields.copy(birthDate = it))) },
-        onDeath = { act(EditorAction.SetNewPerson(fields.copy(deathDate = it))) },
+        onBirth = { value -> edit { it.copy(birthDate = value) } },
+        onDeath = { value -> edit { it.copy(deathDate = value) } },
     )
     val suggestions = remember(draft, graph, fields) { RelationshipEditor.duplicateSuggestions(draft, graph, fields) }
     if (suggestions.isNotEmpty()) {

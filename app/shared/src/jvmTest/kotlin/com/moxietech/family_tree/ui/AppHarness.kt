@@ -3,6 +3,8 @@ package com.moxietech.family_tree.ui
 import com.moxietech.family_tree.FakeBridge
 import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.api.CreatePersonRequest
+import com.moxietech.family_tree.api.CreatePersonResponse
 import com.moxietech.family_tree.api.TreeCapabilitiesDto
 import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
@@ -12,6 +14,7 @@ import com.moxietech.family_tree.cache.CacheOrigin
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.client.FamilyTreeApi
+import com.moxietech.family_tree.person as testPerson
 import com.moxietech.family_tree.state.FamilyTreeController
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -40,6 +43,8 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     var graphGate: CompletableDeferred<Unit>? = null
     var dateFormatFailure: ApiFailure? = null
     var dateFormatGate: CompletableDeferred<Unit>? = null
+    /** FT-158: the people asked to be created, as sent. */
+    val peopleCreated = mutableListOf<CreatePersonRequest>()
     private val tree = TreeDto(TREE_ID, "Romero", "owner", 0)
     private val answers: Map<String, Any> = mapOf(
         "trees" to listOf(tree),
@@ -85,6 +90,11 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
             dateFormatGate?.await()
             dateFormatFailure?.let { throw ApiException(it) }
             return answering.updateDateFormat(dateFormat)
+        }
+
+        override suspend fun createPerson(treeId: String, request: CreatePersonRequest): CreatePersonResponse {
+            peopleCreated += request
+            return CreatePersonResponse(testPerson("new${peopleCreated.size}", request.givenNames))
         }
 
         override suspend fun tree(treeId: String): TreeDto {

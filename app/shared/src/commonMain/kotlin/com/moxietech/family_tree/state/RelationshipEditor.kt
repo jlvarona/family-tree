@@ -406,7 +406,13 @@ sealed interface EditorAction {
 
     data class OpenNewPerson(val slot: PersonSlot) : EditorAction
 
-    data class SetNewPerson(val fields: NewPersonFields) : EditorAction
+    /**
+     * Changes the short person form as it is now, not as it was last drawn: both of its dates can
+     * be read again in one frame (FT-158, a new date format), and neither may undo the other.
+     */
+    data class SetNewPerson(val change: (NewPersonFields) -> NewPersonFields) : EditorAction {
+        constructor(fields: NewPersonFields) : this({ fields })
+    }
 
     data class OpenPickOnTree(val slot: PersonSlot) : EditorAction
 
@@ -537,7 +543,12 @@ object RelationshipEditor {
             }
             is EditorAction.OpenNewPerson -> draft.copy(view = EditorView.NewPerson(action.slot, draft.newPerson), error = null)
             is EditorAction.SetNewPerson -> when (val view = draft.view) {
-                is EditorView.NewPerson -> if (view.saving) draft else draft.copy(view = view.copy(fields = action.fields), newPerson = action.fields, error = null)
+                is EditorView.NewPerson -> if (view.saving) {
+                    draft
+                } else {
+                    val fields = action.change(view.fields)
+                    draft.copy(view = view.copy(fields = fields), newPerson = fields, error = null)
+                }
                 else -> draft
             }
             is EditorAction.OpenPickOnTree -> draft.copy(view = EditorView.PickOnTree(action.slot), error = null)

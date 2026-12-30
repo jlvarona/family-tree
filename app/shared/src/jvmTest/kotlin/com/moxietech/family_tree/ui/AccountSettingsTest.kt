@@ -37,7 +37,10 @@ import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.person
 import com.moxietech.family_tree.state.DateFieldValue
+import com.moxietech.family_tree.state.EditorAction
 import com.moxietech.family_tree.state.EditorStart
+import com.moxietech.family_tree.state.EditorView
+import com.moxietech.family_tree.state.PersonSlot
 import com.moxietech.family_tree.state.RelationshipKind
 import com.moxietech.family_tree.state.valueOrNull
 import com.moxietech.family_tree.format.DateFormat
@@ -449,6 +452,64 @@ class AccountSettingsTest {
             waitForIdle()
             onNode(hasSetTextAction() and hasText("23/04/1901")).assertExists()
             assertEquals(if (fails) 1 else 0, wrong())
+        }
+    }
+
+    /** Both dates of a form are read again in the same frame: neither may undo the other. */
+    @Test
+    fun bothDatesOfAFormAreReadAgainWhenTheFormatIsSaved() = inLocale("en-US") {
+        fun ComposeUiTest.type(label: String, text: String) {
+            onNode(hasSetTextAction() and hasText(label, substring = true)).performScrollTo().performTextInput(text)
+            waitForIdle()
+        }
+        fun ComposeUiTest.wrong() =
+            onAllNodes(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.Error)).fetchSemanticsNodes().size
+        fun ComposeUiTest.saveDayFirst(harness: AppHarness, delayed: Boolean) {
+            assertEquals(2, wrong(), "day/month dates can't be read as month/day")
+            openSettings()
+            val gate = CompletableDeferred<Unit>()
+            if (delayed) harness.dateFormatGate = gate
+            press("Day/month/year · for example 12/03/1901")
+            press("Back")
+            gate.complete(Unit)
+            waitForIdle()
+            assertEquals(0, wrong())
+        }
+        for (delayed in listOf(false, true)) {
+            // A new person in the relationship editor.
+            runComposeUiTest {
+                val harness = AppHarness(tree)
+                show(harness)
+                harness.controller.openRelationshipEditor(EditorStart.NewPersonAs("ana", RelationshipKind.PARTNERS))
+                waitForIdle()
+                fun form() = assertNotNull(harness.controller.state.value.editor?.view as? EditorView.NewPerson)
+                harness.controller.editRelationship(EditorAction.SetNewPerson { it.copy(givenNames = "Rosa", isLiving = false) })
+                waitForIdle()
+                type("Birth date", "23/04/1901")
+                type("Death date", "25/06/1981")
+                saveDayFirst(harness, delayed)
+                assertEquals("1901-04-23", form().fields.birthDate.iso)
+                assertEquals("1981-06-25", form().fields.deathDate.iso)
+                assertEquals("Rosa", form().fields.givenNames)
+                press("Save person")
+                assertNull(harness.controller.state.value.editor?.error)
+                assertEquals(listOf<Pair<String?, String?>>("1901-04-23" to "1981-06-25"), harness.peopleCreated.map { it.birthDate to it.deathDate })
+            }
+            // A partnership's start and end.
+            runComposeUiTest {
+                val harness = AppHarness(tree)
+                show(harness)
+                harness.controller.openRelationshipEditor(EditorStart.Shortcut("child1", RelationshipKind.PARTNERS))
+                harness.controller.editRelationship(EditorAction.OpenSearch(PersonSlot.SECOND))
+                harness.controller.editRelationship(EditorAction.ChoosePerson(PersonSlot.SECOND, "child2"))
+                harness.controller.editRelationship(EditorAction.SetEnded(true))
+                waitForIdle()
+                type("Start date", "23/04/1901")
+                type("End date", "25/06/1981")
+                saveDayFirst(harness, delayed)
+                val fields = assertNotNull(harness.controller.state.value.editor).partnership
+                assertEquals("1901-04-23" to "1981-06-25", fields.startDate.iso to fields.endDate.iso)
+            }
         }
     }
 
