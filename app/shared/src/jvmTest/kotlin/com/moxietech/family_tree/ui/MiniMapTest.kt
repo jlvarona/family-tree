@@ -117,7 +117,7 @@ class MiniMapTest {
     private fun ComposeUiTest.map(layout: TreeLayout = wide): Rect {
         val button = onNodeWithContentDescription(hide).fetchSemanticsNode().boundsInRoot
         // The button is 48 high, with 8 beside it.
-        val bottom = size.height.value - 16f - 48f
+        val bottom = button.center.y - 24f
         val height = MiniMapScale.size(TreeVisibility(layout, config).bounds!!, minOf(220f, size.width.value / 3), minOf(140f, size.height.value / 3), 56f, 6f, 0.25f).second
         return Rect(button.left - 8f, bottom - height, button.right + 8f, bottom)
     }
@@ -498,6 +498,44 @@ class MiniMapTest {
         onRoot().performMouseInput { release() }
         waitForIdle()
         assertFalse(isThere(hide), "released with everyone in view, it goes")
+    }
+
+    @Test
+    fun aPressHoldsTheMapWhereItIsAfterItMovedOrWasResized() = runComposeUiTest {
+        val row = TreeLayoutEngine.layout(GraphSlice((1..12).map { "row$it" }, emptyList()), config)
+        val viewport = TreeViewport().apply { zoom = 0.8f }
+        canvas(viewport, row)
+        val scale = { TreeVisibility(row, config).bounds!!.let { bounds -> map(row).let { MiniMapScale(bounds, it.width, it.height, 6f, 0.25f) } } }
+        fun pressAndRelease(message: String) {
+            val before = panel(viewport)
+            val at = map(row).center
+            val target = scale().let { s -> map(row).let { s.toTree(at.x - it.left, at.y - it.top) } }
+            onRoot().performMouseInput {
+                moveTo(at)
+                press()
+            }
+            // A frame is drawn with the map held.
+            waitForIdle()
+            assertEquals(before, panel(viewport), "$message: held in place")
+            onRoot().performMouseInput { release() }
+            waitForIdle()
+            val first = row.people.first { it.personId == "row6" }
+            val offset = Offset(first.x + config.cardWidth / 2 - target.first, first.y + config.cardHeight / 2 - target.second) * viewport.zoom
+            assertNear(Offset(size.width.value, size.height.value) / 2f + offset, card("row6"), "$message: centered there")
+        }
+        pressAndRelease("at the bottom")
+        val bottom = panel(viewport)
+        // Only the last card is left in view, over the corner.
+        runOnIdle { viewport.moveTo(viewport.offset + card("row12") - bottom.center) }
+        waitForIdle()
+        assertTrue(panel(viewport).top < 20f, "moved to the top")
+        pressAndRelease("at the top")
+        assertEquals(bottom, panel(viewport), "and back once released")
+        pressAndRelease("at the bottom again")
+        size = DpSize(500.dp, 420.dp)
+        waitForIdle()
+        assertTrue(panel(viewport).width < bottom.width, "smaller")
+        pressAndRelease("resized")
     }
 
     @Test

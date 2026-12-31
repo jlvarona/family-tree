@@ -22,6 +22,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -125,6 +126,8 @@ internal fun MiniMap(
     }
     var pressed by remember(viewport, bounds) { mutableStateOf<MapPlace?>(null) }
     val place = pressed ?: now ?: return
+    // The gestures outlast a change of place, and a press must hold the one on screen as it starts.
+    val onScreen by rememberUpdatedState(place)
     val map = place.size
     DisposableEffect(viewport) { onDispose { viewport.panel = null } }
     val people = remember(layout, drawn) { layout.people.filter { drawn(it.personId) } }
@@ -141,7 +144,7 @@ internal fun MiniMap(
             .border(BorderStroke(1.dp, Palette.border), shape),
     ) {
         if (choice.shown) {
-            Box(Modifier.fillMaxWidth().height(map.height).clearAndSetSemantics { hideFromAccessibility() }.mapGestures(viewport, bounds, scope) { held -> pressed = if (held) place else null }) {
+            Box(Modifier.fillMaxWidth().height(map.height).clearAndSetSemantics { hideFromAccessibility() }.mapGestures(viewport, bounds, scope) { held -> pressed = if (held) onScreen else null }) {
                 Spacer(Modifier.fillMaxSize().peopleShapes(people, bounds, selectedId, rootId, config))
                 Spacer(Modifier.fillMaxSize().visibleOutline(viewport, bounds))
             }

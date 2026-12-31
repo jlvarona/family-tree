@@ -144,7 +144,8 @@ Status: done; client only. No API or schema change.
 - **PR #106 review.** The map, or its button alone, no longer hides all of the tree still in view: it moves to
   the top left corner, or goes away in a canvas too short for that. A relative or family chosen from a list
   while behind the map is brought out from it; one in sight stays. A drag on the map goes on while the whole
-  tree passes through the view, and the map goes only when it ends.
+  tree passes through the view, and the map goes only when it ends. Every press holds the map where it is
+  on screen, also after it moved to the other corner or the canvas changed size.
 - **Defaults, not user decisions:** the corner, its size (at most 220 × 140 dp and a third of the canvas on
   either side), and stretching the short side of a very wide or tall tree, which would otherwise be a line.
 - **Smoothness.** 500 people in seven generations, development JS build, Chrome at 2560 × 1351: dragging the map
@@ -153,7 +154,7 @@ Status: done; client only. No API or schema change.
   replacing the bundle's response, so nothing was saved.
 - **Verification.** `MiniMapScaleTest`, `MiniMapTest` (rendered: click, finger, drag, outline after panning, zooming
   and resizing, marks, private people, small canvases, hiding and focus, connection drop, phone, and the review's cases) and a
-  controller test for the remembered choice. Shared client tests (JVM 711, JS and Wasm 483 each, Android host
+  controller test for the remembered choice. Shared client tests (JVM 712, JS and Wasm 483 each, Android host
   493) and the Android debug build pass. Chrome on the local stack: click, drag, selection, *Fit*, hiding, and
   the choice after a reload; after the review fixes, a relative chosen from behind the map. The timing
   was not repeated.
