@@ -17,6 +17,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -42,6 +43,9 @@ private const val FIT_MARGIN_DP = 24f
 
 /** FT-151: the space above and below a card, in dp, that counts as room for it over a phone's sheet. */
 private const val CARD_MARGIN_DP = 8f
+
+/** FT-155: how much of the tree beside the mini-map, in dp, counts as seeing it. */
+private const val PANEL_GAP_DP = 8f
 
 /** FT-151: how long the canvas takes to reach a person, however far. */
 private const val MOVE_MILLIS = 450
@@ -85,6 +89,9 @@ internal class TreeViewport {
 
     /** FT-152: the corner the zoom controls take at the canvas's bottom right (px, with the gap beside them). */
     internal var controls by mutableStateOf(IntSize.Zero)
+
+    /** FT-155: where the mini-map's panel is over the canvas (px in it), or null while there is none. */
+    internal var panel by mutableStateOf<Rect?>(null)
 
     /** An offset waiting for the next measure, when the scroll range it belongs to is known. */
     private var requested: Offset? = null
@@ -234,6 +241,30 @@ internal class TreeViewport {
         return if (dx == 0f && dy == 0f) start else inRange(start + Offset(dx, dy) * (zoom * density))
     }
 
+    /**
+     * FT-155: whether part of the tree is in view beside [panel], which stands in one of the left
+     * corners: to its right, or over or under it.
+     */
+    internal fun showsTreeBeside(panel: Rect): Boolean {
+        val visibility = visibility ?: return true
+        val (width, height) = canvasSize
+        val marginX = minOf(VISIBLE_MARGIN_DP * density, width / 4f)
+        val marginY = minOf(VISIBLE_MARGIN_DP * density, height / 4f)
+        val whole = Rect(marginX, marginY, width - marginX, height - marginY)
+        val gap = PANEL_GAP_DP * density
+        val free = listOf(
+            whole.copy(left = maxOf(whole.left, panel.right + gap)),
+            whole.copy(bottom = minOf(whole.bottom, panel.top - gap)),
+            whole.copy(top = maxOf(whole.top, panel.bottom + gap)),
+        )
+        return free.any {
+            if (it.width <= 0f || it.height <= 0f) return@any false
+            val (left, top) = toLayoutUnits(shown() + it.topLeft)
+            val (right, bottom) = toLayoutUnits(shown() + it.bottomRight)
+            visibility.moveIntoView(left, top, right, bottom) == 0f to 0f
+        }
+    }
+
     /** From the canvas's top to the person sheet's (px; negative if the sheet starts above it), or null without one. */
     private fun aboveSheet(): Float? =
         // The sheet's offset is from the window's top. Pulled up over the whole canvas, it counts
@@ -257,16 +288,21 @@ internal class TreeViewport {
 
     /**
      * FT-151: glides until [point] (layout units) is in the middle of the visible canvas, at
-     * the current zoom. With [onlyIfHidden], only along the axes on which it is out of sight. The
+     * the current zoom. With [onlyIfHidden], only along the axes on which it is out of sight, or
+     * that it takes to get it from behind the mini-map (FT-155). The
      * goal is worked out on every frame, so a zoom or a resize on the way still ends in the
      * middle. Both axes are held as one, so a touch on either stops both.
      */
     internal suspend fun glideTo(point: Offset, onlyIfHidden: Boolean) {
         fun place() = Offset(room.x.toFloat(), room.y.toFloat()) + point * (zoom * density)
         val from = place() - shown()
-        val keepX = onlyIfHidden && from.x in 0f..horizontal.viewportSize.toFloat()
+        var keepX = onlyIfHidden && from.x in 0f..horizontal.viewportSize.toFloat()
         val keepY = onlyIfHidden && from.y in 0f..visibleHeight()
-        if (keepX && keepY) return
+        val panel = panel
+        if (keepX && keepY && panel?.contains(from) != true) return
+        // Its columns rather than its place, as the move may put it in the other corner. It never
+        // reaches the middle of the canvas.
+        if (panel != null && from.x < panel.right) keepX = false
         fun goal() = (place() - Offset(horizontal.viewportSize / 2f, visibleHeight() / 2f)).let {
             Offset(if (keepX) horizontal.value.toFloat() else it.x, if (keepY) vertical.value.toFloat() else it.y)
         }

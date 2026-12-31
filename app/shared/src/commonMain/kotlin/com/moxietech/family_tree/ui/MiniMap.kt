@@ -17,9 +17,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
@@ -33,6 +37,9 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInParent
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.hideFromAccessibility
@@ -41,6 +48,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.toSize
 import com.moxietech.family_tree.tree.Area
 import com.moxietech.family_tree.tree.LayoutConfig
 import com.moxietech.family_tree.tree.MiniMapScale
@@ -86,7 +94,9 @@ internal class MiniMapChoice(val shown: Boolean, val onChange: (Boolean) -> Unit
  * and *Find person*. The button under it hides and shows it, and stays put, so it keeps the focus.
  *
  * Nothing is there while the whole tree is visible, or in a canvas with no room beside the zoom
- * controls. The map is drawn from [layout] once; moving the canvas only draws the outline again.
+ * controls. It moves to the top corner when it would hide all of the tree still in view, and goes
+ * away if it would there too. A press on the map keeps it as it is until it ends, whatever the
+ * canvas shows by then. The map is drawn from [layout] once; moving the canvas only draws the outline again.
  */
 @Composable
 internal fun MiniMap(
@@ -99,23 +109,31 @@ internal fun MiniMap(
     visibility: TreeVisibility,
     scope: CoroutineScope,
     choice: MiniMapChoice,
-    modifier: Modifier = Modifier,
+    align: (Alignment) -> Modifier,
 ) {
     val bounds = visibility.bounds ?: return
     val density = LocalDensity.current
+    // As last measured, so that its place can be decided also while it is away.
+    var panelSize by remember { mutableStateOf(IntSize.Zero) }
     // Read in the composition itself, the offsets would compose this again on every step of a pan.
-    val mapSize by remember(viewport, bounds, density) {
+    val now by remember(viewport, bounds, density) {
         derivedStateOf {
             val useful = viewport.visibleArea()?.let { bounds !in it } == true
-            if (useful) density.mapSize(bounds, viewport.canvasSize, viewport.controls) else null
+            val size = if (useful) density.mapSize(bounds, viewport.canvasSize, viewport.controls) else null
+            size?.let { density.cornerFor(panelSize, viewport)?.let { corner -> MapPlace(it, corner) } }
         }
     }
-    val map = mapSize ?: return
+    var pressed by remember(viewport, bounds) { mutableStateOf<MapPlace?>(null) }
+    val place = pressed ?: now ?: return
+    val map = place.size
+    DisposableEffect(viewport) { onDispose { viewport.panel = null } }
     val people = remember(layout, drawn) { layout.people.filter { drawn(it.personId) } }
     val shape = RoundedCornerShape(10.dp)
     Column(
-        modifier
+        align(place.corner)
             .padding(PANEL_MARGIN)
+            .onSizeChanged { panelSize = it }
+            .onGloballyPositioned { viewport.panel = it.boundsInParent() }
             .widthIn(min = if (choice.shown) map.width else Dp.Unspecified, max = map.free)
             // One width for both, so no strip of canvas beside the smaller one takes a press.
             .width(IntrinsicSize.Max)
@@ -123,7 +141,7 @@ internal fun MiniMap(
             .border(BorderStroke(1.dp, Palette.border), shape),
     ) {
         if (choice.shown) {
-            Box(Modifier.fillMaxWidth().height(map.height).clearAndSetSemantics { hideFromAccessibility() }.mapGestures(viewport, bounds, scope)) {
+            Box(Modifier.fillMaxWidth().height(map.height).clearAndSetSemantics { hideFromAccessibility() }.mapGestures(viewport, bounds, scope) { held -> pressed = if (held) place else null }) {
                 Spacer(Modifier.fillMaxSize().peopleShapes(people, bounds, selectedId, rootId, config))
                 Spacer(Modifier.fillMaxSize().visibleOutline(viewport, bounds))
             }
@@ -138,11 +156,25 @@ internal fun MiniMap(
 /** The map's size, and the width there is for it and its button beside the zoom controls. */
 private data class MapSize(val width: Dp, val height: Dp, val free: Dp)
 
+/** The map's size and the corner its panel is in. */
+private data class MapPlace(val size: MapSize, val corner: Alignment)
+
+/** The bottom left corner, or the top one if a panel of [panel] there hid all of the tree in view; null if both would. */
+private fun Density.cornerFor(panel: IntSize, viewport: TreeViewport): Alignment? {
+    val margin = PANEL_MARGIN.toPx()
+    val bottom = Offset(margin, viewport.canvasSize.height - margin - panel.height)
+    return when {
+        panel == IntSize.Zero || viewport.showsTreeBeside(Rect(bottom, panel.toSize())) -> Alignment.BottomStart
+        viewport.showsTreeBeside(Rect(Offset(margin, margin), panel.toSize())) -> Alignment.TopStart
+        else -> null
+    }
+}
+
 /** Null where the map and its button don't fit beside the zoom controls, or before the canvas is measured. */
 private fun Density.mapSize(bounds: Area, canvas: IntSize, controls: IntSize): MapSize? {
     if (controls == IntSize.Zero) return null
-    // The controls' size has their own margin.
-    val free = (canvas.width - controls.width).toDp() - PANEL_MARGIN
+    // The controls' size has their own margin. The middle of the canvas, where people are centered, stays clear.
+    val free = minOf((canvas.width - controls.width).toDp(), canvas.width.toDp() / 2) - PANEL_MARGIN
     val maxWidth = minOf(MAP_MAX_WIDTH, canvas.width.toDp() / 3, free)
     val maxHeight = minOf(MAP_MAX_HEIGHT, canvas.height.toDp() / 3)
     val fits = maxWidth >= MAP_LEAST_WIDTH && maxHeight >= MAP_LEAST_HEIGHT && free >= BUTTON_ROOM * fontScale &&
@@ -183,9 +215,10 @@ private fun Modifier.visibleOutline(viewport: TreeViewport, bounds: Area): Modif
 /**
  * A press that doesn't move centers the canvas on that point when it ends. A drag that starts in
  * the outline takes it along from where it was grabbed; one that starts elsewhere brings the
- * canvas to the pointer first. The visibility limit (FT-150) applies to both.
+ * canvas to the pointer first. The visibility limit (FT-150) applies to both. [onHold] says when a
+ * press starts and when it ends in any way.
  */
-private fun Modifier.mapGestures(viewport: TreeViewport, bounds: Area, scope: CoroutineScope): Modifier = pointerInput(viewport, bounds) {
+private fun Modifier.mapGestures(viewport: TreeViewport, bounds: Area, scope: CoroutineScope, onHold: (Boolean) -> Unit): Modifier = pointerInput(viewport, bounds) {
     awaitEachGesture {
         val down = awaitFirstDown()
         val mouse = down.type == PointerType.Mouse
@@ -195,32 +228,37 @@ private fun Modifier.mapGestures(viewport: TreeViewport, bounds: Area, scope: Co
         fun treeAt(point: Offset) = scale.toTree(point.x, point.y).let { Offset(it.first, it.second) }
         val threshold = if (mouse) DRAG_THRESHOLD.toPx() else viewConfiguration.touchSlop
         var grabbed: Offset? = null
-        while (true) {
-            val event = awaitPointerEvent()
-            // The wheel over the map zooms the canvas (`wheelToZoom`), also during a drag.
-            if (event.type == PointerEventType.Scroll) continue
-            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-            // A second finger made it a pinch.
-            if (change.isConsumed) break
-            val ended = !change.pressed || (mouse && !event.buttons.isPrimaryPressed)
-            change.consume()
-            if (ended) {
-                if (grabbed == null) {
-                    viewport.stopAnimations(scope)
-                    viewport.centerAt(treeAt(change.position))
+        onHold(true)
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                // The wheel over the map zooms the canvas (`wheelToZoom`), also during a drag.
+                if (event.type == PointerEventType.Scroll) continue
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                // A second finger made it a pinch.
+                if (change.isConsumed) break
+                val ended = !change.pressed || (mouse && !event.buttons.isPrimaryPressed)
+                change.consume()
+                if (ended) {
+                    if (grabbed == null) {
+                        viewport.stopAnimations(scope)
+                        viewport.centerAt(treeAt(change.position))
+                    }
+                    break
                 }
-                break
+                if (grabbed == null) {
+                    if ((change.position - down.position).getDistance() < threshold) continue
+                    viewport.stopAnimations(scope)
+                    val at = treeAt(down.position)
+                    grabbed = viewport.visibleArea()
+                        ?.takeIf { scale.outline(it, SMALLEST_OUTLINE.toPx()).toRect().contains(down.position) }
+                        ?.let { Offset((it.left + it.right) / 2, (it.top + it.bottom) / 2) - at }
+                        ?: Offset.Zero
+                }
+                viewport.centerAt(treeAt(change.position) + grabbed)
             }
-            if (grabbed == null) {
-                if ((change.position - down.position).getDistance() < threshold) continue
-                viewport.stopAnimations(scope)
-                val at = treeAt(down.position)
-                grabbed = viewport.visibleArea()
-                    ?.takeIf { scale.outline(it, SMALLEST_OUTLINE.toPx()).toRect().contains(down.position) }
-                    ?.let { Offset((it.left + it.right) / 2, (it.top + it.bottom) / 2) - at }
-                    ?: Offset.Zero
-            }
-            viewport.centerAt(treeAt(change.position) + grabbed)
+        } finally {
+            onHold(false)
         }
     }
 }

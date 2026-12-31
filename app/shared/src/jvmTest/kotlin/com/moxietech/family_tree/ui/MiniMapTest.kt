@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.key.Key
@@ -37,6 +38,7 @@ import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.person
+import com.moxietech.family_tree.state.CanvasMove
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.tree.Area
@@ -76,6 +78,8 @@ class MiniMapTest {
     private var selected by mutableStateOf<String?>(null)
     private var root by mutableStateOf<String?>(null)
     private var redacted by mutableStateOf(emptySet<String>())
+    private var move by mutableStateOf<CanvasMove?>(null)
+    private var family by mutableStateOf<CanvasTarget?>(null)
     private val taps = mutableListOf<Any?>()
     private val drops = mutableListOf<Pair<String, CanvasTarget?>>()
 
@@ -96,6 +100,9 @@ class MiniMapTest {
                     viewport = viewport,
                     connect = ConnectHandles(open = {}, drop = { id, target -> drops += id to target }),
                     miniMap = MiniMapChoice(shown) { shown = it },
+                    move = move,
+                    onMoved = { _, _ -> move = null },
+                    selectedFamily = family,
                 )
             }
         }
@@ -359,6 +366,138 @@ class MiniMapTest {
         waitForIdle()
         assertEquals(listOf<Pair<String, CanvasTarget?>>("child3" to CanvasTarget.Person("child2")), drops)
         assertTrue(isThere(hide))
+    }
+
+    /** The panel as drawn: the map, if shown, and its button. */
+    private fun ComposeUiTest.panel(viewport: TreeViewport): Rect {
+        val label = if (isThere(hide)) hide else show
+        val button = onNodeWithContentDescription(label).fetchSemanticsNode().boundsInRoot
+        return viewport.panel!!.also { assertTrue(it.contains(button.center), "$it holds $button") }
+    }
+
+    private fun cardAt(center: Offset, zoom: Float) =
+        Rect(center - Offset(config.cardWidth, config.cardHeight) * (zoom / 2), Size(config.cardWidth, config.cardHeight) * zoom)
+
+    /** Some of [card] is on the canvas and not behind the panel. */
+    private fun showsBeside(card: Rect, panel: Rect?): Boolean {
+        val seen = card.intersect(Rect(0f, 0f, size.width.value, size.height.value))
+        if (seen.width <= 0f || seen.height <= 0f) return false
+        return panel == null || seen.left < panel.left || seen.top < panel.top || seen.right > panel.right || seen.bottom > panel.bottom
+    }
+
+    // PR #106 review.
+    @Test
+    fun theLastCardInViewIsNeverAllBehindTheMap() {
+        val row = TreeLayoutEngine.layout(GraphSlice((1..12).map { "row$it" }, emptyList()), config)
+        for (map in listOf(true, false)) for (canvas in listOf(DpSize(900.dp, 600.dp), DpSize(460.dp, 220.dp))) runComposeUiTest {
+            shown = map
+            size = canvas
+            val viewport = TreeViewport().apply { zoom = 0.5f }
+            canvas(viewport, row)
+            panel(viewport)
+            var moved = 0
+            // The rightmost card to every place over the corner, as a pan leaves it.
+            for (x in listOf(-40f, 0f, 30f, 70f, 100f, 140f)) for (y in 10..canvas.height.value.toInt() step 24) {
+                val from = card("row12")
+                val to = Offset(x, y.toFloat())
+                runOnIdle { viewport.moveTo(viewport.offset + from - to) }
+                waitForIdle()
+                val panel = viewport.panel
+                // Up to the other corner, or away where that would hide the card too.
+                if (panel == null || panel.top < 20f) moved++
+                val cards = row.people.map { cardAt(card(it.personId), viewport.zoom) }
+                assertTrue(cards.any { showsBeside(it, panel) }, "map $map, $canvas, at $to: ${cards.last()} behind $panel")
+            }
+            assertTrue(moved > 0, "map $map, $canvas: the panel gave way")
+            // Back in the middle, it is in its corner again.
+            runOnIdle { viewport.moveTo(viewport.offset + card("row6") - middle) }
+            waitForIdle()
+            assertEquals(size.height.value - 16f, panel(viewport).bottom, 1f)
+        }
+    }
+
+    @Test
+    fun aRelativeBehindTheMapIsBroughtIntoViewAndAVisibleOneStays() = runComposeUiTest {
+        val viewport = TreeViewport().apply { zoom = 0.8f }
+        canvas(viewport)
+        val behind = viewport.panel!!.center
+        runOnIdle { viewport.moveTo(viewport.offset + card("child4") - behind) }
+        waitForIdle()
+        assertNear(behind, card("child4"), "behind the map")
+        val beside = card("child6")
+        assertTrue(beside.x in 0f..900f && beside.y in 0f..600f)
+        move = CanvasMove(1, "child6", CanvasMove.Kind.REVEAL)
+        waitForIdle()
+        assertNear(beside, card("child6"), "in sight, it stays")
+        move = CanvasMove(2, "child4", CanvasMove.Kind.REVEAL)
+        waitForIdle()
+        assertNear(Offset(middle.x, behind.y), card("child4"), "brought out")
+        assertFalse(viewport.panel!!.contains(card("child4")))
+    }
+
+    @Test
+    fun aRelativeAboveAShortCanvasDoesNotEndBehindTheMap() = runComposeUiTest {
+        size = DpSize(600.dp, 220.dp)
+        val viewport = TreeViewport()
+        canvas(viewport)
+        // In the map's columns, but out of sight over the canvas.
+        runOnIdle { viewport.moveTo(viewport.offset + card("child4") - Offset(100f, -60f)) }
+        waitForIdle()
+        move = CanvasMove(1, "child4", CanvasMove.Kind.REVEAL)
+        waitForIdle()
+        assertNear(middle, card("child4"), "clear of it")
+    }
+
+    @Test
+    fun aFamilyBehindTheMapIsBroughtIntoView() = runComposeUiTest {
+        val viewport = TreeViewport()
+        canvas(viewport)
+        val dot = wide.families.first { it.unionId == "V" }
+        val child = wide.people.first { it.personId == "child1" }
+        fun dotAt() = card("child1") + Offset(dot.junctionX - child.x - config.cardWidth / 2, dot.junctionY - child.y - config.cardHeight / 2)
+        val behind = viewport.panel!!.center
+        runOnIdle { viewport.moveTo(viewport.offset + dotAt() - behind) }
+        waitForIdle()
+        assertNear(behind, dotAt(), "behind the map")
+        family = CanvasTarget.Family("V")
+        waitForIdle()
+        assertNear(Offset(middle.x, behind.y), dotAt(), "brought out")
+    }
+
+    @Test
+    fun aDragGoesOnWhileTheWholeTreeIsInView() = runComposeUiTest {
+        val row = TreeLayoutEngine.layout(GraphSlice(listOf("row1", "row2", "row3"), emptyList()), config)
+        val viewport = TreeViewport()
+        canvas(viewport, row)
+        // The right edge of the tree is just out of view.
+        runOnIdle { viewport.moveTo(viewport.offset + card("row3") - Offset(850f, 300f)) }
+        waitForIdle()
+        val start = card("row3")
+        val scale = TreeVisibility(row, config).bounds!!.let { bounds -> map(row).let { MiniMapScale(bounds, it.width, it.height, 6f, 0.25f) } }
+        val from = map(row).center
+        val seen = mutableListOf<Boolean>()
+        onRoot().performMouseInput {
+            moveTo(from)
+            press()
+        }
+        for (i in 1..20) {
+            onRoot().performMouseInput { moveTo(from + Offset(5f * i, 0f)) }
+            // A frame is drawn with the canvas there.
+            waitForIdle()
+            assertTrue(isThere(hide), "still there at step $i")
+            seen += row.people.all { p -> cardAt(card(p.personId), 1f).let { it.left >= 0f && it.right <= 900f } }
+        }
+        assertTrue(seen.any { it } && !seen.last(), "through the whole tree in view and past it: $seen")
+        val moved = scale.toTree(100f, 0f).first - scale.toTree(0f, 0f).first
+        assertNear(start - Offset(moved, 0f), card("row3"), "all the way", by = 2f)
+        onRoot().performMouseInput {
+            moveTo(from + Offset(50f, 0f))
+        }
+        waitForIdle()
+        assertTrue(isThere(hide))
+        onRoot().performMouseInput { release() }
+        waitForIdle()
+        assertFalse(isThere(hide), "released with everyone in view, it goes")
     }
 
     @Test
