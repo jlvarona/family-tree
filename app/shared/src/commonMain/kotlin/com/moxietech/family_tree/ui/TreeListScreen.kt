@@ -75,6 +75,7 @@ internal fun TreeListScreen(trees: Loadable<List<TreeDto>>, form: FormState, con
 @Composable
 private fun CreateTreeForm(form: FormState, controller: FamilyTreeController) {
     var name by remember { mutableStateOf("") }
+    UnsavedInput(name.isNotEmpty(), controller)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         LabeledTextField(
             label = Res.string.tree_name,

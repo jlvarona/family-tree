@@ -491,6 +491,11 @@ data class AppState(
     /** FT-160: how the last password change ended; Settings says so until it is closed. */
     val passwordChange: PasswordChangeOutcome? = null,
 ) {
+    /** What leaving the page would lose, apart from the forms that keep their own input ([FamilyTreeController.setFormUnsaved]). */
+    val hasUnsavedWork: Boolean
+        get() = editor?.changed == true || personEditor?.changed == true ||
+            treeScreen?.merge?.let { it.survivorId != null || it.choices.isNotEmpty() } == true
+
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time
      * among it (epoch milliseconds); null when it all came from the server. Only the data the

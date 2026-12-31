@@ -57,6 +57,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -123,6 +124,11 @@ class FamilyTreeController(
      */
     private val openEntries = mutableSetOf<String>()
 
+    /** FT-160: the forms on screen holding input only they know of, for the web's leave prompt. */
+    private val unsavedForms = MutableStateFlow(emptySet<Any>())
+
+    fun setFormUnsaved(form: Any, unsaved: Boolean) = unsavedForms.update { if (unsaved) it + form else it - form }
+
     /** FT-116: [BrowserBridge.historyBack] was called to remove an entry; its hashchange unwinds nothing. */
     private var removingOpenEntry = false
 
@@ -138,7 +144,7 @@ class FamilyTreeController(
                 _state.map { HistoryKey(it.auth is AuthState.SignedIn, it.route, topLayer(it)) }.distinctUntilChanged().collect { syncHistory() }
             }
             scope.launch {
-                _state.map { it.editor?.changed == true || it.personEditor?.changed == true }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) }
+                combine(_state, unsavedForms) { state, forms -> forms.isNotEmpty() || state.hasUnsavedWork }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) }
             }
         }
         scope.launch { session.state.collect { onAuth(it) } }

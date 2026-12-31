@@ -336,14 +336,19 @@ class KeycloakBrowserTokenTest {
         val verifier = "v".repeat(43)
         val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
         Playwright.create(Playwright.CreateOptions().setEnv(mapOf("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" to "1"))).use { playwright ->
-            playwright.chromium().launch(BrowserType.LaunchOptions().setHeadless(true)).use { browser ->
-                val page = browser.newContext().newPage()
-                page.route({ url: String -> url.startsWith("http://localhost:3000/") }) { it.fulfill(com.microsoft.playwright.Route.FulfillOptions().setBody("app")) }
-                fun openAction(state: String) =
+            // The answer is read from Keycloak's own redirect. An app running at the callback's address must
+            // neither be needed nor get the code, so the browser can't reach it.
+            val options = BrowserType.LaunchOptions().setHeadless(true).setArgs(listOf("--host-resolver-rules=MAP localhost:3000 127.0.0.1:9"))
+            playwright.chromium().launch(options).use { browser ->
+                val context = browser.newContext()
+                var page = context.newPage()
+                fun openAction(state: String) {
+                    page = context.newPage()
                     page.navigate(authorizeUrl(challenge, state, "en") + "&response_mode=fragment&kc_action=UPDATE_PASSWORD")
-                fun answer(state: String): Map<String, String> {
-                    page.waitForURL("http://localhost:3000/**")
-                    return page.url().substringAfter('#').split("&").associate { it.substringBefore('=') to it.substringAfter('=') }
+                }
+                fun answer(state: String, submit: () -> Unit): Map<String, String> {
+                    val redirect = page.waitForResponse({ it.headers()["location"]?.startsWith(REDIRECT_URI) == true }, submit)
+                    return redirect.headers().getValue("location").substringAfter('#').split("&").associate { it.substringBefore('=') to it.substringAfter('=') }
                         .also { assertEquals(state, it["state"]) }
                 }
                 fun fill(password: String, confirmation: String) {
@@ -359,8 +364,7 @@ class KeycloakBrowserTokenTest {
                 page.locator("#password-new").waitFor()
                 assertReadable(page.locator("#kc-passwd-update-form [type=submit]:not([name=cancel-aia])"), "password change submit")
                 assertReadable(page.locator("[name=cancel-aia]"), "password change cancel")
-                page.locator("[name=cancel-aia]").click()
-                val cancelled = answer("cancel")
+                val cancelled = answer("cancel") { page.locator("[name=cancel-aia]").click() }
                 assertEquals("cancelled", cancelled["kc_action_status"])
                 assertTrue(signsInWith(old))
                 val before = tokenResponse(postForm(
@@ -374,8 +378,7 @@ class KeycloakBrowserTokenTest {
                 fill(new, "something-else")
                 page.getByText("Passwords don't match.").first().waitFor()
                 assertTrue(signsInWith(old) && !signsInWith(new))
-                fill(new, new)
-                val changed = answer("change")
+                val changed = answer("change") { fill(new, new) }
                 assertEquals("success", changed["kc_action_status"])
                 assertTrue(changed.getValue("code").isNotEmpty())
                 assertTrue(signsInWith(new), "the new password works")

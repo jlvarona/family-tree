@@ -725,11 +725,25 @@ class SessionManagerTest {
         comeBack(request, "error=temporarily_unavailable", app)
         assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
 
-        // Changed, though the new tokens couldn't be fetched.
+        // PR #107 review: without verified tokens nothing says whose password changed.
+        for (status in listOf(HttpStatusCode.ServiceUnavailable, HttpStatusCode.BadRequest)) {
+            request = goToPasswordChange(app)
+            endpoint.responses += status to ""
+            comeBack(request, "code=c&kc_action_status=success", app)
+            assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        }
         request = goToPasswordChange(app)
-        endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
+        endpoint.responses += HttpStatusCode.OK to tokens("access-x", idTokenFor(request) { idTokenPayload(nonce = "other") })
         comeBack(request, "code=c&kc_action_status=success", app)
-        assertEquals(PasswordChangeOutcome.CHANGED, app.passwordChange.value)
+        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+
+        // An answer that can't even be read.
+        goToPasswordChange(app)
+        bridge.url = "http://localhost:3000/#state=%GG&code=code-1"
+        app.start()
+        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
+        assertFalse(app.expectsRedirect)
 
         // A forged answer: no exchange, no claim.
         request = goToPasswordChange(app)
@@ -742,6 +756,43 @@ class SessionManagerTest {
         assertEquals("access-2", assertIs<TokenResult.Token>(app.accessToken()).value)
         assertEquals(listOf<AuthState>(AuthState.SignedIn("user-1")), states, "the page never went away")
         watching.cancel()
+    }
+
+    @Test
+    fun anAppStoppedMeanwhileGoesOnWithItsSavedSessionWhateverComesBack() = runTest {
+        for (answer in listOf("state=%GG&code=c", "state=forged&code=c", "code")) {
+            val store = MemoryStore(stored)
+            val request = goToPasswordChange(signedInApp(store))
+            // A new process, started by the redirect.
+            val app = appSession(store)
+            if (answer == "code") endpoint.responses += HttpStatusCode.BadRequest to ""
+            endpoint.responses += HttpStatusCode.OK to tokens("access-3")
+            bridge.url = "http://localhost:3000/#" + if (answer == "code") "state=${request.state}&code=c&kc_action_status=success" else answer
+            app.start()
+            assertEquals(AuthState.SignedIn("user-1"), app.state.value, answer)
+            assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value, answer)
+            assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
+            assertEquals("refresh-1", store.saved?.refreshToken)
+        }
+    }
+
+    @Test
+    fun aReturnAfterTheSessionExpiredNeverReopensIt() = runTest {
+        val store = MemoryStore(stored)
+        val app = signedInApp(store)
+        val request = goToPasswordChange(app)
+        app.endSession(assertIs<TokenResult.Token>(app.accessToken()))
+        assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), app.state.value)
+        assertFalse(app.expectsRedirect, "the apps leave the message as it is")
+        val calls = endpoint.calls.size
+        comeBack(request, "code=c&kc_action_status=success", app)
+        assertIs<AuthState.SignedOut>(app.state.value)
+        assertEquals(calls, endpoint.calls.size, "its code is never exchanged")
+        assertNull(store.saved)
+        assertNull(app.passwordChange.value)
+
+        app.signIn("/")
+        assertTrue(app.expectsRedirect, "a new sign-in is waited for as usual")
     }
 
     @Test

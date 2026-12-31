@@ -183,19 +183,20 @@ class SessionManager(
 
     /**
      * FT-160: whether a redirect now can belong to something this session asked for. An app
-     * ignores any other one while signed in, as following it would only lose the page.
+     * ignores any other one while signed in, as following it would only lose the page, and once
+     * signed out, where it is a late one whose request has been dropped.
      */
     val expectsRedirect: Boolean
-        get() = session == null || runCatching { bridge.sessionGet(PENDING_KEY) }.getOrNull() != null
+        get() = (session == null && _state.value !is AuthState.SignedOut) || runCatching { bridge.sessionGet(PENDING_KEY) }.getOrNull() != null
 
     override suspend fun start() {
         val url = UrlParts(bridge.currentUrl())
         val callback = try {
             callbackOf(url)
         } catch (e: URLDecodeException) {
-            bridge.sessionRemove(PENDING_KEY)
-            bridge.replaceUrl(url.base + "#/")
-            fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+            val pending = runCatching { takePending(url) }.getOrNull()
+            awaitingPasswordChange = false
+            rejectCallback(url, pending)
             return
         }
         try {
@@ -408,13 +409,7 @@ class SessionManager(
 
     private suspend fun completeCallback(url: UrlParts, callback: Callback) {
         // One-time use: a replayed or forged callback finds nothing to match.
-        val pending = try {
-            bridge.sessionGet(PENDING_KEY)?.let(::decodePending)
-        } finally {
-            bridge.sessionRemove(PENDING_KEY)
-            // Whatever happens next, the code and state leave the address bar first.
-            bridge.replaceUrl(url.base + "#/")
-        }
+        val pending = takePending(url)
         // FT-020 review: no longer waiting for the browser but finishing its answer, so
         // abandonRedirect (an app resumed again meanwhile) can't cancel the exchange.
         // FT-160: a session still here (a password change on an app) isn't touched by it.
@@ -429,11 +424,7 @@ class SessionManager(
             constantTimeEquals(pending.state, states.single()) &&
             (if (error.isEmpty()) code != null else error.size == 1)
         if (pending == null || !wellFormed) {
-            if (session == null) return fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
-            if (pending != null) {
-                bridge.replaceUrl(url.base + "#" + pending.returnRoute)
-                _passwordChange.value = PasswordChangeOutcome.FAILED
-            }
+            rejectCallback(url, pending)
             return
         }
         // Only a verified response restores the route it was started from.
@@ -470,13 +461,12 @@ class SessionManager(
         if (epoch != epochAtRequest) return
         val response = (result as? TokenCall.Success)?.response
         if (response == null) {
-            // FT-160: an app still has its own session; the change itself is as Keycloak said.
-            if (outcome != null && (session != null || store != null)) resumeAfterPasswordChange(pending, outcome) else fail(SignedOutReason.SIGN_IN_FAILED)
+            if (outcome != null && hasOwnSession) resumeAfterPasswordChange(pending, outcome) else fail(SignedOutReason.SIGN_IN_FAILED)
             return
         }
         val claims = response.idToken?.let(IdTokens::parse)
         if (claims == null || !IdTokens.isValid(claims, config, nowSeconds(), pending.nonce, requireNonce = true)) {
-            if (session != null) _passwordChange.value = PasswordChangeOutcome.FAILED else fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+            rejectCallback(url, pending)
             return
         }
         // FT-160: new tokens for the account already here go on with its session; someone else
@@ -493,16 +483,40 @@ class SessionManager(
         _state.value = AuthState.SignedIn(claims.subject)
     }
 
+    /** The one-time request, gone from storage, as the answer's code and state are from the address, whatever happens next. */
+    private fun takePending(url: UrlParts): PendingAuthorization? = try {
+        bridge.sessionGet(PENDING_KEY)?.let(::decodePending)
+    } finally {
+        bridge.sessionRemove(PENDING_KEY)
+        bridge.replaceUrl(url.base + "#/")
+    }
+
+    /** FT-160: an app's session, here or saved, doesn't depend on what a password change brings back. */
+    private val hasOwnSession: Boolean get() = session != null || store != null
+
+    /** An answer that can't be read or trusted ends a sign-in, but not the session a password change started from. */
+    private suspend fun rejectCallback(url: UrlParts, pending: PendingAuthorization?) {
+        if (pending?.password != null && hasOwnSession) {
+            bridge.replaceUrl(url.base + "#" + pending.returnRoute)
+            resumeAfterPasswordChange(pending, PasswordChangeOutcome.FAILED)
+        } else if (session == null) {
+            fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+        }
+    }
+
     /**
      * FT-160: back from a password change without new tokens: on with the session here, an app's
-     * saved one, or (the web) the one Keycloak may still have, asked for silently.
+     * saved one, or (the web) the one Keycloak may still have, asked for silently. Without them
+     * nothing says whose password it was (someone else may have signed in at Keycloak), so a
+     * change is never confirmed here.
      */
     private suspend fun resumeAfterPasswordChange(pending: PendingAuthorization, outcome: PasswordChangeOutcome) {
+        val known = if (outcome == PasswordChangeOutcome.CHANGED) PasswordChangeOutcome.FAILED else outcome
         if (session == null) {
-            if (store == null) return authorize(pending.returnRoute, silent = true, pending.password?.copy(outcome = outcome))
+            if (store == null) return authorize(pending.returnRoute, silent = true, pending.password?.copy(outcome = known))
             restore(store)
         }
-        if (session?.subject == pending.password?.subject) _passwordChange.value = outcome
+        if (session?.subject == pending.password?.subject) _passwordChange.value = known
     }
 
     /** Exchanges the refresh token of [seen]; one refresh at a time. */
@@ -608,6 +622,8 @@ class SessionManager(
 
     private fun expire() {
         clearSession()
+        // FT-160: with its session ended, a password change still open in the browser can't bring it back.
+        bridge.sessionRemove(PENDING_KEY)
         _state.value = AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED)
     }
 

@@ -4404,6 +4404,20 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun theWebAsksBeforeLeavingAMergeWithChoicesMade() = runTest {
+        bridge.withHistory = true
+        val controller = openMerge()
+        runCurrent()
+        assertFalse(bridge.warnsOnLeave)
+        controller.chooseSurvivor("ana")
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave)
+        controller.cancelMerge()
+        runCurrent()
+        assertFalse(bridge.warnsOnLeave)
+    }
+
+    @Test
     fun aPageLoadedAgainAfterAPasswordChangeOpensSettingsWhicheverArrivesFirst() = runTest {
         val controller = openTree()
         for (outcomeFirst in listOf(true, false)) {

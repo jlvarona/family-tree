@@ -23,6 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
@@ -36,6 +37,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moxietech.family_tree.domain.Sex
+import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.FormState
 import com.moxietech.family_tree.state.PersonInput
 import family_tree.app.shared.generated.resources.Res
@@ -80,10 +82,21 @@ private fun TreeFormPane(
     }
 }
 
+/** FT-160: while [filled], the web asks before a form that keeps its own input is lost with the page. */
+@Composable
+internal fun UnsavedInput(filled: Boolean, controller: FamilyTreeController) {
+    val form = remember { Any() }
+    DisposableEffect(controller, filled) {
+        controller.setFormUnsaved(form, filled)
+        onDispose { controller.setFormUnsaved(form, false) }
+    }
+}
+
 /** Create a person (`POST …/people`); names are stored in their three parts. */
 @Composable
 internal fun AddPersonForm(
     form: FormState,
+    controller: FamilyTreeController,
     onSubmit: (PersonInput) -> Unit,
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
@@ -96,6 +109,11 @@ internal fun AddPersonForm(
     var birth by remember { mutableStateOf(DateFieldValue()) }
     var death by remember { mutableStateOf(DateFieldValue()) }
     val labels = sexLabels()
+    fun DateFieldValue.isFilled() = iso != null || !text.isNullOrEmpty()
+    UnsavedInput(
+        listOf(givenNames, paternal, maternal).any { it.isNotEmpty() } || sex != Sex.UNKNOWN || !living || birth.isFilled() || death.isFilled(),
+        controller,
+    )
 
     TreeFormPane(
         title = stringResource(Res.string.add_person),

@@ -462,6 +462,32 @@ class AccountSettingsTest {
         waitForIdle()
     }
 
+    /** PR #107 review: what only a form knows is lost with the web page, so the browser asks first. */
+    @Test
+    fun aFilledFormUnderSettingsIsAskedAboutBeforeAPasswordChangeLeaves() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree) { bridge.withHistory = true }
+            show(harness)
+            addPersonForm("03/04/1901")
+            openSettings()
+            press("Change password")
+            assertTrue(harness.bridge.warnsOnLeave)
+            press("Back")
+            press("Cancel")
+            assertFalse(harness.bridge.warnsOnLeave, "nothing left to lose")
+        }
+        runComposeUiTest {
+            val harness = AppHarness(tree) { bridge.withHistory = true }
+            show(harness)
+            press("My trees")
+            assertFalse(harness.bridge.warnsOnLeave)
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).performTextInput("Varona")
+            openSettings()
+            press("Change password")
+            assertTrue(harness.bridge.warnsOnLeave)
+        }
+    }
+
     @Test
     fun tryingAgainFromSettingsReadsOnlyTheAccountAndKeepsTheFormUnderIt() = inLocale("en-US") {
         runComposeUiTest {
