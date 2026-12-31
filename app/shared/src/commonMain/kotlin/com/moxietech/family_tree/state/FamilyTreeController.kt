@@ -56,6 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -412,7 +413,7 @@ class FamilyTreeController(
             AccountActionOutcome.CHANGED -> confirmProfile(renewed = true)
             AccountActionOutcome.UNCONFIRMED -> confirmProfile()
             // Left before the end: nothing more to say, but an edit saved by then shows.
-            AccountActionOutcome.CANCELLED, AccountActionOutcome.FAILED -> inSession { owner -> if (session.renew()) readAccount(owner) }
+            AccountActionOutcome.CANCELLED, AccountActionOutcome.FAILED -> inSession { owner -> readLatestAccount(owner) }
         }
     }
 
@@ -426,14 +427,27 @@ class FamilyTreeController(
         val check = ++profileChecks
         _state.update { it.copy(accountMessage = AccountMessage.PROFILE_CHECKING) }
         inSession { owner ->
-            val read = if (renewed || session.renew()) readAccount(owner) else null
-            // An answer from the offline copy is no confirmation.
-            val confirmed = read is Loadable.Ready && read.savedAt == null
+            val read = readLatestAccount(owner, renewed)
+            // An answer from the offline copy, or one other than what this sign-in says, is no confirmation.
+            val confirmed = read is Loadable.Ready && read.savedAt == null && read.value.matchesSignIn != false
             applyIf(owner) {
                 if (it.accountMessage != AccountMessage.PROFILE_CHECKING || check != profileChecks) return@applyIf it
                 it.copy(accountMessage = if (confirmed) AccountMessage.PROFILE_CONFIRMED else AccountMessage.PROFILE_UNCONFIRMED)
             }
         }
+    }
+
+    /**
+     * The account read with a new access token ([renewed] when it is one already); null if there is
+     * none. Tokens tell their time in whole seconds, so the server may already hold the former details
+     * from another session's token of the same second: one more, from a later second, settles it.
+     */
+    private suspend fun readLatestAccount(owner: CoroutineScope, renewed: Boolean = false): Loadable<AccountDto>? {
+        if (!renewed && !session.renew()) return null
+        val read = readAccount(owner)
+        if ((read as? Loadable.Ready)?.value?.matchesSignIn != false || read.savedAt != null) return read
+        delay(TOKEN_TIME_STEP_MILLIS)
+        return if (session.renew()) readAccount(owner) else null
     }
 
     /** Tells the latest [confirmProfile] from one for an earlier edit, still reading. */
@@ -2834,6 +2848,9 @@ class FamilyTreeController(
     }
 
     companion object {
+        /** FT-161: after this long a new token is from a later second than one just received. */
+        private const val TOKEN_TIME_STEP_MILLIS = 1000L
+
         /** FT-158: answers that replace an account already shown; any other failure to read it again keeps it. */
         private val REFUSALS = setOf(ApiFailure.SESSION_EXPIRED, ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND)
 

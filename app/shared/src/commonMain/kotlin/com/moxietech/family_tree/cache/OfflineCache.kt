@@ -71,6 +71,11 @@ class OfflineCache(
     /** FT-149: per key, the read whose answer is saved. Only read or changed under [lock]. */
     private val savedRequests = mutableMapOf<String, Long>()
 
+    /** FT-161: per key, the latest [change], [until] when a read begun may carry the value before it. Only under [lock]. */
+    private class Change(val until: Long, val onto: (String) -> String)
+
+    private val changes = mutableMapOf<String, Change>()
+
     /** A session for [subject] started (or was restored): other accounts' data goes. */
     fun onSignedIn(subject: String) {
         if (account == subject) return
@@ -118,7 +123,7 @@ class OfflineCache(
         write(owner, treeId, generation) {
             // The same read asked again (after joining a tree, say) may have been answered first.
             if (request != null && request > (savedRequests[key] ?: 0L)) {
-                saveResponse(owner, key, treeId, body, now())
+                saveResponse(owner, key, treeId, changes[key]?.takeIf { request < it.until }?.onto?.invoke(body) ?: body, now())
                 savedRequests[key] = request
             }
         }
@@ -127,22 +132,24 @@ class OfflineCache(
 
     /**
      * FT-158: [call] changes the account's own record on the server, whose answer is saved under
-     * [key]. A read begun before that answer never replaces it, as it may carry the old value.
-     * FT-161: one begun and saved while [call] was on its way may be newer in everything else:
-     * [onto] then puts the change on it. Online only: a failure changes nothing saved.
+     * [key]. A read begun before that answer may carry the old value: it never replaces it.
+     * FT-161: but one begun while [call] was on its way may be newer in everything else, whichever
+     * is answered first: it is what is saved, with the change put on it by [onto]. One begun
+     * before [call] isn't saved. Online only: a failure changes nothing saved.
      */
     suspend fun <T> change(key: String, serializer: KSerializer<T>, onto: (newer: T, answer: T) -> T, call: suspend () -> T): T {
         val owner = account ?: return call()
         val asked = guarded { ++requests }
         val value = call()
         write(owner) {
-            val newer = if (asked != null && (savedRequests[key] ?: 0L) > asked) {
-                response(owner, key).executeAsOneOrNull()?.let { runCatching { json.decodeFromString(serializer, it.body) }.getOrNull() }
-            } else {
-                null
+            val answer = json.encodeToString(serializer, value)
+            val changed = { newer: String ->
+                runCatching { json.encodeToString(serializer, onto(json.decodeFromString(serializer, newer), value)) }.getOrDefault(answer)
             }
-            saveResponse(owner, key, null, json.encodeToString(serializer, if (newer == null) value else onto(newer, value)), now())
-            savedRequests[key] = ++requests
+            val newer = if (asked != null && (savedRequests[key] ?: 0L) > asked) response(owner, key).executeAsOneOrNull()?.body else null
+            saveResponse(owner, key, null, if (newer == null) answer else changed(newer), now())
+            if (newer == null && asked != null) savedRequests[key] = asked
+            changes[key] = Change(++requests, changed)
         }
         return value
     }

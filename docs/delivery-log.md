@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**108 stories** · **Done (79)** · **In progress (1)** · **To do (17)** · **Blocked (2)** · **Draft (9)**
+**109 stories** · **Done (79)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -92,22 +92,23 @@
 | — | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | Done |
 | — | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | Done |
 | — | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | Done |
-| 32 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
-| 33 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
-| 34 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
-| 35 | [FT-030](#ft-030--stripe-plans--usage-limits) | Stripe plans + usage limits | E4 | P3 | To do |
-| 36 | [FT-032](#ft-032--gedcom-7--pdf-export) | GEDCOM 7 / PDF export | E4 | P3 | To do |
-| 37 | [FT-040](#ft-040--comments) | Comments | E5 | P3 | To do |
-| 38 | [FT-041](#ft-041--live-presence--websocket-updates) | Live presence / WebSocket updates | E5 | P3 | To do |
-| 39 | [FT-050](#ft-050--how-are-we-related-calculator) | "How are we related?" calculator | E6 | P3 | To do |
-| 40 | [FT-051](#ft-051--memory-prompts) | Memory prompts | E6 | P3 | To do |
-| 41 | [FT-052](#ft-052--photo-face-tagging-suggestions) | Photo face-tagging suggestions | E6 | P3 | To do |
-| 42 | [FT-053](#ft-053--birthday--anniversary-reminders) | Birthday / anniversary reminders | E6 | P3 | To do |
-| 43 | [FT-054](#ft-054--fan-hourglass-timeline-map-views) | Fan, hourglass, timeline, map views | E6 | P3 | To do |
-| 44 | [FT-055](#ft-055--printpdf-charts-and-photo-books) | Print/PDF charts and photo books | E6 | P3 | To do |
-| 45 | [FT-017](#ft-017--row-level-security-on-tree_id) | Row-level security on `tree_id` | E2 | P3 | To do |
-| 46 | [FT-061](#ft-061--audit_log-json-columns-text--jsonb) | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
-| 47 | [FT-018](#ft-018--depth-control-for-side-views) | Depth control for side views | E2 | P3 | To do |
+| 32 | [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) | Browse family anniversaries on a calendar | E6 | P2 | To do |
+| 33 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
+| 34 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
+| 35 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
+| 36 | [FT-030](#ft-030--stripe-plans--usage-limits) | Stripe plans + usage limits | E4 | P3 | To do |
+| 37 | [FT-032](#ft-032--gedcom-7--pdf-export) | GEDCOM 7 / PDF export | E4 | P3 | To do |
+| 38 | [FT-040](#ft-040--comments) | Comments | E5 | P3 | To do |
+| 39 | [FT-041](#ft-041--live-presence--websocket-updates) | Live presence / WebSocket updates | E5 | P3 | To do |
+| 40 | [FT-050](#ft-050--how-are-we-related-calculator) | "How are we related?" calculator | E6 | P3 | To do |
+| 41 | [FT-051](#ft-051--memory-prompts) | Memory prompts | E6 | P3 | To do |
+| 42 | [FT-052](#ft-052--photo-face-tagging-suggestions) | Photo face-tagging suggestions | E6 | P3 | To do |
+| 43 | [FT-053](#ft-053--birthday--anniversary-reminders) | Birthday / anniversary reminders | E6 | P3 | To do |
+| 44 | [FT-054](#ft-054--fan-hourglass-timeline-map-views) | Fan, hourglass, timeline, map views | E6 | P3 | To do |
+| 45 | [FT-055](#ft-055--printpdf-charts-and-photo-books) | Print/PDF charts and photo books | E6 | P3 | To do |
+| 46 | [FT-017](#ft-017--row-level-security-on-tree_id) | Row-level security on `tree_id` | E2 | P3 | To do |
+| 47 | [FT-061](#ft-061--audit_log-json-columns-text--jsonb) | `audit_log` JSON columns `text` → `jsonb` | E7 | P3 | To do |
+| 48 | [FT-018](#ft-018--depth-control-for-side-views) | Depth control for side views | E2 | P3 | To do |
 | — | [FT-119](#ft-119--native-desktop-host-signed-in-shared-client) | Native desktop host (signed-in shared client) | — (standalone) | P2 | Draft |
 | — | [FT-124](#ft-124--roll-out-the-login-theme-to-an-existing-keycloak-realm) | Roll out the login theme to an existing Keycloak realm | E7 | P2 | Draft |
 | — | [FT-125](#ft-125--validate-themed-sign-in-on-android) | Validate themed sign-in on Android | E3 | P2 | Draft |
@@ -129,7 +130,7 @@ Entries appear newest first. The backlog and database design are maintained in p
 
 ## 2026-12-31 — FT-161 Edit my account name and email
 
-Status: done; server and client. Migration V19; `AccountDto.emailVerified` added; no realm change.
+Status: done; server and client. Migration V19; `AccountDto.emailVerified` and `matchesSignIn` added; no realm change.
 
 - **Settings → Profile → Edit profile** opens Keycloak's own form for the name and email, the way *Change password*
   does. A line beside it says what to do about a detail that can't be changed there.
@@ -140,18 +141,32 @@ Status: done; server and client. Migration V19; `AccountDto.emailVerified` added
 - **On the server** the name now follows the sign-in too, not only the address, so accounts whose name was copied
   once catch up at their next request. A token issued before the stored details never changes them, so another
   session can't bring the former ones back. Account, preferences, memberships and linked person stay as they are.
+- **PR #109 review.** Token times are whole seconds: when another session's token of the same second had already been
+  read, Settings confirmed the former details. The server now says when the details aren't the caller's sign-in's;
+  the app then renews and reads once more a second later, and otherwise says they couldn't be confirmed. On the apps, a
+  date format saved while the edited profile was being read no longer leaves the former profile in the offline copy.
 - **Also fixed:** the date format's "couldn't be saved" message is scrolled into view; it could appear out of sight.
 - **For administrators:** the production realm sends no mail, so a changed address stays unverified until someone
   verifies it there, and *Verify email* needs a mail server first (`.railway/README.md`).
 - **Defaults, not user decisions:** see the decisions table.
 - **Verification.** Server tests of newer, older and racing tokens and a linked member; session, controller, offline and
-  rendered Settings tests; those for late answers fail with their guards removed. The live Keycloak suite (seven tests)
+  rendered Settings tests; those for late answers and equal times fail with their guards removed. The live Keycloak suite (seven tests)
   cancels, is refused a taken address, saves, and reads the account with old, renewed and fresh tokens. The web build
   with the real API, PostgreSQL 16 and a disposable Keycloak 26.7.1, in headless Chromium: cancel, save both,
-  API out of reach and *Try again*, reload, and signing in with the new address. Suites: server 325, core 166,
-  shared client JVM 746, JS and Wasm 509 each, Android host 519. The Android debug build passes and the shared
+  API out of reach and *Try again*, reload, and signing in with the new address. That walkthrough came before the review
+  fixes. Suites: server 326, core 166, shared client JVM 749, JS and Wasm 511 each, Android host 521. The Android debug build passes and the shared
   iOS code compiles.
 - **Not verified:** an Android or iOS device, a real screen reader and the production realm.
+
+## 2026-12-31 — Plan the family anniversary calendar
+
+- Scheduled [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) at P2,
+  #32 after FT-161. GEDCOM import and later work move down one place together.
+- The calendar opens on Month and includes Week and Today on web, Android and
+  iOS. [FT-053](#ft-053--birthday--anniversary-reminders) keeps notifications
+  separate at P3, #43.
+- Checked the rendered board, story links, counts, dependencies and queue order.
+  Planning only. No application, schema or deployment changes.
 
 ## 2026-12-31 — FT-160 Change my password from Settings
 
@@ -5273,8 +5288,9 @@ open at that time and proposes acceptance criteria for thirteen placeholders.
 
 **Delivery order**
 
-E13 occupies #30–#31 (FT-158, #29, is done). GEDCOM preview, new tree and merge follow
-at #32–#34, before FT-030 (#35). FT-118 keeps #25 but is blocked on a Mac. Its device work is
+FT-161 closed E13’s scheduled work (done 2026-12-31). The [family anniversary calendar](#ft-162--browse-family-anniversaries-on-a-calendar)
+follows at #32. GEDCOM preview, new tree and merge are #33–#35, before FT-030 (#36).
+FT-118 keeps #25 but is blocked on a Mac. Its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
 subsequent queued work. FT-126 is also blocked on Mac/build availability. FT-119
 and FT-124 remain unscheduled drafts, deferred by the user. Later placeholder slots
@@ -5305,7 +5321,7 @@ until their stories identify a concrete need.
 | **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
-| **E6** | Phase 6 — Delight | mostly E1; a few touch E2 | To do |
+| **[E6](#e6--phase-6-delight)** | Phase 6 — Delight | E1 and E2, plus E3, E9 and E11 for the calendar | To do. [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) at #32. Reminders remain separate in FT-053 at #43. |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | Core hardening delivered; FT-061 deferred and FT-124 rollout draft |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | In progress — web/Android Milestone A delivered; iOS and Milestone B remain |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
@@ -5591,13 +5607,13 @@ Invitations by email or link.
 
 #### FT-017 — Row-level security on `tree_id`
 
-`To do · P3 · #45` — the defense-in-depth
+`To do · P3 · #46` — the defense-in-depth
   backstop `ARCHITECTURE.md` describes, once there's a performance/operational reason to
   add it. FT-065 covers tenant isolation in the current API and foreign keys.
 
 #### FT-018 — Depth control for side views
 
-`To do · P3 · #47` — a "generations up" control
+`To do · P3 · #48` — a "generations up" control
   in the web *Side* view (and kept in the URL), so a side can stop at, say, the
   grandparents. The server route has accepted `depth` since FT-015 (depth caps only the
   ascent); the web view asks for no cap today. Split out of FT-015 by the user.
@@ -5725,7 +5741,7 @@ Use the presigned-URL flow from FT-008.
 
 Open the product to the public.
 
-`To do · P3 · #35`
+`To do · P3 · #36`
 
 #### GEDCOM import
 
@@ -5733,17 +5749,17 @@ Import is three stories, each usable on its own (user decisions, 2026-12-03;
   decisions table, "GEDCOM import (FT-031, FT-127, FT-128)"): FT-031 reads a file and
   previews it, FT-127 imports it as a new tree, FT-128 merges it into an existing tree.
   The user accepted every remaining proposal on 2026-12-04, so no point in them is open.
-  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (now #32–#34 after Bloodline and E13),
+  On 2026-12-12 the user scheduled FT-031 → FT-127 → FT-128 at #27–#29 (now #33–#35 after Bloodline, E13 and FT-162),
   after the relationship milestone and before billing. Parent-specific mapping is
   refined against the FT-111 contract; settled import product choices are not reopened.
 
 #### FT-032 — GEDCOM 7 / PDF export
 
-`To do · P3 · #36`
+`To do · P3 · #37`
 
 #### FT-031 — GEDCOM import: read a file and preview it
 
-`To do · P3 · #32 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
+`To do · P3 · #33 · E4` · **Depends on:** FT-140 (ISO 8601 / EDTF dates and the `:core` date
 parser); otherwise `:core` names and the relationship rules.
 
 **User story.** As a tree owner, I can choose a GEDCOM file and see what it contains and
@@ -5842,7 +5858,7 @@ rendered test of the report.
 
 #### FT-127 — Import a GEDCOM file as a new tree
 
-`To do · P3 · #33 · E4` · **Depends on:** FT-031.
+`To do · P3 · #34 · E4` · **Depends on:** FT-031.
 
 **User story.** As a signed-in user, I can turn a previewed GEDCOM file into a new tree of
 my own, with its people, families, facts and sources.
@@ -5876,7 +5892,7 @@ completely, audit and activity entries; a client test from preview to the opened
 
 #### FT-128 — Merge a GEDCOM file into an existing tree
 
-`To do · P3 · #34 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
+`To do · P3 · #35 · E4` · **Depends on:** FT-031, FT-127 (write path), FT-007 (merge choices).
 
 **User story.** As a tree owner, I can bring a GEDCOM file into my existing tree: people
 already there are recognised and filled in from the file, and the rest are added, without
@@ -6012,41 +6028,106 @@ duplicates.
 
 Attach comments to a person, event or photo.
 
-`To do · P3 · #37`
+`To do · P3 · #38`
 
 #### FT-041 — Live presence / WebSocket updates
 
 Collaborators see each other’s edits without refreshing.
 
-`To do · P3 · #38`
+`To do · P3 · #39`
 
 ### E6 — Phase 6: Delight
 
 #### FT-050 — "How are we related?" calculator
 
-`To do · P3 · #39`
+`To do · P3 · #40`
 
 #### FT-051 — Memory prompts
 
 Text and voice answers are added to a person's bio.
 
-`To do · P3 · #40`
+`To do · P3 · #41`
 
 #### FT-052 — Photo face-tagging suggestions
 
-`To do · P3 · #41`
+`To do · P3 · #42`
+
+#### FT-162 — Browse family anniversaries on a calendar
+
+- **Priority** P2
+- **Status** To do · #32 · E6
+- **Depends on** FT-004 (whole tree), FT-013 (visibility), FT-022 (mobile offline reading), FT-133 (life dates), FT-141 (date format) and FT-147 (marriage status).
+- **Story** As a family tree member, I want to see birthdays, death anniversaries and wedding anniversaries together, so I can remember relatives and know when to reach out to family.
+
+**Acceptance criteria**
+
+- Open **Calendar** from a tree on web, Android or iOS. It opens in **Month** on
+  the current month, with today selected. Include the entire selected tree, even
+  when the member came from a branch view.
+- **Month** shows every day of the month in a grid. Mark dates with anniversaries.
+  Selecting a date shows its complete list, including every occasion on a busy day.
+- **Week** shows a seven-day agenda grouped by date. Start with the week containing
+  the selected date, initially the current week. Both views use the device region’s
+  first day of the week. Include days across month and year boundaries.
+- Choose **Today** from any period to open a day view listing all of today’s
+  anniversaries in the device’s local time zone. Previous and next move by one
+  week or month in the corresponding view. Switching between Week and Month
+  keeps the selected date in view. A recorded date stays on the same calendar day across time zones.
+- Each entry identifies the occasion and shows the original date in the member’s
+  date format. Link each displayed name to that person’s page. A wedding has one
+  entry with both spouses’ names. Omit ages and elapsed-year counts.
+- Include birthdays for living and deceased people and anniversaries of recorded
+  deaths. Include only ongoing marriages, using the marriage’s recorded start date
+  and the current status from FT-147. An end date or end reason excludes that marriage. A later
+  marriage is assessed separately. Partnerships and unknown relationship types
+  do not count as marriages.
+- Repeat each eligible occasion annually on its recorded month and day. Require
+  an exact year, month and day. Skip missing and partial dates, estimates,
+  ranges and periods. Matching records for the same occasion count once. If dates conflict,
+  omit that occasion and keep the person’s other eligible occasions.
+- In leap years show February 29 on February 29 only. In other years show it on
+  March 1, clearly labeled February 29, alongside any actual March 1 entries.
+  Apply this rule consistently in Today, Week and Month.
+- Respect server-side access for the selected tree. Omit hidden people and
+  marriages with a hidden spouse from entries, counts, day markers and accessible
+  labels. After a refresh, reflect date corrections, marriage endings and access
+  changes. Switching accounts or trees clears the previous calendar.
+- Distinguish a day or period with no anniversaries from a failed load. A failed
+  load offers retry and a way back. On mobile, previously cached data follows
+  FT-022’s read-only offline rules and displays the offline notice.
+- Provide English and Spanish text and accessible labels. Make dates, controls
+  and names usable on small screens, at large text sizes, with a screen reader
+  and with a keyboard where supported.
+
+**Verification**
+
+- Check the same tree in all three views with several occasions on one day,
+  a deceased relative’s birthday and death, an ended marriage followed by a
+  current one, duplicate records, conflicting dates and a hidden spouse.
+- Check a week spanning December and January with Sunday and Monday starts,
+  local midnight, and a February 29 wedding in 2027 and 2028. In 2027 it
+  appears once on March 1 with its original date. In 2028 it appears once on
+  February 29. Verify navigation, profile links, empty days, retry and offline
+  reading on the supported clients.
+
+Notifications remain in [FT-053](#ft-053--birthday--anniversary-reminders).
+The calendar works without opting into reminders.
 
 #### FT-053 — Birthday / anniversary reminders
 
-`To do · P3 · #42`
+`To do · P3 · #43`
+
+This story covers notifications. Members can browse anniversaries independently
+in [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar). Reminder channels,
+timing and preferences still need a decision.
 
 #### FT-054 — Fan, hourglass, timeline, map views
 
-`To do · P3 · #43`
+`To do · P3 · #44`
 
 #### FT-055 — Print/PDF charts and photo books
 
-`To do · P3 · #44`
+`To do · P3 · #45`
 
 ### E7 — Hardening & housekeeping
 
@@ -6215,7 +6296,7 @@ The remaining E7 stories cover server reliability, security and maintenance.
 
 Migrate `audit_log.before_json` and `after_json` from `text` to `jsonb`.
 
-`To do · P3 · #46` — once something actually needs to query into them (deferred
+`To do · P3 · #47` — once something actually needs to query into them (deferred
   deliberately, see "Deliberate omissions" below).
 
 #### FT-062 — Decide which citation source types come first
@@ -7969,7 +8050,8 @@ before they join a tree. The app always uses light colors.
 
 [Settings and date format](#ft-158--open-settings-from-the-account-menu) and
 [password change](#ft-160--change-my-password-from-settings) are done. Profile
-editing follows at #31, before GEDCOM import. The app keeps its current light theme. Appearance controls are deferred
+editing (FT-161, done) came before the family anniversary calendar (FT-162).
+The app keeps its current light theme. Appearance controls are deferred
 and do not block any of these stories.
 
 **Shared acceptance criteria**

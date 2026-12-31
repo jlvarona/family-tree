@@ -76,6 +76,7 @@ import com.moxietech.family_tree.tree.CanvasTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -119,7 +120,12 @@ class FamilyTreeControllerTest {
         var renewals = 0
         var renews = true
 
-        override suspend fun renew(): Boolean = renews.also { renewals++ }
+        var onRenew: () -> Unit = {}
+
+        override suspend fun renew(): Boolean = renews.also {
+            renewals++
+            onRenew()
+        }
 
         fun ended(action: AccountAction, outcome: AccountActionOutcome) {
             accountAction.value = AccountActionResult(action, outcome)
@@ -4604,6 +4610,57 @@ class FamilyTreeControllerTest {
         session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CANCELLED)
         runCurrent()
         assertNull(controller.state.value.accountMessage)
+    }
+
+    /** PR #109 review: another session's token of the same second got there first with the former details. */
+    @Test
+    fun detailsOtherThanTheSignInsAreReadOnceMoreWithALaterTokenBeforeTheyCount() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        val former = api.account.copy(matchesSignIn = false)
+        api.account = former
+        session.onRenew = { api.account = former.copy(displayName = "New Name", matchesSignIn = true) }
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CHECKING, controller.state.value.accountMessage)
+        assertEquals(0, session.renewals, "not within the same second")
+        advanceTimeBy(1001)
+        runCurrent()
+        assertEquals(1, session.renewals)
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("New Name", controller.details()?.first)
+
+        // Still not the sign-in's: said so, with a retry that settles it.
+        api.account = former
+        session.onRenew = {}
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        advanceTimeBy(1001)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        assertEquals(2, session.renewals)
+        api.account = former.copy(displayName = "New Name", matchesSignIn = true)
+        controller.confirmProfile()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+    }
+
+    @Test
+    fun aDateFormatAnswerBeforeTheReadOfAnEditKeepsBoth() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        val format = CompletableDeferred<Unit>().also { api.dateFormatGate = it }
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        api.account = api.account.copy(displayName = "New Name")
+        val read = CompletableDeferred<Unit>().also { api.meGate = it }
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        format.complete(Unit)
+        runCurrent()
+        read.complete(Unit)
+        runCurrent()
+        val shown = controller.state.value.account.valueOrNull
+        assertEquals("New Name" to "MONTH_NAME", shown?.displayName to shown?.dateFormat)
     }
 
     @Test

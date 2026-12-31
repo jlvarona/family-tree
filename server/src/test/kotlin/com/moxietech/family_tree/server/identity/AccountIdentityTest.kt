@@ -90,9 +90,12 @@ class AccountIdentityTest {
 
     /** FT-161: one issued [secondsAgo], with the person's name and whether the address is verified. */
     private fun profileToken(subject: String, email: String, name: String?, secondsAgo: Long, verified: Boolean = true) =
+        profileToken(subject, email, name, java.time.Instant.now().minusSeconds(secondsAgo), verified)
+
+    private fun profileToken(subject: String, email: String, name: String?, issuedAt: java.time.Instant, verified: Boolean = true) =
         jwks.accessToken(ISSUER, email = email) {
             withSubject(subject)
-            withIssuedAt(java.time.Instant.now().minusSeconds(secondsAgo))
+            withIssuedAt(issuedAt)
             withClaim("email_verified", verified)
             if (name != null) withClaim("name", name)
         }
@@ -123,18 +126,19 @@ class AccountIdentityTest {
 
         val changed = client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 50, verified = false))
         assertEquals(account.copy(displayName = "Ana New", email = "ana@new.example", dateFormat = "MONTH_NAME", emailVerified = false), changed)
+        assertEquals(true, changed.matchesSignIn)
         assertEquals("dateFormat:AUTO>MONTH_NAME displayName:Ana Old>Ana New email:ana@old.example>ana@new.example", auditRows(account.id))
 
         // A session that still has its older token neither brings the old details back nor vouches for the new address.
-        assertEquals(changed, client.me(old))
+        assertEquals(changed.copy(matchesSignIn = false), client.me(old))
         assertEquals(listOf(tree.id), client.treeIds(old))
         assertTrue(access != null && access == linked(), "the membership and the linked person stay as they were")
-        assertEquals(changed.copy(dateFormat = "AUTO"), Json.decodeFromString<AccountDto>(client.setDateFormat(old, """{"dateFormat":"AUTO"}""").bodyAsText()))
+        assertEquals(changed.copy(dateFormat = "AUTO", matchesSignIn = false), Json.decodeFromString<AccountDto>(client.setDateFormat(old, """{"dateFormat":"AUTO"}""").bodyAsText()))
 
         // Back to the former details on purpose: a token in between that arrives last changes nothing.
         val back = client.me(profileToken("ft161-ana", "ana@old.example", "Ana Old", secondsAgo = 10))
         assertEquals("Ana Old" to "ana@old.example", back.displayName to back.email)
-        assertEquals(back, client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 30)).copy(emailVerified = true))
+        assertEquals(back, client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 30)).copy(emailVerified = true, matchesSignIn = true))
         // Nor when the newest token brought no change of its own.
         client.me(profileToken("ft161-ana", "ana@old.example", "Ana Old", secondsAgo = 4))
         client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 6))
@@ -150,6 +154,26 @@ class AccountIdentityTest {
         assertEquals("Copied Once", client.me(profileToken("ft161-before", "before@example.com", null, secondsAgo = 30)).displayName)
         assertEquals("Corrected", client.me(profileToken("ft161-before", "before@example.com", "Corrected", secondsAgo = 20)).displayName)
         assertEquals("Corrected", client.me(profileToken("ft161-before", "before@example.com", "  ", secondsAgo = 10)).displayName)
+    }
+
+    /** PR #109 review: a token's time is in whole seconds, so nothing says which of the two is newer. */
+    @Test
+    fun `tokens of one second that disagree keep the first and tell the other's caller, whose next token settles it`() = testApplication {
+        application { module(settings) }
+        val second = java.time.Instant.now().minusSeconds(50)
+        for (editFirst in listOf(false, true)) {
+            val subject = "ft161-same-$editFirst"
+            val former = profileToken(subject, "$subject@old.example", "Former", second)
+            val edited = profileToken(subject, "$subject@new.example", "Edited", second)
+            val (first, other) = if (editFirst) edited to former else former to edited
+            val stored = client.me(first)
+            assertEquals(true, stored.matchesSignIn)
+            repeat(2) { assertEquals(stored.copy(emailVerified = false, matchesSignIn = false), client.me(other)) }
+
+            val renewed = client.me(profileToken(subject, "$subject@new.example", "Edited", second.plusSeconds(1)))
+            assertEquals(listOf(stored.id, "Edited", "$subject@new.example", true), listOf(renewed.id, renewed.displayName, renewed.email, renewed.matchesSignIn))
+            assertEquals("Edited", client.me(former).displayName)
+        }
     }
 
     @Test

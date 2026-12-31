@@ -28,6 +28,12 @@ data class AccountDto(
     val dateFormat: String = "AUTO",
     /** FT-161: whether [email] is verified, as the caller's sign-in says; null in an answer from before it. */
     val emailVerified: Boolean? = null,
+    /**
+     * FT-161: whether [email] and [displayName] are those of the caller's own sign-in. False when a
+     * token issued later, or another in the same second, was taken first: the caller's sign-in then
+     * can't say that these are the latest. Null in an answer from before it.
+     */
+    val matchesSignIn: Boolean? = null,
 )
 
 /** FT-141: `PUT /api/v1/me/date-format`: the caller's own date format (`DateFormat` name). */

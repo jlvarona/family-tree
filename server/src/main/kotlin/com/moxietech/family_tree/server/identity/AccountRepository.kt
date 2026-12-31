@@ -40,7 +40,9 @@ object AccountRepository {
      * FT-161: [email] and [name] (the token's own `name`, null when it has none, which
      * changes nothing) become the account's when the token was [issuedAt] later than the
      * one they were last taken from, so a session still using an older token can't bring
-     * former details back. What changed is audited. Ordinary requests only read: a token
+     * former details back. Issue times are whole seconds: of two tokens from the same one the
+     * first stays, as nothing says which is newer (`AccountDto.matchesSignIn` tells the other's
+     * caller, who can renew it). What changed is audited. Ordinary requests only read: a token
      * writes once, the first time it is seen.
      */
     fun getOrCreateByIdentity(
