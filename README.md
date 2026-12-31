@@ -686,6 +686,8 @@ language settings and reload.
    *Find person* (FT-153): type part of a name, without accents if you like, move with the
    arrow keys and press Enter; the person is selected and centered. In a branch view, someone
    who isn't in it is offered in the whole tree. Escape closes the search.
+   *Account* → *Settings* (FT-158) shows your account name and email and the date format; each
+   choice applies at once. Escape or the browser's back button returns to the tree as you left it.
 3. Select the child, choose *Center tree here* (the canvas glides until they are in the middle;
    drag away and press it again, FT-151), then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.

@@ -373,4 +373,34 @@ class OfflineCacheTest {
         assertFailsWith<ApiException> { api.graph("t2") }
         assertFailsWith<ApiException> { api.person("t2", "p1") }
     }
+
+    @Test
+    fun aSavedDateFormatStaysOfflineAlsoOverAnOlderRead() = runTest {
+        val before = com.moxietech.family_tree.api.AccountDto("a1", "dev@example.com", "Dev", "en")
+        val oldRead = CompletableDeferred<Unit>()
+        var reads = 0
+        var reachable = true
+        val server = object : FamilyTreeApi by unusedApi {
+            override suspend fun me() = when {
+                !reachable -> throw ApiException(ApiFailure.UNAVAILABLE)
+                reads++ == 0 -> before.also { oldRead.await() }
+                else -> before
+            }
+
+            override suspend fun updateDateFormat(dateFormat: String) =
+                if (reachable) before.copy(dateFormat = dateFormat) else throw ApiException(ApiFailure.UNAVAILABLE)
+        }
+        val cache = newCache()
+        cache.onSignedIn("u1")
+        val api = CachingFamilyTreeApi(server, cache)
+        val slow = async { api.me() }
+        runCurrent()
+        api.updateDateFormat("MONTH_NAME")
+        oldRead.complete(Unit)
+        slow.await()
+
+        reachable = false
+        assertFailsWith<ApiException> { api.updateDateFormat("DAY_MONTH_YEAR") }
+        assertEquals("MONTH_NAME", api.me().dateFormat, "neither the older read nor the failed change replaced it")
+    }
 }

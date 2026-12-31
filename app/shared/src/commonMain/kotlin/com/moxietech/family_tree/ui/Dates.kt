@@ -58,6 +58,9 @@ internal fun dateLabels(): DateLabels = DateLabels(
  */
 internal val LocalDateFormat = staticCompositionLocalOf { DateFormat.MONTH_NAME }
 
+/** FT-158: false while a new [LocalDateFormat] is still being saved, as a failed save takes it back. */
+internal val LocalDateFormatSaved = staticCompositionLocalOf { true }
+
 /** FT-141: [preference] (a `DateFormat` name from the account) resolved against the platform's locale. */
 @Composable
 internal fun effectiveDateFormat(preference: String?): DateFormat {

@@ -156,7 +156,7 @@ class FamilyTreeController(
 
     /**
      * FT-148: before signing out leaves for Keycloak's end-session page, the history entry kept
-     * for something open (FT-116, e.g. the account panel *Sign out* is pressed in) is only
+     * for something open (FT-116, e.g. the account menu *Sign out* is pressed in) is only
      * unmarked in place, never removed with `history.back()`: a Back issued after the page
      * started leaving cancels that navigation, so the Keycloak session would stay and the next
      * sign-in would be silent. With nothing marked, [syncHistory] has nothing to remove when the
@@ -179,8 +179,9 @@ class FamilyTreeController(
      * in its history instead.
      */
     fun closeTopPane(): Boolean = when (topLayer(_state.value)) {
-        // FT-141 (PR #53 review): the account panel, over everything, closes first; nothing under it changes.
-        Layer.ACCOUNT -> true.also { closeAccountPanel() }
+        // FT-158: the account menu, over everything, closes first, then Settings; nothing under them changes.
+        Layer.ACCOUNT_MENU -> true.also { closeAccountMenu() }
+        Layer.SETTINGS -> true.also { closeSettings() }
         // FT-153: *Find person* lies over the tree and a draft beside it, which it leaves alone.
         Layer.FINDER -> true.also { closeFinder() }
         // FT-114: the relationship editor unwinds first (§6), on the tree and on a person page.
@@ -211,7 +212,8 @@ class FamilyTreeController(
 
     /** What Back closes next on the screen shown ([closeTopPane]), or null when nothing is open. */
     private fun topLayer(state: AppState): Layer? {
-        if (state.accountPanelOpen) return Layer.ACCOUNT
+        if (state.accountMenuOpen) return Layer.ACCOUNT_MENU
+        if (state.settingsOpen) return Layer.SETTINGS
         if (state.route is Route.Tree && state.treeScreen?.finder != null) return Layer.FINDER
         if (state.editor != null) return Layer.EDITOR
         if (state.personEditor != null) return Layer.PERSON_EDITOR
@@ -233,7 +235,7 @@ class FamilyTreeController(
         }
     }
 
-    private enum class Layer { ACCOUNT, FINDER, EDITOR, PERSON_EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
+    private enum class Layer { ACCOUNT_MENU, SETTINGS, FINDER, EDITOR, PERSON_EDITOR, REMOVAL, PAGE_FAMILY, DROP_MENU, MERGE, PROPOSALS, ACTIVITY, FAMILY, PERSON }
 
     private data class HistoryKey(val signedIn: Boolean, val route: Route, val layer: Layer?)
 
@@ -286,6 +288,9 @@ class FamilyTreeController(
         val current = _state.value
         if (current.auth !is AuthState.SignedIn) return
         loadAccount()
+        // FT-158: over Settings only what Settings shows is read again. Reading the page under it
+        // would take its forms away while it loads, and what was typed in them.
+        if (current.settingsOpen) return
         if (current.route == Route.Trees || current.trees !is Loadable.Loading) loadTrees()
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { loadTreeScreen(it.instance) }
         current.personScreen?.takeIf { isOnRoute(current.route, it) }?.let { loadPersonScreen(it.instance) }
@@ -294,14 +299,16 @@ class FamilyTreeController(
     /**
      * FT-141: the account's own date format. It applies at once to every date shown (the
      * account in state changes before the answer), and the server's answer then confirms it. If
-     * the save fails, the previous format comes back and the account panel says so. Only one
+     * the save fails, the previous format comes back and Settings says so. Only one
      * change is sent at a time; a late answer for another session is dropped.
      */
     fun setDateFormat(format: DateFormat) {
-        val current = _state.value.account.valueOrNull ?: return
+        val ready = _state.value.account as? Loadable.Ready ?: return
+        val current = ready.value
         if (_state.value.dateFormatSaving || current.dateFormat == format.name) return
         dateFormatChanges++
-        _state.update { it.copy(account = Loadable.Ready(current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
+        // FT-158: an account from the offline copy stays marked as one until the server answers.
+        _state.update { it.copy(account = ready.copy(value = current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
         inSession { owner ->
             try {
                 val saved = api.updateDateFormat(format.name)
@@ -312,9 +319,9 @@ class FamilyTreeController(
                 val e = t.asApiFailure()
                 dateFormatChanges++
                 applyIf(owner) { state ->
-                    val shown = state.account.valueOrNull
+                    val shown = state.account as? Loadable.Ready
                     state.copy(
-                        account = if (shown?.id == current.id) Loadable.Ready(shown.copy(dateFormat = current.dateFormat)) else state.account,
+                        account = if (shown?.value?.id == current.id) shown.copy(value = shown.value.copy(dateFormat = current.dateFormat)) else state.account,
                         dateFormatSaving = false,
                         dateFormatError = e.failure,
                     )
@@ -331,13 +338,23 @@ class FamilyTreeController(
      */
     private var dateFormatChanges = 0L
 
-    /** FT-141: the header's *Account* button: opens the account panel, or closes it. */
-    fun toggleAccountPanel() {
-        if (_state.value.accountPanelOpen) closeAccountPanel() else _state.update { it.copy(accountPanelOpen = true) }
-    }
+    /** FT-158: the header's *Account* button: opens the account menu, or closes it. */
+    fun toggleAccountMenu() = _state.update { it.copy(accountMenuOpen = !it.accountMenuOpen) }
 
-    /** FT-141: *Close*, Back or Escape: the panel closes and its message goes. */
-    fun closeAccountPanel() = _state.update { it.copy(accountPanelOpen = false, dateFormatError = null) }
+    /** FT-158: Back, Escape or a press beside the menu. */
+    fun closeAccountMenu() = _state.update { it.copy(accountMenuOpen = false) }
+
+    /** FT-158: the menu's *Settings*: the menu closes and the screen opens over the page, which keeps its state. */
+    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true) }
+
+    /** FT-158: Back or Escape: the page under Settings is shown again as it was left; a message read here goes. */
+    fun closeSettings() = _state.update { it.copy(settingsOpen = false, dateFormatError = null) }
+
+    /** FT-158: the header's way to the tree list, which also leaves the menu and Settings. */
+    fun openTreeList() {
+        _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
+        navigate(Route.Trees)
+    }
 
     /** FT-134: the unexpected-failure message's *Try again*: it goes, and what is shown is read again. */
     fun recoverFromUnexpectedFailure() {
@@ -1160,7 +1177,7 @@ class FamilyTreeController(
         if (!canEditPerson(page, Viewer(tree, account))) return
         val person = page.person.valueOrNull ?: return
         val events = page.events.valueOrNull ?: return
-        _state.update { it.copy(personEditor = PersonEditor.open(nextInstance++, page.treeId, person, events), accountPanelOpen = false) }
+        _state.update { it.copy(personEditor = PersonEditor.open(nextInstance++, page.treeId, person, events), accountMenuOpen = false) }
     }
 
     /** A change typed in Edit person; ignored while it saves. Any open question or error goes. */
@@ -2020,6 +2037,8 @@ class FamilyTreeController(
         val removedOwnEntry = removingOpenEntry
         removingOpenEntry = false
         if (route != _state.value.route || tookLink) {
+            // FT-158: an address followed to another page shows that page, not Settings over it.
+            _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
             showRoute(route, fromAddress = true)
         } else if (!removedOwnEntry && bridge.unwindsWithHistory) {
             // FT-116: the user went Back from the entry something open kept: one step unwinds
@@ -2108,6 +2127,10 @@ class FamilyTreeController(
             val stale = started != dateFormatChanges || state.dateFormatSaving
             val account = if (stale && result is Loadable.Ready && shown != null && shown.id == result.value.id) {
                 Loadable.Ready(result.value.copy(dateFormat = shown.dateFormat), result.savedAt)
+            } else if (result is Loadable.Failed && shown != null && result.failure !in REFUSALS) {
+                // FT-158: an account already shown stays when reading it again fails: a failure page
+                // in its place would drop the page's unsaved work. Refusals still show.
+                state.account
             } else {
                 result
             }
@@ -2698,6 +2721,9 @@ class FamilyTreeController(
     }
 
     companion object {
+        /** FT-158: answers that replace an account already shown; any other failure to read it again keeps it. */
+        private val REFUSALS = setOf(ApiFailure.SESSION_EXPIRED, ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND)
+
         /** FT-133: the [BrowserBridge.preferenceGet] key and values of [AppState.showCardDates]. */
         internal const val CARD_DATES_KEY = "family-tree.card-dates"
         internal const val CARD_DATES_ON = "shown"

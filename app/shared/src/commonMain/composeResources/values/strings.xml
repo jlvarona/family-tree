@@ -539,6 +539,15 @@
     <string name="date_format_example">for example %1$s</string>
     <string name="date_format_note">This changes how dates are shown to you on every device. The dates themselves don’t change.</string>
     <string name="date_format_error">Your date format couldn’t be saved, so the previous one is back. Try again.</string>
+    <string name="date_format_selected">%1$s, selected</string>
+    <string name="date_format_offline">Connect to the internet to change your date format.</string>
+    <string name="date_format_saving">Saving your date format…</string>
+    <!-- FT-158: the Settings screen -->
+    <string name="settings">Settings</string>
+    <string name="settings_back">Back</string>
+    <string name="settings_profile">Profile</string>
+    <string name="settings_name">Name</string>
+    <string name="settings_email">Email</string>
     <!-- FT-131: the date input -->
     <string name="date_period_words">from %1$s to %2$s</string>
     <string name="date_input_hint">For example %1$s, %2$s, %3$s or %4$s.</string>

@@ -1,6 +1,18 @@
 package com.moxietech.family_tree.ui
 
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.zIndex
+import family_tree.app.shared.generated.resources.date_format_error
+import family_tree.app.shared.generated.resources.settings
 import family_tree.app.shared.generated.resources.account_menu_closed
 import family_tree.app.shared.generated.resources.account_menu_open
 import family_tree.app.shared.generated.resources.account_menu
@@ -32,7 +44,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -187,15 +198,25 @@ private fun SignInScreen(reason: SignedOutReason?, invited: Boolean, onSignIn: (
 @Composable
 private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
     // FT-141: every date below is written in the account's format (Automatic: the platform locale's).
-    // The account panel's state is the controller's, so Back and Escape close it first (PR #53 review).
-    CompositionLocalProvider(LocalDateFormat provides effectiveDateFormat(state.account.valueOrNull?.dateFormat)) {
+    // The account menu's and Settings' state is the controller's, so Back and Escape close them first (FT-158).
+    CompositionLocalProvider(
+        LocalDateFormat provides effectiveDateFormat(state.account.valueOrNull?.dateFormat),
+        LocalDateFormatSaved provides !state.dateFormatSaving,
+    ) {
         Column(Modifier.fillMaxSize()) {
-            Header(state, state.account.valueOrNull, controller, accountOpen = state.accountPanelOpen, onAccount = controller::toggleAccountPanel)
+            Header(state, state.account.valueOrNull, controller, accountOpen = state.accountMenuOpen, onAccount = controller::toggleAccountMenu)
             HorizontalDivider(color = Palette.border)
-            state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
-            if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
-            BoxWithConstraints(Modifier.fillMaxSize()) {
-                val panelHeight = maxHeight
+            Banners {
+                state.offlineSince?.let { OfflineBanner(it, onRefresh = controller::refresh) }
+                if (state.unexpectedFailure) UnexpectedFailureBanner(controller)
+                if (state.dateFormatError != null && !state.settingsOpen) DateFormatFailureBanner(controller)
+            }
+            // FT-158: before the page in the keyboard's order (drawn over it), so Tab goes on from
+            // Account to its menu.
+            Box(Modifier.fillMaxSize()) {
+                if (state.accountMenuOpen) AccountMenu(controller, Modifier.zIndex(1f))
+                if (state.settingsOpen) SettingsScreen(state, controller)
+                PageUnderSettings(covered = state.settingsOpen) {
                 // FT-115: zoom and scroll belong to the open tree, so they outlast the canvas leaving
                 // the screen (a pane over it, a reload after a save). FT-151: also a visit to a person
                 // page, so *Back to tree* shows the place left behind.
@@ -218,12 +239,74 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
                             ?: LoadingPane()
                     }
                 }
-                // PR #53 review: over the page and no taller than it, so Sign out and Close stay reachable.
-                if (state.accountPanelOpen) {
-                    AccountPanel(state.account.valueOrNull, state, controller, Modifier.fillMaxWidth().heightIn(max = panelHeight))
                 }
             }
         }
+    }
+}
+
+/**
+ * FT-158: the route's page. While Settings [covered] it, it stays composed and measured, since
+ * its forms, scrolling and zoom live in it, but it isn't placed: nothing of it is drawn, pressed,
+ * focused, read by a screen reader or announced until Settings closes.
+ */
+@Composable
+private fun PageUnderSettings(covered: Boolean, content: @Composable () -> Unit) {
+    val hidden by rememberUpdatedState(covered)
+    Box(
+        Modifier.fillMaxSize()
+            .focusProperties { onEnter = { if (hidden) cancelFocusChange() } }
+            .focusGroup()
+            .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+            .layout { measurable, constraints ->
+                val page = measurable.measure(constraints)
+                layout(page.width, page.height) { if (!covered) page.place(0, 0) }
+            },
+    ) {
+        CompositionLocalProvider(LocalAnnouncer provides if (covered) SILENT else LocalAnnouncer.current, content = content)
+    }
+}
+
+private val SILENT: (String) -> Unit = {}
+
+/**
+ * FT-158: the messages above the page. Together they take at most two fifths of the height left
+ * and scroll in it, so the page and the account menu keep room, also with large text.
+ */
+@Composable
+private fun Banners(content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    Column(
+        Modifier.fillMaxWidth()
+            .layout { measurable, constraints ->
+                val banners = measurable.measure(constraints.copy(minHeight = 0, maxHeight = constraints.maxHeight * 2 / 5))
+                layout(banners.width, banners.height) { banners.place(0, 0) }
+            }
+            .verticalScroll(scroll),
+        content = content,
+    )
+}
+
+/** One message with its actions beside it, or below it when they don't fit. */
+@Composable
+private fun Banner(text: String, modifier: Modifier = Modifier, actions: @Composable RowScope.() -> Unit) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = screenPadding(), vertical = 4.dp).then(modifier),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = Palette.accent, fontSize = 13.sp, modifier = Modifier.padding(end = 12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), content = actions)
+    }
+}
+
+/** FT-158: a date format chosen in Settings couldn't be saved, and Settings was left before the answer. */
+@Composable
+private fun DateFormatFailureBanner(controller: FamilyTreeController) {
+    val text = stringResource(Res.string.date_format_error)
+    Banner(text, Modifier.announced(text)) {
+        TextButton(onClick = controller::openSettings) { Text(stringResource(Res.string.settings)) }
+        TextButton(onClick = controller::dismissDateFormatError) { Text(stringResource(Res.string.dismiss)) }
     }
 }
 
@@ -234,12 +317,7 @@ private fun SignedInShell(state: AppState, controller: FamilyTreeController) {
 @Composable
 private fun UnexpectedFailureBanner(controller: FamilyTreeController) {
     val text = stringResource(Res.string.error_unexpected)
-    Row(
-        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = 16.dp, vertical = 8.dp).announced(text),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text, color = Palette.accent, modifier = Modifier.weight(1f))
+    Banner(text, Modifier.announced(text)) {
         TextButton(onClick = controller::recoverFromUnexpectedFailure) { Text(stringResource(Res.string.retry)) }
         TextButton(onClick = controller::dismissUnexpectedFailure) { Text(stringResource(Res.string.dismiss)) }
     }
@@ -248,17 +326,7 @@ private fun UnexpectedFailureBanner(controller: FamilyTreeController) {
 /** FT-022: the server couldn't be reached; what is shown is the offline copy saved at [savedAt]. */
 @Composable
 private fun OfflineBanner(savedAt: Long, onRefresh: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = screenPadding(), vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(
-            stringResource(Res.string.offline_banner, shortTime(Instant.fromEpochMilliseconds(savedAt).toString())),
-            modifier = Modifier.weight(1f),
-            color = Palette.accent,
-            fontSize = 13.sp,
-        )
+    Banner(stringResource(Res.string.offline_banner, shortTime(Instant.fromEpochMilliseconds(savedAt).toString()))) {
         TextButton(onClick = onRefresh) { Text(stringResource(Res.string.retry)) }
     }
 }
@@ -271,46 +339,61 @@ private fun Header(state: AppState, account: AccountDto?, controller: FamilyTree
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp),
     ) {
-        // FT-020: on a phone the tree's name (or "My trees" to go back) takes the app name's place.
-        if (!compact || state.route == Route.Trees) {
-            Text(
-                stringResource(Res.string.app_name),
-                modifier = Modifier.clickable(role = Role.Button) { controller.navigate(Route.Trees) },
-                fontSize = 20.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
+        // FT-158: Account is measured first, so nothing beside it (a long name or email, large
+        // text) can take its room; it stays at the end, over its menu.
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 12.dp else 16.dp)) {
+            // FT-020: on a phone the tree's name (or "My trees" to go back) takes the app name's place.
+            if (!compact || state.route == Route.Trees) {
+                Text(
+                    stringResource(Res.string.app_name),
+                    modifier = Modifier.clickable(role = Role.Button) { controller.openTreeList() },
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            if (state.route != Route.Trees) {
+                Text(
+                    stringResource(Res.string.my_trees),
+                    modifier = Modifier.clickable(role = Role.Button) { controller.openTreeList() },
+                    color = Palette.accent,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            val treeName = when (state.route) {
+                is Route.Tree -> state.treeScreen?.tree?.valueOrNull?.name
+                is Route.Person -> state.personScreen?.tree?.valueOrNull?.name
+                Route.Trees, is Route.JoinTree -> null
+            }
+            if (treeName != null) {
+                Text(treeName, Modifier.weight(1f), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+            if (account != null && !compact) {
+                // At most half of what is left, so the tree's name keeps the other half; Settings has it in full.
+                val half = Modifier.layout { measurable, constraints ->
+                    val email = measurable.measure(constraints.copy(minWidth = 0, maxWidth = constraints.maxWidth / 2))
+                    layout(email.width, email.height) { email.place(0, 0) }
+                }
+                Text(account.email, half, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
         }
-        if (state.route != Route.Trees) {
-            Text(
-                stringResource(Res.string.my_trees),
-                modifier = Modifier.clickable(role = Role.Button) { controller.navigate(Route.Trees) },
-                color = Palette.accent,
-                fontWeight = FontWeight.Medium,
-            )
-        }
-        val treeName = when (state.route) {
-            is Route.Tree -> state.treeScreen?.tree?.valueOrNull?.name
-            is Route.Person -> state.personScreen?.tree?.valueOrNull?.name
-            Route.Trees, is Route.JoinTree -> null
-        }
-        if (treeName != null) {
-            Text(treeName, Modifier.weight(1f, fill = false), fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.weight(1f))
-        if (account != null && !compact) {
-            Text(account.email, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Spacer(Modifier.width(4.dp))
-        // FT-141: the account menu (date format, sign out), an in-page panel below the header.
+        // FT-158: the account menu (Settings, Sign out), in the page below the header.
         val expanded = stringResource(if (accountOpen) Res.string.account_menu_open else Res.string.account_menu_closed)
         val button: @Composable () -> Unit = { Text(stringResource(Res.string.account_menu)) }
-        // PR #53 review: when the panel closes (Close, Back, Escape) the focus comes back here.
+        // FT-158: when the menu or Settings closes the focus comes back here, except from the
+        // menu into Settings, which takes it.
         val accountFocus = remember { FocusRequester() }
-        var wasOpen by remember { mutableStateOf(accountOpen) }
-        LaunchedEffect(accountOpen) {
-            if (wasOpen && !accountOpen) runCatching { accountFocus.requestFocus() }
-            wasOpen = accountOpen
+        var before by remember { mutableStateOf(accountOpen to state.settingsOpen) }
+        LaunchedEffect(accountOpen, state.settingsOpen) {
+            val (menuWasOpen, settingsWereOpen) = before
+            before = accountOpen to state.settingsOpen
+            val opensSettings = state.settingsOpen && !settingsWereOpen
+            val leavesSettings = settingsWereOpen && !state.settingsOpen
+            if (!accountOpen && !opensSettings && (menuWasOpen || leavesSettings)) runCatching { accountFocus.requestFocus() }
         }
         val described = Modifier.focusRequester(accountFocus).semantics { stateDescription = expanded }
         if (compact) {

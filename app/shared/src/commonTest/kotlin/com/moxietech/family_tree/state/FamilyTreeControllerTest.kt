@@ -3822,9 +3822,9 @@ class FamilyTreeControllerTest {
     // the end-session navigation the session starts and leave the Keycloak session signed in.
 
     @Test
-    fun signingOutFromTheAccountPanelUnmarksTheEntryAndNeverGoesBack() = runTest {
+    fun signingOutFromTheAccountMenuUnmarksTheEntryAndNeverGoesBack() = runTest {
         val controller = openTreeInBrowser()
-        controller.toggleAccountPanel()
+        controller.toggleAccountMenu()
         runCurrent()
         assertEquals(openTreeFragment, bridge.history[bridge.historyPosition])
         var urlWhenLeaving: String? = null
@@ -3838,7 +3838,7 @@ class FamilyTreeControllerTest {
         assertEquals(0, bridge.historyBacks, "no Back can cancel the end-session navigation")
         assertEquals("http://localhost:3000/#$treeFragment", bridge.url)
         assertIs<AuthState.SignedOut>(controller.state.value.auth)
-        assertFalse(controller.state.value.accountPanelOpen)
+        assertFalse(controller.state.value.accountMenuOpen)
     }
 
     @Test
@@ -4251,31 +4251,94 @@ class FamilyTreeControllerTest {
     }
 
     @Test
-    fun theAccountPanelIsTheTopLayerForBack() = runTest {
-        // PR #53 review: Back and Escape close the account panel before anything under it.
+    fun theAccountMenuIsTheTopLayerForBack() = runTest {
+        // PR #53 review: Back and Escape close the account menu before anything under it.
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
-        controller.toggleAccountPanel()
+        controller.toggleAccountMenu()
         assertTrue(controller.hasOpenLayer())
         assertTrue(controller.closeTopPane())
-        assertFalse(controller.state.value.accountPanelOpen)
+        assertFalse(controller.state.value.accountMenuOpen)
         assertNotNull(controller.state.value.editor, "the editor stays")
         assertTrue(controller.closeTopPane())
         assertNull(controller.state.value.editor)
     }
 
     @Test
-    fun browserBackClosesTheAccountPanelFirst() = runTest {
+    fun browserBackClosesTheAccountMenuFirst() = runTest {
         val controller = openTreeInBrowser()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
         runCurrent()
-        controller.toggleAccountPanel()
+        controller.toggleAccountMenu()
         runCurrent()
         bridge.back()
         runCurrent()
-        assertFalse(controller.state.value.accountPanelOpen)
+        assertFalse(controller.state.value.accountMenuOpen)
         assertNotNull(controller.state.value.editor)
         assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+    }
+
+    // --- FT-158: the account menu and Settings ----------------------------------------------
+
+    @Test
+    fun backClosesTheMenuThenSettingsThenWhatWasUnderThem() = runTest {
+        val controller = openTreeInBrowser()
+        controller.selectPerson("kid")
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        runCurrent()
+        val before = controller.state.value
+        controller.toggleAccountMenu()
+        controller.openSettings()
+        runCurrent()
+        assertFalse(controller.state.value.accountMenuOpen, "choosing Settings closes the menu")
+        controller.toggleAccountMenu()
+        runCurrent()
+
+        bridge.back()
+        runCurrent()
+        assertFalse(controller.state.value.accountMenuOpen)
+        assertTrue(controller.state.value.settingsOpen, "one layer at a time")
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition])
+
+        bridge.back()
+        runCurrent()
+        assertEquals(before, controller.state.value, "the tree, its selection and the draft are as they were")
+        assertEquals(openTreeFragment, bridge.history[bridge.historyPosition], "the draft keeps its entry")
+    }
+
+    @Test
+    fun leavingSettingsForTheTreeListOrAnotherAddressShowsThatPage() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openSettings()
+        runCurrent()
+        controller.openTreeList()
+        runCurrent()
+        assertEquals(Route.Trees, controller.state.value.route)
+        assertFalse(controller.state.value.settingsOpen)
+
+        controller.openSettings()
+        runCurrent()
+        bridge.changeHash(treeFragment)
+        runCurrent()
+        assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        assertFalse(controller.state.value.settingsOpen)
+    }
+
+    @Test
+    fun signingOutOverSettingsLeavesNothingForBackToShow() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openSettings()
+        controller.toggleAccountMenu()
+        runCurrent()
+        controller.signOut()
+        runCurrent()
+        assertEquals(0, bridge.historyBacks, "no Back can cancel the end-session navigation")
+        bridge.back()
+        runCurrent()
+        assertIs<AuthState.SignedOut>(controller.state.value.auth)
+        assertFalse(controller.state.value.settingsOpen)
+        assertNull(controller.state.value.account.valueOrNull)
     }
 
     // --- FT-134: failures recovered where they happen -------------------------------------

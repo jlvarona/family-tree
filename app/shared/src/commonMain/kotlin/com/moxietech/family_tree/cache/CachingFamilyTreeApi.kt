@@ -17,10 +17,14 @@ import kotlinx.serialization.builtins.ListSerializer
 /**
  * FT-022: [FamilyTreeApi] with the reads the app shows kept in [cache] for offline use (network
  * first, the saved answer when the server can't be reached). Writes, proposals, activity,
- * invitations and media links go straight to [api], so nothing is changed while offline.
+ * invitations and media links go straight to [api], so nothing is changed while offline. A saved
+ * date format (FT-158) updates the account's copy, so it still applies when next offline.
  */
 class CachingFamilyTreeApi(private val api: FamilyTreeApi, private val cache: OfflineCache) : FamilyTreeApi by api {
     override suspend fun me(): AccountDto = cache.read("me", null, AccountDto.serializer()) { api.me() }
+
+    override suspend fun updateDateFormat(dateFormat: String): AccountDto =
+        cache.change("me", AccountDto.serializer()) { api.updateDateFormat(dateFormat) }
 
     override suspend fun trees(): List<TreeDto> = cache.read("trees", null, ListSerializer(TreeDto.serializer())) {
         // FT-149: only the server's list says which trees are gone; a saved one may be older than a tree joined since.
