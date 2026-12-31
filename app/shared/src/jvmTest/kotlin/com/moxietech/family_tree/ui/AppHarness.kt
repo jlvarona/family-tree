@@ -59,6 +59,11 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     var passwordChanges = 0
     val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
 
+    /** FT-160: signed in, or straight on to another account's session. */
+    fun signIn(subject: String) {
+        session.state.value = AuthState.SignedIn(subject)
+    }
+
     private val session = object : AuthSession {
         override val passwordChange get() = this@AppHarness.passwordChange
         override fun passwordChangeShown() {
@@ -128,6 +133,6 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     val controller = FamilyTreeController(session, api, bridge, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)).also {
         prepare()
         it.start()
-        session.state.value = AuthState.SignedIn("owner")
+        signIn("owner")
     }
 }

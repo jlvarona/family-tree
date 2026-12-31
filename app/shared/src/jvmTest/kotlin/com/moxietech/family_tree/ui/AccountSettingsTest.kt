@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -485,6 +486,31 @@ class AccountSettingsTest {
             openSettings()
             press("Change password")
             assertTrue(harness.bridge.warnsOnLeave)
+        }
+    }
+
+    /** PR #107 review: someone else signed in at Keycloak meanwhile; both accounts are drawn in the same place. */
+    @Test
+    fun onlyTheSameAccountFindsItsDraftAfterAPasswordChange() = inLocale("en-US") {
+        for (sameAccount in listOf(true, false)) runComposeUiTest {
+            val harness = AppHarness(tree)
+            show(harness)
+            press("My trees")
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).performTextInput("Secret draft")
+            openSettings()
+            press("Change password")
+            runOnIdle {
+                if (sameAccount) {
+                    harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+                } else {
+                    harness.account = AccountDto("other", "other@example.com", "Other", "en")
+                    harness.signIn("other")
+                }
+            }
+            waitForIdle()
+            if (sameAccount) press("Back")
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).assertIsDisplayed()
+            onAllNodesWithText("Secret draft").assertCountEquals(if (sameAccount) 1 else 0)
         }
     }
 

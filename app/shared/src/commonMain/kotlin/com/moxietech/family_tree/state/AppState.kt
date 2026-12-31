@@ -491,6 +491,9 @@ data class AppState(
     /** FT-160: how the last password change ended; Settings says so until it is closed. */
     val passwordChange: PasswordChangeOutcome? = null,
 ) {
+    /** The account menu and Settings closed; a password change Settings was still starting is called off with it (FT-160). */
+    fun withoutSettings(): AppState = copy(accountMenuOpen = false, settingsOpen = false, passwordChangeStarting = false)
+
     /** What leaving the page would lose, apart from the forms that keep their own input ([FamilyTreeController.setFormUnsaved]). */
     val hasUnsavedWork: Boolean
         get() = editor?.changed == true || personEditor?.changed == true ||

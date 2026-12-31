@@ -361,22 +361,27 @@ class FamilyTreeController(
     fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = null) }
 
     /** FT-158: Back or Escape: the page under Settings is shown again as it was left; a message read here goes. */
-    fun closeSettings() = _state.update { it.copy(settingsOpen = false, dateFormatError = null, passwordChange = null) }
+    fun closeSettings() = _state.update { it.withoutSettings().copy(dateFormatError = null, passwordChange = null) }
 
     /**
      * FT-160: Settings' *Change password*: Keycloak's own form, in the browser that signs in. The
      * page and its drafts stay as they are on the apps; the web asks before leaving a changed one.
-     * Settings closed before the browser opens calls it off.
+     * Settings closed before the browser opens calls it off for good, also if it is opened again.
      */
     fun changePassword() {
         val current = _state.value
         if (current.auth !is AuthState.SignedIn || current.passwordChangeStarting) return
+        val request = ++passwordRequest
+        val wanted = { _state.value.passwordChangeStarting && passwordRequest == request }
         _state.update { it.copy(passwordChangeStarting = true, passwordChange = null) }
         inSession { owner ->
-            val started = session.changePassword(current.route.toFragment()) { _state.value.settingsOpen }
-            applyIf(owner) { it.copy(passwordChangeStarting = false, passwordChange = if (started) it.passwordChange else PasswordChangeOutcome.FAILED) }
+            val started = session.changePassword(current.route.toFragment(), wanted)
+            if (wanted()) applyIf(owner) { it.copy(passwordChangeStarting = false, passwordChange = if (started) it.passwordChange else PasswordChangeOutcome.FAILED) }
         }
     }
+
+    /** Tells the latest [changePassword] from one called off and still waiting. */
+    private var passwordRequest = 0L
 
     /** FT-160: back from Keycloak, in either order with the session's own state: Settings says how it ended. */
     private fun showPasswordChange() {
@@ -388,7 +393,7 @@ class FamilyTreeController(
 
     /** FT-158: the header's way to the tree list, which also leaves the menu and Settings. */
     fun openTreeList() {
-        _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
+        _state.update { it.withoutSettings() }
         navigate(Route.Trees)
     }
 
@@ -2083,7 +2088,7 @@ class FamilyTreeController(
         removingOpenEntry = false
         if (route != _state.value.route || tookLink) {
             // FT-158: an address followed to another page shows that page, not Settings over it.
-            _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
+            _state.update { it.withoutSettings() }
             showRoute(route, fromAddress = true)
         } else if (!removedOwnEntry && bridge.unwindsWithHistory) {
             // FT-116: the user went Back from the entry something open kept: one step unwinds

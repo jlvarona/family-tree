@@ -776,6 +776,45 @@ class SessionManagerTest {
         }
     }
 
+    /** PR #107 review: Android starts the app with the redirect, also one the app has stopped waiting for. */
+    @Test
+    fun anAppStartedByAReturnNobodyWaitsForRestoresItsSavedSession() = runTest {
+        for (answer in listOf("late", "state=%GG&code=c", "state=forged&error=access_denied")) {
+            val store = MemoryStore(stored)
+            val before = signedInApp(store)
+            val request = goToPasswordChange(before)
+            before.abandonRedirect()
+            val app = appSession(store)
+            val calls = endpoint.calls.size
+            endpoint.responses += HttpStatusCode.OK to tokens("access-3")
+            bridge.url = "http://localhost:3000/#" + if (answer == "late") "state=${request.state}&code=late-code&kc_action_status=success" else answer
+            app.start()
+            assertEquals(AuthState.SignedIn("user-1"), app.state.value, answer)
+            assertEquals("refresh-1", store.saved?.refreshToken)
+            assertEquals(calls + 1, endpoint.calls.size, "only the saved session is refreshed")
+            assertEquals("refresh_token", endpoint.calls.last()["grant_type"])
+            assertNull(app.passwordChange.value)
+            assertEquals("http://localhost:3000/#/", bridge.url)
+        }
+        // With nothing saved there is still no session to go on with.
+        val app = appSession(MemoryStore(null))
+        bridge.url = "http://localhost:3000/#state=forged&code=c"
+        app.start()
+        assertEquals(AuthState.SignedOut(SignedOutReason.SIGN_IN_NOT_VERIFIED), app.state.value)
+    }
+
+    @Test
+    fun aRequestCalledOffLeavesANewerOneAlone() = runTest {
+        val app = signedInApp()
+        val request = goToPasswordChange(app)
+        endpoint.responses += HttpStatusCode.OK to tokens("access-2")
+        assertTrue(app.changePassword("/") { false })
+        assertEquals(request.state, pending().state)
+        endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(request))
+        comeBack(request, "code=c&kc_action_status=success", app)
+        assertEquals(PasswordChangeOutcome.CHANGED, app.passwordChange.value)
+    }
+
     @Test
     fun aReturnAfterTheSessionExpiredNeverReopensIt() = runTest {
         val store = MemoryStore(stored)

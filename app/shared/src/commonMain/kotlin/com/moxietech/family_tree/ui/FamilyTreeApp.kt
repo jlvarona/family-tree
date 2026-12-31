@@ -58,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -119,7 +120,9 @@ fun FamilyTreeApp(controller: FamilyTreeController) {
                             AuthState.Starting, AuthState.Redirecting -> LoadingPane(message = Res.string.signing_in)
                             is AuthState.SignedOut ->
                                 SignInScreen(auth.reason, invited = state.route is Route.JoinTree, onSignIn = controller::signIn)
-                            is AuthState.SignedIn -> SignedInShell(state, controller)
+                            // FT-160: an app can go straight from one account to another; what was typed
+                            // in the first one's forms must never be the second one's to see.
+                            is AuthState.SignedIn -> key(auth.subject) { SignedInShell(state, controller) }
                         }
                     }
                 }

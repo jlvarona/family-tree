@@ -146,14 +146,17 @@ Status: done; client only. No API, schema or realm change.
   fails, Settings shows the error, as someone else's password may have changed. An expired session drops the
   request like sign-out does. An answer that can't be read leaves the apps' session alone. The web also asks before
   leaving a filled *Add person* form, a new tree's name or a merge with choices made. The live test no longer
-  needs an app running at the callback's address, which had hidden its failure in CI.
+  needs an app running at the callback's address, which had hidden its failure in CI. Second round: on an app that
+  goes straight to another account, nothing typed by the first one stays on screen; a late return that starts the
+  Android app restores its saved session; and a request called off by leaving Settings stays off when Settings opens
+  again.
 - **Verification.** Session, controller and rendered Settings tests. The live Keycloak suite (now six tests; CI runs it
   when the sign-in code changes) cancels, corrects and completes a change for a user made for it: the new password
   works, the old one fails and the session that asked goes on. The web build against a disposable Keycloak
   26.7.1, in headless Chromium: cancel, browser Back, correction, success, Keycloak out of reach and retry, reload,
   a stale return after sign-out, and signing in with both passwords; no password in any request to the app's
-  address. The account and tree list there were made-up answers; not repeated after the review fixes. Shared client tests (JVM 731, JS and
-  Wasm 498 each, Android host 508) and the Android debug build pass; the shared iOS code compiles.
+  address. The account and tree list there were made-up answers; not repeated after the review fixes. Shared client tests (JVM 735, JS and
+  Wasm 501 each, Android host 511) and the Android debug build pass; the shared iOS code compiles.
 - **Not verified:** an Android or iOS device (the browser tab, the sheet, dismissing them), a real screen reader and
   the production realm.
 

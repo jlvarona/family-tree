@@ -312,6 +312,8 @@ class SessionManager(
             TokenResult.Expired -> return true
         }
         val subject = session?.subject ?: return true
+        // Called off meanwhile: a newer request may be under way already, and isn't touched.
+        if (!wanted()) return true
         val requestEpoch = ++epoch
         val url = try {
             prepareAuthorization(requestEpoch, returnRoute, silent = false, PasswordRequest(subject))
@@ -494,12 +496,17 @@ class SessionManager(
     /** FT-160: an app's session, here or saved, doesn't depend on what a password change brings back. */
     private val hasOwnSession: Boolean get() = session != null || store != null
 
-    /** An answer that can't be read or trusted ends a sign-in, but not the session a password change started from. */
+    /**
+     * An answer that can't be read or trusted ends a sign-in, but not the session a password change
+     * started from, nor an app's saved one when nothing was asked for (a late answer that started the app).
+     */
     private suspend fun rejectCallback(url: UrlParts, pending: PendingAuthorization?) {
         if (pending?.password != null && hasOwnSession) {
             bridge.replaceUrl(url.base + "#" + pending.returnRoute)
             resumeAfterPasswordChange(pending, PasswordChangeOutcome.FAILED)
         } else if (session == null) {
+            val saved = store?.takeIf { own -> runCatching { own.load() }.getOrNull() != null }
+            if (pending == null && saved != null) return restore(saved)
             fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
         }
     }

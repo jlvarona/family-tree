@@ -4464,6 +4464,43 @@ class FamilyTreeControllerTest {
         assertEquals(1, session.passwordRoutes.size)
     }
 
+    /** PR #107 review: Settings opened again is not the one that asked. */
+    @Test
+    fun aPasswordChangeCalledOffStaysSoWhenSettingsOpensAgain() = runTest {
+        val leaving = listOf<(FamilyTreeController) -> Unit>(
+            { it.closeSettings() },
+            { it.openTreeList() },
+            { bridge.changeHash(Route.Trees.toFragment()) },
+        )
+        for ((index, leave) in leaving.withIndex()) for (starts in listOf(true, false)) {
+            val controller = openTree()
+            session.passwordRoutes.clear()
+            session.passwordStarts = starts
+            val first = CompletableDeferred<Unit>().also { session.passwordGate = it }
+            controller.openSettings()
+            controller.changePassword()
+            runCurrent()
+            leave(controller)
+            runCurrent()
+            controller.openSettings()
+            assertFalse(controller.state.value.passwordChangeStarting, "case $index")
+            // Asked again while the first is still waiting: only the new one counts.
+            val second = CompletableDeferred<Unit>().also { session.passwordGate = it }
+            controller.changePassword()
+            runCurrent()
+            first.complete(Unit)
+            runCurrent()
+            assertTrue(session.passwordRoutes.isEmpty(), "case $index")
+            assertTrue(controller.state.value.passwordChangeStarting)
+            assertNull(controller.state.value.passwordChange, "nor is its error the new one's")
+            second.complete(Unit)
+            runCurrent()
+            assertEquals(if (starts) listOf(controller.state.value.route.toFragment()) else emptyList(), session.passwordRoutes)
+            assertEquals(if (starts) null else PasswordChangeOutcome.FAILED, controller.state.value.passwordChange)
+            assertFalse(controller.state.value.passwordChangeStarting)
+        }
+    }
+
     @Test
     fun aPasswordChangeEndingAfterSignOutShowsNothing() = runTest {
         val controller = openTree()
