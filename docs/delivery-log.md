@@ -128,6 +128,13 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 
 Entries appear newest first. The backlog and database design are maintained in place.
 
+## 2026-12-31 — Clarify Calendar navigation for FT-162
+
+- Updated [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) and the
+  decisions table. Calendar sits beside Bloodline in the tree toolbar. Returning
+  restores the previous view, selection, canvas position and zoom.
+- Planning only. The delivery order and story statuses are unchanged.
+
 ## 2026-12-31 — FT-161 Edit my account name and email
 
 Status: done; server and client. Migration V19; `AccountDto.emailVerified` and `matchesSignIn` added; no realm change.
@@ -6064,9 +6071,16 @@ Text and voice answers are added to a person's bio.
 
 **Acceptance criteria**
 
-- Open **Calendar** from a tree on web, Android or iOS. It opens in **Month** on
-  the current month, with today selected. Include the entire selected tree, even
-  when the member came from a branch view.
+- On web, Android and iOS, open a tree from **My trees** and choose **Calendar**
+  in the tree toolbar, immediately after **Bloodline**. On phones, Calendar is
+  part of the same horizontally scrollable row of views.
+- Calendar replaces the tree canvas and keeps the view selector available.
+  It opens in **Month** on the current month with today selected. Show eligible
+  anniversaries across the entire tree, even when opened from a branch.
+- Choosing the previous tree view in the toolbar restores its root, selection,
+  canvas position and zoom without recentering or fitting the tree. If nothing
+  was selected, leave the selection empty. This also applies after browsing
+  dates or visiting a linked profile from Calendar.
 - **Month** shows every day of the month in a grid. Mark dates with anniversaries.
   Selecting a date shows its complete list, including every occasion on a busy day.
 - **Week** shows a seven-day agenda grouped by date. Start with the week containing
@@ -6104,6 +6118,12 @@ Text and voice answers are added to a person's bio.
 
 **Verification**
 
+- On web, Android and iOS, open **Ancestors**, select a person other than the
+  root, zoom in and pan until the selection is off center. Open **Calendar**
+  from the toolbar and check that an eligible anniversary outside the branch
+  appears. Browse Week and Today, visit a linked profile, then return to
+  Ancestors. Verify the same root and selection, the same card positions on
+  screen and the same zoom. Repeat from **Whole tree** with no selection.
 - Check the same tree in all three views with several occasions on one day,
   a deceased relative’s birthday and death, an ended marriage followed by a
   current one, duplicate records, conflicting dates and a hidden spouse.
