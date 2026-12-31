@@ -111,7 +111,7 @@ jobs:
           import xml.etree.ElementTree as ET
           result = Path('server/build/test-results/keycloakTest/TEST-com.moxietech.family_tree.server.config.KeycloakBrowserTokenTest.xml')
           suite = ET.parse(result).getroot()
-          assert int(suite.get('tests', 0)) >= 5, 'Live suite did not execute'
+          assert int(suite.get('tests', 0)) >= 6, 'Live suite did not execute'
           assert all(int(suite.get(key, 0)) == 0 for key in ['skipped', 'failures', 'errors']), suite.attrib
           browser = next(case for case in suite.findall('testcase') if 'the rendered theme stays readable' in case.get('name', ''))
           assert browser.find('skipped') is None, 'Browser check was skipped'

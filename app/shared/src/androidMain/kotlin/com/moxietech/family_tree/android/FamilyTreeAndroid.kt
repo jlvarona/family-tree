@@ -99,7 +99,8 @@ class FamilyTreeAndroid(context: Context, val settings: NativeAppConfig, private
     }
 
     fun onNewIntent(data: Uri?) {
-        if (!deliver(data)) return
+        // FT-160: signed in and waiting for nothing: not ours, and not worth losing the page for.
+        if (session?.expectsRedirect == false || !deliver(data)) return
         redirectDelivered = true
         session?.let { scope.launch { it.start() } }
     }

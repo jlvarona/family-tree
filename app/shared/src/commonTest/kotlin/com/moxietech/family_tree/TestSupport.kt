@@ -52,7 +52,11 @@ class FakeBridge(var url: String = "http://localhost:3000/") : BrowserBridge {
         }
     }
 
+    /** FT-160: what the platform does as it opens the browser: fails, or reports it closed at once. */
+    var onNavigate: () -> Unit = {}
+
     override fun navigate(url: String) {
+        onNavigate()
         navigations += url
     }
 

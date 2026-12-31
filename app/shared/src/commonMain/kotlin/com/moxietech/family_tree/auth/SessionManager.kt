@@ -57,6 +57,17 @@ enum class SignedOutReason {
     PROVIDER_SESSION_MAY_REMAIN,
 }
 
+/** FT-160: how a password change ended, once the browser came back from Keycloak. */
+enum class PasswordChangeOutcome {
+    CHANGED,
+
+    /** The user cancelled it at Keycloak: nothing changed. */
+    CANCELLED,
+
+    /** It couldn't start, or Keycloak didn't confirm the change. */
+    FAILED,
+}
+
 sealed interface TokenResult {
     data class Token(val value: String, val sessionEpoch: Long) : TokenResult
 
@@ -89,6 +100,18 @@ interface AuthSession {
     suspend fun signIn(returnRoute: String)
 
     fun signOut()
+
+    /** FT-160: how the last password change ended, until [passwordChangeShown]; gone with its session. */
+    val passwordChange: StateFlow<PasswordChangeOutcome?>
+
+    fun passwordChangeShown()
+
+    /**
+     * FT-160: sends the browser to Keycloak's password change for the signed-in account, unless
+     * [wanted] says no by the time it can. The session stays as it is meanwhile. False when it
+     * couldn't start and the session goes on; an ended session shows in [state] instead.
+     */
+    suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean
 }
 
 /**
@@ -118,6 +141,9 @@ interface AuthSession {
  *   request returns, the response is used only if the same session is still
  *   current, so a sign-out or expiry during the request can't bring the
  *   credentials back.
+ * - **Password change** (FT-160) is the same request with Keycloak's `kc_action`, so the
+ *   password is only ever typed at Keycloak. The live session (an app's; a web page is gone
+ *   by then) is kept until verified tokens for it replace its own, whatever comes back.
  * - **Sign-out** clears everything locally first, then ends the Keycloak
  *   session at its end-session endpoint with `id_token_hint`.
  *
@@ -148,6 +174,19 @@ class SessionManager(
 
     /** Bumped whenever a sign-in starts or a session ends, so late responses can tell they're stale. */
     private var epoch = 0L
+
+    private val _passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+    override val passwordChange: StateFlow<PasswordChangeOutcome?> = _passwordChange.asStateFlow()
+
+    /** FT-160: the browser is open for a password change and hasn't come back yet. */
+    private var awaitingPasswordChange = false
+
+    /**
+     * FT-160: whether a redirect now can belong to something this session asked for. An app
+     * ignores any other one while signed in, as following it would only lose the page.
+     */
+    val expectsRedirect: Boolean
+        get() = session == null || runCatching { bridge.sessionGet(PENDING_KEY) }.getOrNull() != null
 
     override suspend fun start() {
         val url = UrlParts(bridge.currentUrl())
@@ -181,8 +220,15 @@ class SessionManager(
      * Only waiting for the browser ([AuthState.Redirecting]) is abandoned: once a callback
      * is being processed the state is [AuthState.Starting], so a later resume can't cancel
      * a code exchange already under way.
+     *
+     * FT-160: a password change left that way is dropped too; the session goes on.
      */
     fun abandonRedirect() {
+        if (awaitingPasswordChange) {
+            awaitingPasswordChange = false
+            bridge.sessionRemove(PENDING_KEY)
+            return
+        }
         if (_state.value != AuthState.Redirecting) return
         epoch++
         bridge.sessionRemove(PENDING_KEY)
@@ -250,6 +296,47 @@ class SessionManager(
         }
     }
 
+    override fun passwordChangeShown() {
+        _passwordChange.value = null
+    }
+
+    override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean {
+        val seen = session ?: return true
+        _passwordChange.value = null
+        // Asks Keycloak first: out of reach, the browser would only show its own error page; an
+        // ended session signs out here, with the usual message.
+        when (refresh(seen)) {
+            is TokenResult.Token -> Unit
+            TokenResult.Unavailable -> return false
+            TokenResult.Expired -> return true
+        }
+        val subject = session?.subject ?: return true
+        val requestEpoch = ++epoch
+        val url = try {
+            prepareAuthorization(requestEpoch, returnRoute, silent = false, PasswordRequest(subject))
+        } catch (e: CancellationException) {
+            if (epoch == requestEpoch) bridge.sessionRemove(PENDING_KEY)
+            throw e
+        } catch (e: BrowserFeatureException) {
+            if (epoch != requestEpoch) return true
+            bridge.sessionRemove(PENDING_KEY)
+            return false
+        } ?: return true
+        if (!wanted()) {
+            bridge.sessionRemove(PENDING_KEY)
+            return true
+        }
+        awaitingPasswordChange = true
+        try {
+            bridge.navigate(url)
+        } catch (e: Throwable) {
+            // No browser to open it in.
+            abandonRedirect()
+        }
+        // A sheet that couldn't open has reported itself closed already (iOS).
+        return awaitingPasswordChange
+    }
+
     override suspend fun accessToken(): TokenResult {
         val current = session ?: return TokenResult.Expired
         if (clock() < current.refreshAt) return current.credential()
@@ -272,33 +359,40 @@ class SessionManager(
         if (session?.credential() == rejected) expire()
     }
 
-    private suspend fun authorize(returnRoute: String, silent: Boolean) {
+    /** The authorization URL, with its one-time request stored; null when something newer took over meanwhile. */
+    private suspend fun prepareAuthorization(requestEpoch: Long, returnRoute: String, silent: Boolean, password: PasswordRequest?): String? {
+        val verifier = Pkce.randomToken(bridge, Pkce.VERIFIER_BYTES)
+        val pending = PendingAuthorization(
+            state = Pkce.randomToken(bridge, Pkce.STATE_BYTES),
+            codeVerifier = verifier,
+            nonce = Pkce.randomToken(bridge, Pkce.STATE_BYTES),
+            redirectUri = UrlParts(bridge.currentUrl()).base,
+            returnRoute = returnRoute,
+            silent = silent,
+            password = password,
+        )
+        val challenge = Pkce.s256Challenge(bridge, verifier)
+        if (epoch != requestEpoch) return null
+        bridge.sessionSet(PENDING_KEY, json.encodeToString(PendingAuthorization.serializer(), pending))
+        return URLBuilder(config.authorizationEndpoint).apply {
+            parameters.append("response_type", "code")
+            parameters.append("response_mode", "fragment")
+            parameters.append("client_id", config.clientId)
+            parameters.append("redirect_uri", pending.redirectUri)
+            parameters.append("scope", "openid")
+            parameters.append("state", pending.state)
+            parameters.append("nonce", pending.nonce)
+            parameters.append("code_challenge", challenge)
+            parameters.append("code_challenge_method", "S256")
+            if (silent) parameters.append("prompt", "none")
+            if (password != null && password.outcome == null) parameters.append("kc_action", "UPDATE_PASSWORD")
+        }.buildString()
+    }
+
+    private suspend fun authorize(returnRoute: String, silent: Boolean, password: PasswordRequest? = null) {
         val requestEpoch = ++epoch
         try {
-            val verifier = Pkce.randomToken(bridge, Pkce.VERIFIER_BYTES)
-            val pending = PendingAuthorization(
-                state = Pkce.randomToken(bridge, Pkce.STATE_BYTES),
-                codeVerifier = verifier,
-                nonce = Pkce.randomToken(bridge, Pkce.STATE_BYTES),
-                redirectUri = UrlParts(bridge.currentUrl()).base,
-                returnRoute = returnRoute,
-                silent = silent,
-            )
-            val challenge = Pkce.s256Challenge(bridge, verifier)
-            if (epoch != requestEpoch) return
-            bridge.sessionSet(PENDING_KEY, json.encodeToString(PendingAuthorization.serializer(), pending))
-            val url = URLBuilder(config.authorizationEndpoint).apply {
-                parameters.append("response_type", "code")
-                parameters.append("response_mode", "fragment")
-                parameters.append("client_id", config.clientId)
-                parameters.append("redirect_uri", pending.redirectUri)
-                parameters.append("scope", "openid")
-                parameters.append("state", pending.state)
-                parameters.append("nonce", pending.nonce)
-                parameters.append("code_challenge", challenge)
-                parameters.append("code_challenge_method", "S256")
-                if (silent) parameters.append("prompt", "none")
-            }.buildString()
+            val url = prepareAuthorization(requestEpoch, returnRoute, silent, password) ?: return
             _state.value = AuthState.Redirecting
             bridge.navigate(url)
         } catch (e: CancellationException) {
@@ -323,7 +417,9 @@ class SessionManager(
         }
         // FT-020 review: no longer waiting for the browser but finishing its answer, so
         // abandonRedirect (an app resumed again meanwhile) can't cancel the exchange.
-        _state.value = AuthState.Starting
+        // FT-160: a session still here (a password change on an app) isn't touched by it.
+        awaitingPasswordChange = false
+        if (session == null) _state.value = AuthState.Starting
         val params = callback.parameters
         val states = params.getAll("state").orEmpty()
         val error = params.getAll("error").orEmpty()
@@ -333,12 +429,28 @@ class SessionManager(
             constantTimeEquals(pending.state, states.single()) &&
             (if (error.isEmpty()) code != null else error.size == 1)
         if (pending == null || !wellFormed) {
-            fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+            if (session == null) return fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+            if (pending != null) {
+                bridge.replaceUrl(url.base + "#" + pending.returnRoute)
+                _passwordChange.value = PasswordChangeOutcome.FAILED
+            }
             return
         }
         // Only a verified response restores the route it was started from.
         if (pending.returnRoute.isNotEmpty()) bridge.replaceUrl(url.base + "#" + pending.returnRoute)
 
+        // Only what Keycloak says of the action counts; coming back signed in proves no change.
+        val outcome = pending.password?.let {
+            it.outcome ?: when (params.getAll("kc_action_status").orEmpty().singleOrNull().takeIf { error.isEmpty() }) {
+                "success" -> PasswordChangeOutcome.CHANGED
+                "cancelled" -> PasswordChangeOutcome.CANCELLED
+                else -> PasswordChangeOutcome.FAILED
+            }
+        }
+        if (error.isNotEmpty() && outcome != null && !pending.silent) {
+            resumeAfterPasswordChange(pending, outcome)
+            return
+        }
         if (error.isNotEmpty()) {
             val ended = pending.silent && error.single() in SILENT_SIGN_IN_REQUIRED
             fail(if (ended) SignedOutReason.SESSION_EXPIRED else SignedOutReason.SIGN_IN_FAILED)
@@ -358,21 +470,39 @@ class SessionManager(
         if (epoch != epochAtRequest) return
         val response = (result as? TokenCall.Success)?.response
         if (response == null) {
-            fail(SignedOutReason.SIGN_IN_FAILED)
+            // FT-160: an app still has its own session; the change itself is as Keycloak said.
+            if (outcome != null && (session != null || store != null)) resumeAfterPasswordChange(pending, outcome) else fail(SignedOutReason.SIGN_IN_FAILED)
             return
         }
         val claims = response.idToken?.let(IdTokens::parse)
         if (claims == null || !IdTokens.isValid(claims, config, nowSeconds(), pending.nonce, requireNonce = true)) {
-            fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
+            if (session != null) _passwordChange.value = PasswordChangeOutcome.FAILED else fail(SignedOutReason.SIGN_IN_NOT_VERIFIED)
             return
         }
-        install(response, previous = null, subject = claims.subject, nonce = pending.nonce)
+        // FT-160: new tokens for the account already here go on with its session; someone else
+        // who signed in at Keycloak meanwhile gets one of their own, and no word of the change.
+        val same = session?.takeIf { it.subject == claims.subject }
+        if (session != null && same == null) epoch++
+        install(response, previous = same, subject = claims.subject, nonce = pending.nonce)
+        _passwordChange.value = outcome?.takeIf { pending.password?.subject == claims.subject }
         try {
             bridge.sessionSet(ACTIVE_KEY, ACTIVE_VALUE)
         } catch (e: BrowserFeatureException) {
             // Signed in for this page; a reload just won't restore the session.
         }
         _state.value = AuthState.SignedIn(claims.subject)
+    }
+
+    /**
+     * FT-160: back from a password change without new tokens: on with the session here, an app's
+     * saved one, or (the web) the one Keycloak may still have, asked for silently.
+     */
+    private suspend fun resumeAfterPasswordChange(pending: PendingAuthorization, outcome: PasswordChangeOutcome) {
+        if (session == null) {
+            if (store == null) return authorize(pending.returnRoute, silent = true, pending.password?.copy(outcome = outcome))
+            restore(store)
+        }
+        if (session?.subject == pending.password?.subject) _passwordChange.value = outcome
     }
 
     /** Exchanges the refresh token of [seen]; one refresh at a time. */
@@ -393,7 +523,8 @@ class SessionManager(
             "client_id" to config.clientId,
         )
         // Signed out, expired or replaced while the request ran: never install its tokens.
-        if (session !== current) return@withLock TokenResult.Expired
+        // FT-160: replaced by newer tokens of the same session, those are the answer.
+        if (session !== current) return@withLock session?.takeIf { it.epoch == current.epoch }?.credential() ?: TokenResult.Expired
         when (result) {
             is TokenCall.Success -> {
                 val idToken = result.response.idToken
@@ -488,6 +619,8 @@ class SessionManager(
     private fun clearSession() {
         epoch++
         session = null
+        awaitingPasswordChange = false
+        _passwordChange.value = null
         refreshJob?.cancel()
         refreshJob = null
         bridge.sessionRemove(ACTIVE_KEY)
@@ -601,4 +734,10 @@ internal data class PendingAuthorization(
     val redirectUri: String,
     val returnRoute: String,
     val silent: Boolean,
+    /** FT-160: this request is a password change, or the silent sign-in after one. */
+    val password: PasswordRequest? = null,
 )
+
+/** FT-160: the account ([subject]) changing its password; [outcome] once Keycloak has answered. */
+@Serializable
+internal data class PasswordRequest(val subject: String, val outcome: PasswordChangeOutcome? = null)

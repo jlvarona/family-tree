@@ -23,6 +23,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.UrlParts
@@ -141,6 +142,7 @@ class FamilyTreeController(
             }
         }
         scope.launch { session.state.collect { onAuth(it) } }
+        scope.launch { session.passwordChange.collect { showPasswordChange() } }
         scope.launch { session.start() }
     }
 
@@ -350,10 +352,33 @@ class FamilyTreeController(
     fun closeAccountMenu() = _state.update { it.copy(accountMenuOpen = false) }
 
     /** FT-158: the menu's *Settings*: the menu closes and the screen opens over the page, which keeps its state. */
-    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true) }
+    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = null) }
 
     /** FT-158: Back or Escape: the page under Settings is shown again as it was left; a message read here goes. */
-    fun closeSettings() = _state.update { it.copy(settingsOpen = false, dateFormatError = null) }
+    fun closeSettings() = _state.update { it.copy(settingsOpen = false, dateFormatError = null, passwordChange = null) }
+
+    /**
+     * FT-160: Settings' *Change password*: Keycloak's own form, in the browser that signs in. The
+     * page and its drafts stay as they are on the apps; the web asks before leaving a changed one.
+     * Settings closed before the browser opens calls it off.
+     */
+    fun changePassword() {
+        val current = _state.value
+        if (current.auth !is AuthState.SignedIn || current.passwordChangeStarting) return
+        _state.update { it.copy(passwordChangeStarting = true, passwordChange = null) }
+        inSession { owner ->
+            val started = session.changePassword(current.route.toFragment()) { _state.value.settingsOpen }
+            applyIf(owner) { it.copy(passwordChangeStarting = false, passwordChange = if (started) it.passwordChange else PasswordChangeOutcome.FAILED) }
+        }
+    }
+
+    /** FT-160: back from Keycloak, in either order with the session's own state: Settings says how it ended. */
+    private fun showPasswordChange() {
+        if (subject == null || _state.value.auth !is AuthState.SignedIn) return
+        val outcome = session.passwordChange.value ?: return
+        session.passwordChangeShown()
+        _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = outcome) }
+    }
 
     /** FT-158: the header's way to the tree list, which also leaves the menu and Settings. */
     fun openTreeList() {
@@ -2022,6 +2047,7 @@ class FamilyTreeController(
         if (auth is AuthState.SignedIn) {
             if (auth.subject == subject) {
                 _state.update { it.copy(auth = auth) }
+                showPasswordChange()
                 return
             }
             resetSession()
@@ -2032,6 +2058,7 @@ class FamilyTreeController(
             _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
             loadAccount()
             showRoute(route)
+            showPasswordChange()
         } else {
             subject = null
             resetSession()

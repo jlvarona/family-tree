@@ -85,7 +85,7 @@ class FamilyTreeIos internal constructor(val settings: NativeAppConfig) {
 
     init {
         bridge.onRedirect = { url ->
-            if (settings.isRedirect(url)) {
+            if (settings.isRedirect(url) && session?.expectsRedirect != false) {
                 bridge.deliverRedirect(url)
                 session?.let { scope.launch { it.start() } }
             }
