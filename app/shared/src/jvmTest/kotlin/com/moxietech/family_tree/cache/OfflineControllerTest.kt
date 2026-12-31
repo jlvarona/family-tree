@@ -16,7 +16,8 @@ import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionResult
 import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
@@ -62,11 +63,13 @@ class OfflineControllerTest {
 
         override suspend fun signIn(returnRoute: String) = Unit
 
-        override val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+        override val accountAction = MutableStateFlow<AccountActionResult?>(null)
 
-        override fun passwordChangeShown() = Unit
+        override fun accountActionShown() = Unit
 
-        override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean) = false
+        override suspend fun renew() = true
+
+        override suspend fun openAccountAction(action: AccountAction, returnRoute: String, wanted: () -> Boolean) = false
 
         override fun signOut() {
             state.value = AuthState.SignedOut()

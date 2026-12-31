@@ -128,14 +128,20 @@ class OfflineCache(
     /**
      * FT-158: [call] changes the account's own record on the server, whose answer is saved under
      * [key]. A read begun before that answer never replaces it, as it may carry the old value.
-     * Online only: a failure changes nothing saved.
+     * FT-161: one begun and saved while [call] was on its way may be newer in everything else:
+     * [onto] then puts the change on it. Online only: a failure changes nothing saved.
      */
-    suspend fun <T> change(key: String, serializer: KSerializer<T>, call: suspend () -> T): T {
+    suspend fun <T> change(key: String, serializer: KSerializer<T>, onto: (newer: T, answer: T) -> T, call: suspend () -> T): T {
         val owner = account ?: return call()
+        val asked = guarded { ++requests }
         val value = call()
-        val body = json.encodeToString(serializer, value)
         write(owner) {
-            saveResponse(owner, key, null, body, now())
+            val newer = if (asked != null && (savedRequests[key] ?: 0L) > asked) {
+                response(owner, key).executeAsOneOrNull()?.let { runCatching { json.decodeFromString(serializer, it.body) }.getOrNull() }
+            } else {
+                null
+            }
+            saveResponse(owner, key, null, json.encodeToString(serializer, if (newer == null) value else onto(newer, value)), now())
             savedRequests[key] = ++requests
         }
         return value

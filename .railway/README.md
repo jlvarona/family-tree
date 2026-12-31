@@ -208,6 +208,11 @@ URL styles and lifecycle management.
    review and apply again. The expected removals are the two bootstrap variables.
 2. In the `family-tree` realm create an ordinary user with email, first and last
    names and a temporary password. Verify email ownership before marking it verified.
+   Users can change their name and email from the app's Settings (FT-161). The realm sends no
+   mail, so a changed address stays unverified until you check it and tick *Email verified*
+   again; until then it claims no email invitation. Turn on *Verify email* only after
+   configuring the realm's mail server: without one, Keycloak shows an error instead of
+   finishing the edit.
    Self-registration and password grants are disabled. The [production realm](../ops/railway/family-tree-realm.json)
    seeds no users. It supports the web client at `<webOrigin>/` with S256 PKCE,
    the API audience mapper and the English/Spanish theme. Mobile clients need

@@ -403,4 +403,30 @@ class OfflineCacheTest {
         assertFailsWith<ApiException> { api.updateDateFormat("DAY_MONTH_YEAR") }
         assertEquals("MONTH_NAME", api.me().dateFormat, "neither the older read nor the failed change replaced it")
     }
+
+    /** FT-161: the change's late answer carries the details from before a profile edit read meanwhile. */
+    @Test
+    fun aDateFormatAnswerKeepsDetailsReadSinceItWasSent() = runTest {
+        val before = com.moxietech.family_tree.api.AccountDto("u1", "old@example.com", "Old", "en")
+        val changed = CompletableDeferred<Unit>()
+        var reachable = true
+        val server = object : FamilyTreeApi by unusedApi {
+            override suspend fun me() = if (reachable) before.copy(email = "new@example.com", displayName = "New") else throw ApiException(ApiFailure.UNAVAILABLE)
+
+            override suspend fun updateDateFormat(dateFormat: String): com.moxietech.family_tree.api.AccountDto {
+                changed.await()
+                return before.copy(dateFormat = dateFormat)
+            }
+        }
+        val cache = newCache()
+        cache.onSignedIn("u1")
+        val api = CachingFamilyTreeApi(server, cache)
+        val change = async { api.updateDateFormat("MONTH_NAME") }
+        runCurrent()
+        api.me()
+        changed.complete(Unit)
+        change.await()
+        reachable = false
+        assertEquals(before.copy(email = "new@example.com", displayName = "New", dateFormat = "MONTH_NAME"), api.me())
+    }
 }

@@ -92,7 +92,11 @@ val JWTPrincipal.email: String get() = payload.getClaim("email").asString()
 val JWTPrincipal.verifiedEmail: String?
     get() = if (payload.getClaim("email_verified")?.asBoolean() == true) payload.getClaim("email")?.asString() else null
 
+/** FT-161: the person's own name; null when the token has none, so a user name never replaces a stored one. */
+val JWTPrincipal.profileName: String?
+    get() = payload.getClaim("name")?.asString()?.takeIf { it.isNotBlank() }
+
 val JWTPrincipal.displayName: String
-    get() = payload.getClaim("name")?.asString()
+    get() = profileName
         ?: payload.getClaim("preferred_username")?.asString()
         ?: email

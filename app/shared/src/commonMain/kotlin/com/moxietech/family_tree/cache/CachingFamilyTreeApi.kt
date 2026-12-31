@@ -24,7 +24,7 @@ class CachingFamilyTreeApi(private val api: FamilyTreeApi, private val cache: Of
     override suspend fun me(): AccountDto = cache.read("me", null, AccountDto.serializer()) { api.me() }
 
     override suspend fun updateDateFormat(dateFormat: String): AccountDto =
-        cache.change("me", AccountDto.serializer()) { api.updateDateFormat(dateFormat) }
+        cache.change("me", AccountDto.serializer(), onto = { newer, answer -> newer.copy(dateFormat = answer.dateFormat) }) { api.updateDateFormat(dateFormat) }
 
     override suspend fun trees(): List<TreeDto> = cache.read("trees", null, ListSerializer(TreeDto.serializer())) {
         // FT-149: only the server's list says which trees are gone; a saved one may be older than a tree joined since.

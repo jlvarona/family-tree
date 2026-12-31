@@ -10,7 +10,9 @@ import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionOutcome
+import com.moxietech.family_tree.auth.AccountActionResult
 import com.moxietech.family_tree.cache.CacheOrigin
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
@@ -57,7 +59,15 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     /** FT-160: whether Keycloak's password change can open, how often it did, and how it ended. */
     var passwordStarts = true
     var passwordChanges = 0
-    val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+    val accountAction = MutableStateFlow<AccountActionResult?>(null)
+
+    /** FT-161: the account actions opened, and whether a new access token can be had. */
+    val actionsOpened = mutableListOf<AccountAction>()
+    var renews = true
+
+    fun ended(action: AccountAction, outcome: AccountActionOutcome) {
+        accountAction.value = AccountActionResult(action, outcome)
+    }
 
     /** FT-160: signed in, or straight on to another account's session. */
     fun signIn(subject: String) {
@@ -65,12 +75,14 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     }
 
     private val session = object : AuthSession {
-        override val passwordChange get() = this@AppHarness.passwordChange
-        override fun passwordChangeShown() {
-            passwordChange.value = null
+        override val accountAction get() = this@AppHarness.accountAction
+        override suspend fun renew() = renews
+        override fun accountActionShown() {
+            accountAction.value = null
         }
-        override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean {
+        override suspend fun openAccountAction(action: AccountAction, returnRoute: String, wanted: () -> Boolean): Boolean {
             if (passwordStarts) passwordChanges++
+            if (passwordStarts) actionsOpened += action
             return passwordStarts
         }
         override val state = MutableStateFlow<AuthState>(AuthState.Starting)

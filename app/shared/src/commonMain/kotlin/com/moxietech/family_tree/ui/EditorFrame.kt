@@ -27,6 +27,7 @@ import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -140,6 +141,11 @@ internal fun Modifier.revealWhenMissing(missing: Boolean): Modifier {
 @Composable
 internal fun Modifier.revealOnChange(key: Any?): Modifier {
     val requester = remember { BringIntoViewRequester() }
-    LaunchedEffect(key) { if (key != null) requester.bringIntoView() }
+    LaunchedEffect(key) {
+        if (key == null) return@LaunchedEffect
+        // Something that has just appeared has no place to scroll to until it has been laid out.
+        withFrameNanos { }
+        requester.bringIntoView()
+    }
     return bringIntoViewRequester(requester)
 }

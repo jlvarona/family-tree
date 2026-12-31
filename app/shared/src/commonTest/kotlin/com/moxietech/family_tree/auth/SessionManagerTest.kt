@@ -623,9 +623,9 @@ class SessionManagerTest {
     // --- FT-160: changing the password at Keycloak -----------------------------------------
 
     /** Signs in and goes to Keycloak for a password change; the request it left. */
-    private suspend fun goToPasswordChange(manager: SessionManager = session, route: String = "/trees/t1"): PendingAuthorization {
+    private suspend fun goToPasswordChange(manager: SessionManager = session, route: String = "/trees/t1", action: AccountAction = AccountAction.CHANGE_PASSWORD): PendingAuthorization {
         endpoint.responses += HttpStatusCode.OK to tokens("access-2")
-        assertTrue(manager.changePassword(route) { true })
+        assertTrue(manager.openAccountAction(action, route) { true })
         return pending()
     }
 
@@ -650,17 +650,17 @@ class SessionManagerTest {
         assertNull(query["prompt"])
         assertEquals(AuthState.SignedIn("user-1"), session.state.value)
         assertEquals("access-2", assertIs<TokenResult.Token>(session.accessToken()).value)
-        assertNull(session.passwordChange.value)
+        assertNull(session.accountAction.value?.outcome)
     }
 
     @Test
     fun aPageLoadedAgainSignsInAndSaysOnlyWhatKeycloakSaid() = runTest {
         val cases = mapOf(
-            "&kc_action_status=success" to PasswordChangeOutcome.CHANGED,
-            "&kc_action_status=cancelled" to PasswordChangeOutcome.CANCELLED,
-            "&kc_action_status=error" to PasswordChangeOutcome.FAILED,
-            "&kc_action_status=success&kc_action_status=error" to PasswordChangeOutcome.FAILED,
-            "" to PasswordChangeOutcome.FAILED,
+            "&kc_action_status=success" to AccountActionOutcome.CHANGED,
+            "&kc_action_status=cancelled" to AccountActionOutcome.CANCELLED,
+            "&kc_action_status=error" to AccountActionOutcome.FAILED,
+            "&kc_action_status=success&kc_action_status=error" to AccountActionOutcome.FAILED,
+            "" to AccountActionOutcome.FAILED,
         )
         for ((status, outcome) in cases) {
             signInFrom("/trees/t1")
@@ -669,7 +669,7 @@ class SessionManagerTest {
             endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(request))
             comeBack(request, "code=code-2$status", page)
             assertEquals(AuthState.SignedIn("user-1"), page.state.value)
-            assertEquals(outcome, page.passwordChange.value, status)
+            assertEquals(outcome, page.accountAction.value?.outcome, status)
             assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
         }
         // A plain sign-in says nothing, whatever its answer carries.
@@ -678,7 +678,7 @@ class SessionManagerTest {
         val page = newSession()
         endpoint.responses += HttpStatusCode.OK to tokens("access-4", idTokenFor(request))
         comeBack(request, "code=code-3&kc_action_status=success", page)
-        assertNull(page.passwordChange.value)
+        assertNull(page.accountAction.value?.outcome)
     }
 
     @Test
@@ -696,7 +696,7 @@ class SessionManagerTest {
         endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(silent))
         comeBack(silent, "code=code-3", next)
         assertEquals(AuthState.SignedIn("user-1"), next.state.value)
-        assertEquals(PasswordChangeOutcome.FAILED, next.passwordChange.value)
+        assertEquals(AccountActionOutcome.FAILED, next.accountAction.value?.outcome)
         assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
 
         // Or, if that ended too, by the usual sign-in.
@@ -705,7 +705,7 @@ class SessionManagerTest {
         val last = newSession()
         comeBack(pending(), "error=login_required", last)
         assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), last.state.value)
-        assertNull(last.passwordChange.value)
+        assertNull(last.accountAction.value?.outcome)
     }
 
     @Test
@@ -718,30 +718,30 @@ class SessionManagerTest {
         var request = goToPasswordChange(app)
         endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(request))
         comeBack(request, "code=c&kc_action_status=success", app)
-        assertEquals(PasswordChangeOutcome.CHANGED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.CHANGED, app.accountAction.value?.outcome)
         assertEquals(TokenResult.Token("access-3", epoch), app.accessToken(), "the same session, with the new tokens")
 
         request = goToPasswordChange(app)
         comeBack(request, "error=temporarily_unavailable", app)
-        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome)
 
         // PR #107 review: without verified tokens nothing says whose password changed.
         for (status in listOf(HttpStatusCode.ServiceUnavailable, HttpStatusCode.BadRequest)) {
             request = goToPasswordChange(app)
             endpoint.responses += status to ""
             comeBack(request, "code=c&kc_action_status=success", app)
-            assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+            assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome)
         }
         request = goToPasswordChange(app)
         endpoint.responses += HttpStatusCode.OK to tokens("access-x", idTokenFor(request) { idTokenPayload(nonce = "other") })
         comeBack(request, "code=c&kc_action_status=success", app)
-        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome)
 
         // An answer that can't even be read.
         goToPasswordChange(app)
         bridge.url = "http://localhost:3000/#state=%GG&code=code-1"
         app.start()
-        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome)
         assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
         assertFalse(app.expectsRedirect)
 
@@ -749,7 +749,7 @@ class SessionManagerTest {
         request = goToPasswordChange(app)
         val calls = endpoint.calls.size
         comeBack(request.copy(state = "forged"), "code=c&kc_action_status=success", app)
-        assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome)
         assertEquals(calls, endpoint.calls.size)
         assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
 
@@ -770,7 +770,7 @@ class SessionManagerTest {
             bridge.url = "http://localhost:3000/#" + if (answer == "code") "state=${request.state}&code=c&kc_action_status=success" else answer
             app.start()
             assertEquals(AuthState.SignedIn("user-1"), app.state.value, answer)
-            assertEquals(PasswordChangeOutcome.FAILED, app.passwordChange.value, answer)
+            assertEquals(AccountActionOutcome.FAILED, app.accountAction.value?.outcome, answer)
             assertEquals("http://localhost:3000/#/trees/t1", bridge.url)
             assertEquals("refresh-1", store.saved?.refreshToken)
         }
@@ -793,7 +793,7 @@ class SessionManagerTest {
             assertEquals("refresh-1", store.saved?.refreshToken)
             assertEquals(calls + 1, endpoint.calls.size, "only the saved session is refreshed")
             assertEquals("refresh_token", endpoint.calls.last()["grant_type"])
-            assertNull(app.passwordChange.value)
+            assertNull(app.accountAction.value?.outcome)
             assertEquals("http://localhost:3000/#/", bridge.url)
         }
         // With nothing saved there is still no session to go on with.
@@ -808,11 +808,11 @@ class SessionManagerTest {
         val app = signedInApp()
         val request = goToPasswordChange(app)
         endpoint.responses += HttpStatusCode.OK to tokens("access-2")
-        assertTrue(app.changePassword("/") { false })
+        assertTrue(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { false })
         assertEquals(request.state, pending().state)
         endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(request))
         comeBack(request, "code=c&kc_action_status=success", app)
-        assertEquals(PasswordChangeOutcome.CHANGED, app.passwordChange.value)
+        assertEquals(AccountActionOutcome.CHANGED, app.accountAction.value?.outcome)
     }
 
     @Test
@@ -828,10 +828,64 @@ class SessionManagerTest {
         assertIs<AuthState.SignedOut>(app.state.value)
         assertEquals(calls, endpoint.calls.size, "its code is never exchanged")
         assertNull(store.saved)
-        assertNull(app.passwordChange.value)
+        assertNull(app.accountAction.value?.outcome)
 
         app.signIn("/")
         assertTrue(app.expectsRedirect, "a new sign-in is waited for as usual")
+    }
+
+    // --- FT-161: editing the account's name and email ---------------------------------------
+
+    @Test
+    fun aProfileEditAsksForItsOwnActionAndSaysHowItEnded() = runTest {
+        val app = signedInApp()
+        for ((answer, outcome) in mapOf("success" to AccountActionOutcome.CHANGED, "cancelled" to AccountActionOutcome.CANCELLED, "error" to AccountActionOutcome.FAILED)) {
+            val request = goToPasswordChange(app, action = AccountAction.EDIT_PROFILE)
+            assertEquals("UPDATE_PROFILE", UrlParts(bridge.navigations.last()).queryParameters["kc_action"])
+            endpoint.responses += HttpStatusCode.OK to tokens("access-$answer", idTokenFor(request))
+            comeBack(request, "code=c&kc_action_status=$answer", app)
+            assertEquals(AccountActionResult(AccountAction.EDIT_PROFILE, outcome), app.accountAction.value)
+            assertEquals("access-$answer", assertIs<TokenResult.Token>(app.accessToken()).value, "with the details as they are now")
+        }
+    }
+
+    /** Unlike a password, whether the profile was edited can be read: so it is unconfirmed, not an error. */
+    @Test
+    fun aProfileEditWithoutAVerifiedAnswerIsUnconfirmedAndKeepsTheSession() = runTest {
+        val app = signedInApp()
+        for (status in listOf(HttpStatusCode.ServiceUnavailable, HttpStatusCode.BadRequest)) {
+            val request = goToPasswordChange(app, action = AccountAction.EDIT_PROFILE)
+            endpoint.responses += status to ""
+            comeBack(request, "code=c&kc_action_status=success", app)
+            assertEquals(AccountActionResult(AccountAction.EDIT_PROFILE, AccountActionOutcome.UNCONFIRMED), app.accountAction.value)
+        }
+        goToPasswordChange(app, action = AccountAction.EDIT_PROFILE)
+        bridge.url = "http://localhost:3000/#state=%GG&code=code-1"
+        app.start()
+        assertEquals(AccountActionOutcome.UNCONFIRMED, app.accountAction.value?.outcome)
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+
+        endpoint.responses += HttpStatusCode.OK to tokens("access-new")
+        assertTrue(app.renew())
+        assertEquals("access-new", assertIs<TokenResult.Token>(app.accessToken()).value)
+        endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
+        assertFalse(app.renew())
+        assertEquals(AuthState.SignedIn("user-1"), app.state.value)
+    }
+
+    @Test
+    fun aBrowserClosedDuringAProfileEditIsReportedAsItMayHaveBeenSaved() = runTest {
+        val app = signedInApp()
+        goToPasswordChange(app, action = AccountAction.EDIT_PROFILE)
+        app.abandonRedirect()
+        assertEquals(AccountActionResult(AccountAction.EDIT_PROFILE, AccountActionOutcome.CANCELLED), app.accountAction.value)
+        assertFalse(app.expectsRedirect)
+        // Someone else's sign-in there says nothing of it.
+        val request = goToPasswordChange(app, action = AccountAction.EDIT_PROFILE)
+        endpoint.responses += HttpStatusCode.OK to tokens("access-b", idTokenFor(request) { idTokenPayload(nonce = request.nonce, sub = "user-2") })
+        comeBack(request, "code=c&kc_action_status=success", app)
+        assertEquals(AuthState.SignedIn("user-2"), app.state.value)
+        assertNull(app.accountAction.value)
     }
 
     @Test
@@ -843,7 +897,7 @@ class SessionManagerTest {
         app.abandonRedirect()
         assertFalse(app.expectsRedirect)
         assertEquals(AuthState.SignedIn("user-1"), app.state.value)
-        assertNull(app.passwordChange.value)
+        assertNull(app.accountAction.value?.outcome)
         assertEquals("access-2", assertIs<TokenResult.Token>(app.accessToken()).value)
     }
 
@@ -853,32 +907,32 @@ class SessionManagerTest {
         val opened = bridge.navigations.size
         // Keycloak out of reach.
         endpoint.responses += HttpStatusCode.ServiceUnavailable to ""
-        assertFalse(app.changePassword("/") { true })
+        assertFalse(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { true })
         assertEquals(opened, bridge.navigations.size)
         // No browser, a sheet that closes as it opens, and no secure randomness.
         for (failure in listOf<() -> Unit>({ error("no browser") }, { app.abandonRedirect() })) {
             bridge.onNavigate = failure
             endpoint.responses += HttpStatusCode.OK to tokens("access-2")
-            assertFalse(app.changePassword("/") { true })
+            assertFalse(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { true })
             assertNull(bridge.storage[SessionManager.PENDING_KEY])
         }
         bridge.onNavigate = {}
         bridge.cryptoBlocked = true
         endpoint.responses += HttpStatusCode.OK to tokens("access-2")
-        assertFalse(app.changePassword("/") { true })
+        assertFalse(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { true })
         assertEquals(AuthState.SignedIn("user-1"), app.state.value)
         bridge.cryptoBlocked = false
 
         // Called off meanwhile.
         val before = bridge.navigations.size
         endpoint.responses += HttpStatusCode.OK to tokens("access-2")
-        assertTrue(app.changePassword("/") { false })
+        assertTrue(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { false })
         assertEquals(before, bridge.navigations.size)
         assertFalse(app.expectsRedirect)
 
         // The session has ended: the usual sign-in, not an error here.
         endpoint.responses += HttpStatusCode.BadRequest to """{"error":"invalid_grant"}"""
-        assertTrue(app.changePassword("/") { true })
+        assertTrue(app.openAccountAction(AccountAction.CHANGE_PASSWORD, "/") { true })
         assertEquals(before, bridge.navigations.size)
         assertEquals(AuthState.SignedOut(SignedOutReason.SESSION_EXPIRED), app.state.value)
     }
@@ -893,7 +947,7 @@ class SessionManagerTest {
         comeBack(request, "code=c&kc_action_status=success", app)
         assertIs<AuthState.SignedOut>(app.state.value)
         assertEquals(calls, endpoint.calls.size, "its code is never exchanged")
-        assertNull(app.passwordChange.value)
+        assertNull(app.accountAction.value?.outcome)
 
         // Signed out while the code is being exchanged.
         store.saved = stored
@@ -908,7 +962,7 @@ class SessionManagerTest {
         endpoint.gate!!.complete(Unit)
         callback.await()
         assertIs<AuthState.SignedOut>(other.state.value)
-        assertNull(other.passwordChange.value)
+        assertNull(other.accountAction.value?.outcome)
         assertNull(store.saved)
     }
 
@@ -920,7 +974,7 @@ class SessionManagerTest {
         endpoint.responses += HttpStatusCode.OK to tokens("access-3", idTokenFor(request) { idTokenPayload(nonce = it, sub = "user-2") })
         comeBack(request, "code=c&kc_action_status=success", app)
         assertEquals(AuthState.SignedIn("user-2"), app.state.value)
-        assertNull(app.passwordChange.value)
+        assertNull(app.accountAction.value?.outcome)
         assertEquals(TokenResult.Expired, app.onRejected(old), "nothing of the first account's reaches the second's session")
     }
 }

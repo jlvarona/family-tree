@@ -8,29 +8,27 @@ import com.moxietech.family_tree.format.DateFormats
 import com.moxietech.family_tree.server.config.AppDatabase
 import java.sql.Connection
 import java.sql.ResultSet
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
 
 object AccountRepository {
 
     private const val INSERT_IF_ABSENT = """
-        insert into account (oidc_issuer, oidc_subject, email, display_name, locale)
-        values (?, ?, ?, ?, ?)
+        insert into account (oidc_issuer, oidc_subject, email, display_name, locale, profile_as_of)
+        values (?, ?, ?, ?, ?, ?)
         on conflict (oidc_issuer, oidc_subject) do nothing
     """
 
-    // Only writes when the provider reports a new address, so ordinary requests stay read-only.
-    private const val REFRESH_EMAIL = """
-        update account set email = ?
-        where oidc_issuer = ? and oidc_subject = ? and email <> ?
-    """
-
     private const val SELECT_BY_IDENTITY = """
-        select id, email, display_name, locale, date_format from account
+        select id, email, display_name, locale, date_format, profile_as_of from account
         where oidc_issuer = ? and oidc_subject = ?
     """
 
+    private const val AUDIT = "insert into account_audit (account_id, field, before_value, after_value) values (?, ?, ?, ?)"
+
     /**
-     * Returns the account bound to [identity], creating it on first login, and
-     * records [email] as the account's current address.
+     * Returns the account bound to [identity], creating it on first login.
      *
      * One READ COMMITTED transaction. Parallel first logins race on
      * `account_oidc_identity_key`: the losing insert waits for the winner, then
@@ -38,32 +36,39 @@ object AccountRepository {
      * the same account. [displayName] and [locale] apply only to a new account.
      * Email never selects an account, and legacy accounts without an identity
      * are never matched (V3, README "Resolving legacy accounts").
+     *
+     * FT-161: [email] and [name] (the token's own `name`, null when it has none, which
+     * changes nothing) become the account's when the token was [issuedAt] later than the
+     * one they were last taken from, so a session still using an older token can't bring
+     * former details back. What changed is audited. Ordinary requests only read: a token
+     * writes once, the first time it is seen.
      */
-    fun getOrCreateByIdentity(identity: OidcIdentity, email: String, displayName: String, locale: Locale): Account =
+    fun getOrCreateByIdentity(
+        identity: OidcIdentity,
+        email: String,
+        displayName: String,
+        locale: Locale,
+        name: String? = null,
+        issuedAt: Instant? = null,
+    ): Account =
         AppDatabase.dataSource.connection.use { connection ->
             connection.transactionIsolation = Connection.TRANSACTION_READ_COMMITTED
             connection.autoCommit = false
             try {
-                connection.prepareStatement(INSERT_IF_ABSENT).use { st ->
-                    st.setString(1, identity.issuer)
-                    st.setString(2, identity.subject)
-                    st.setString(3, email)
-                    st.setString(4, displayName)
-                    st.setString(5, locale.name.lowercase())
-                    st.executeUpdate()
+                val stored = connection.byIdentity(identity, lock = false) ?: run {
+                    connection.prepareStatement(INSERT_IF_ABSENT).use { st ->
+                        st.setString(1, identity.issuer)
+                        st.setString(2, identity.subject)
+                        st.setString(3, email)
+                        st.setString(4, displayName)
+                        st.setString(5, locale.name.lowercase())
+                        st.setObject(6, issuedAt?.atOffset(ZoneOffset.UTC))
+                        st.executeUpdate()
+                    }
+                    connection.byIdentity(identity, lock = false)
+                        ?: error("Account for an OIDC identity was just ensured but cannot be read back")
                 }
-                connection.prepareStatement(REFRESH_EMAIL).use { st ->
-                    st.setString(1, email)
-                    st.setString(2, identity.issuer)
-                    st.setString(3, identity.subject)
-                    st.setString(4, email)
-                    st.executeUpdate()
-                }
-                val account = connection.prepareStatement(SELECT_BY_IDENTITY).use { st ->
-                    st.setString(1, identity.issuer)
-                    st.setString(2, identity.subject)
-                    st.executeQuery().use { rs -> if (rs.next()) rs.toAccount() else null }
-                } ?: error("Account for an OIDC identity was just ensured but cannot be read back")
+                val account = if (issuedAt != null && stored.isOlderThan(issuedAt)) connection.takeProfile(identity, email, name, issuedAt) else stored.account
                 connection.commit()
                 account
             } catch (e: Throwable) {
@@ -71,6 +76,50 @@ object AccountRepository {
                 throw e
             }
         }
+
+    /** An account with when the token its details come from was issued. */
+    private class Stored(val account: Account, val profileAsOf: Instant?) {
+        fun isOlderThan(issuedAt: Instant) = profileAsOf == null || profileAsOf < issuedAt
+    }
+
+    private fun Connection.byIdentity(identity: OidcIdentity, lock: Boolean): Stored? =
+        prepareStatement(SELECT_BY_IDENTITY + if (lock) " for no key update" else "").use { st ->
+            st.setString(1, identity.issuer)
+            st.setString(2, identity.subject)
+            st.executeQuery().use { rs ->
+                if (rs.next()) Stored(rs.toAccount(), rs.getObject("profile_as_of", OffsetDateTime::class.java)?.toInstant()) else null
+            }
+        }
+
+    /** FT-161: with the row locked, as a newer token may have been taken since it was read. */
+    private fun Connection.takeProfile(identity: OidcIdentity, email: String, name: String?, issuedAt: Instant): Account {
+        val stored = byIdentity(identity, lock = true) ?: error("An account's OIDC identity never changes")
+        val before = stored.account
+        if (!stored.isOlderThan(issuedAt)) return before
+        val after = before.copy(email = email, displayName = name ?: before.displayName)
+        val id = java.util.UUID.fromString(before.id.value)
+        prepareStatement("update account set email = ?, display_name = ?, profile_as_of = ? where id = ?").use { st ->
+            st.setString(1, after.email)
+            st.setString(2, after.displayName)
+            st.setObject(3, issuedAt.atOffset(ZoneOffset.UTC))
+            st.setObject(4, id)
+            st.executeUpdate()
+        }
+        audit(id, "email", before.email, after.email)
+        audit(id, "displayName", before.displayName, after.displayName)
+        return after
+    }
+
+    private fun Connection.audit(account: java.util.UUID, field: String, before: String, after: String) {
+        if (before == after) return
+        prepareStatement(AUDIT).use { st ->
+            st.setObject(1, account)
+            st.setString(2, field)
+            st.setString(3, before)
+            st.setString(4, after)
+            st.executeUpdate()
+        }
+    }
 
     /**
      * FT-141: sets [account]'s own date format and audits the change in `account_audit`, in one
@@ -96,14 +145,7 @@ object AccountRepository {
                     st.setObject(2, id)
                     st.executeUpdate()
                 }
-                connection.prepareStatement(
-                    "insert into account_audit (account_id, field, before_value, after_value) values (?, 'dateFormat', ?, ?)",
-                ).use { st ->
-                    st.setObject(1, id)
-                    st.setString(2, before.dateFormat.name)
-                    st.setString(3, format.name)
-                    st.executeUpdate()
-                }
+                connection.audit(id, "dateFormat", before.dateFormat.name, format.name)
                 connection.commit()
                 before.copy(dateFormat = format)
             } catch (e: Throwable) {
