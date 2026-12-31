@@ -51,10 +51,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moxietech.family_tree.api.AccountDto
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.auth.AccountAction
 import com.moxietech.family_tree.format.DateDisplay
 import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.format.DateFormats
+import com.moxietech.family_tree.state.AccountMessage
 import com.moxietech.family_tree.state.AppState
 import com.moxietech.family_tree.state.FamilyTreeController
 import com.moxietech.family_tree.state.Loadable
@@ -78,9 +79,17 @@ import family_tree.app.shared.generated.resources.password_change_note
 import family_tree.app.shared.generated.resources.password_change_offline
 import family_tree.app.shared.generated.resources.password_change_opening
 import family_tree.app.shared.generated.resources.password_changed
+import family_tree.app.shared.generated.resources.profile_checking
+import family_tree.app.shared.generated.resources.profile_confirmed
+import family_tree.app.shared.generated.resources.profile_edit
+import family_tree.app.shared.generated.resources.profile_edit_note
+import family_tree.app.shared.generated.resources.profile_edit_offline
+import family_tree.app.shared.generated.resources.profile_unconfirmed
+import family_tree.app.shared.generated.resources.retry
 import family_tree.app.shared.generated.resources.settings
 import family_tree.app.shared.generated.resources.settings_back
 import family_tree.app.shared.generated.resources.settings_email
+import family_tree.app.shared.generated.resources.settings_email_unverified
 import family_tree.app.shared.generated.resources.settings_name
 import family_tree.app.shared.generated.resources.settings_profile
 import family_tree.app.shared.generated.resources.settings_security
@@ -161,7 +170,7 @@ internal fun SettingsScreen(state: AppState, controller: FamilyTreeController) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() })
         }
         HorizontalDivider(color = Palette.border)
-        PasswordChangeMessage(state.passwordChange)
+        AccountActionMessage(state.accountMessage, retry = state.account is Loadable.Ready, controller)
         when (val account = state.account) {
             Loadable.Loading -> LoadingPane(Modifier.announced(stringResource(Res.string.loading)))
             is Loadable.Failed -> FailurePane(
@@ -177,8 +186,8 @@ internal fun SettingsScreen(state: AppState, controller: FamilyTreeController) {
                     Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = screenPadding(), vertical = 16.dp).widthIn(max = 640.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    ProfileSection(account.value)
-                    SecuritySection(offline = account.savedAt != null, state.passwordChangeStarting, controller)
+                    ProfileSection(account.value, offline = account.savedAt != null, state.accountActionStarting, controller)
+                    SecuritySection(offline = account.savedAt != null, state.accountActionStarting, controller)
                     DateFormatSection(account.value, offline = account.savedAt != null, state, controller)
                 }
                 VerticalScrollIndicator(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -192,11 +201,17 @@ private fun SectionTitle(text: StringResource) =
     Text(stringResource(text), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.semantics { heading() })
 
 @Composable
-private fun ProfileSection(account: AccountDto) {
+private fun ProfileSection(account: AccountDto, offline: Boolean, starting: AccountAction?, controller: FamilyTreeController) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(Res.string.settings_profile)
         ProfileValue(Res.string.settings_name, account.displayName)
         ProfileValue(Res.string.settings_email, account.email)
+        // FT-161: said only when the sign-in says so; an address is never called verified here.
+        if (account.emailVerified == false) Text(stringResource(Res.string.settings_email_unverified), color = Palette.accent, fontSize = 13.sp)
+        AccountActionButton(
+            AccountAction.EDIT_PROFILE, Res.string.profile_edit, Res.string.profile_edit_note,
+            offlineNote = Res.string.profile_edit_offline.takeIf { offline }, starting, controller,
+        )
     }
 }
 
@@ -211,33 +226,64 @@ private fun ProfileValue(label: StringResource, value: String) {
 
 /** FT-160: the way to Keycloak's password change; no password is ever typed here. */
 @Composable
-private fun SecuritySection(offline: Boolean, starting: Boolean, controller: FamilyTreeController) {
+private fun SecuritySection(offline: Boolean, starting: AccountAction?, controller: FamilyTreeController) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SectionTitle(Res.string.settings_security)
-        if (offline) Text(stringResource(Res.string.password_change_offline), color = Palette.accent)
-        Text(stringResource(Res.string.password_change_note), color = Palette.muted, fontSize = 13.sp)
-        // Not disabled while it opens, which would take the keyboard focus from it; the controller starts one at a time.
-        OutlinedButton(onClick = controller::changePassword) { Text(stringResource(Res.string.password_change)) }
-        if (starting) {
-            val opening = stringResource(Res.string.password_change_opening)
-            Text(opening, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.announced(opening))
-        }
+        AccountActionButton(
+            AccountAction.CHANGE_PASSWORD, Res.string.password_change, Res.string.password_change_note,
+            offlineNote = Res.string.password_change_offline.takeIf { offline }, starting, controller,
+        )
     }
 }
 
-/** FT-160: how the password change ended, over the scrolled part, so it is in sight also when the account couldn't be loaded. */
+/** What Keycloak's page for [action] is for, the way to it, and that it is opening. */
 @Composable
-private fun PasswordChangeMessage(outcome: PasswordChangeOutcome?) {
-    val message = when (outcome) {
-        PasswordChangeOutcome.CHANGED -> stringResource(Res.string.password_changed)
-        PasswordChangeOutcome.FAILED -> stringResource(Res.string.error_try_again)
-        PasswordChangeOutcome.CANCELLED, null -> return
+private fun AccountActionButton(
+    action: AccountAction,
+    label: StringResource,
+    note: StringResource,
+    offlineNote: StringResource?,
+    starting: AccountAction?,
+    controller: FamilyTreeController,
+) {
+    if (offlineNote != null) Text(stringResource(offlineNote), color = Palette.accent)
+    Text(stringResource(note), color = Palette.muted, fontSize = 13.sp)
+    // Not disabled while it opens, which would take the keyboard focus from it; the controller starts one at a time.
+    OutlinedButton(onClick = { controller.openAccountAction(action) }) { Text(stringResource(label)) }
+    if (starting == action) {
+        val opening = stringResource(Res.string.password_change_opening)
+        Text(opening, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.announced(opening))
     }
-    Text(
-        message,
-        color = if (outcome == PasswordChangeOutcome.FAILED) MaterialTheme.colorScheme.error else Palette.accent,
-        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).announced(message).padding(horizontal = screenPadding(), vertical = 12.dp),
-    )
+}
+
+/**
+ * FT-160: how an account action ended, over the scrolled part, so it is in sight also when the
+ * account couldn't be loaded; that failure then has its own *Try again* ([retry] false).
+ */
+@Composable
+private fun AccountActionMessage(shown: AccountMessage?, retry: Boolean, controller: FamilyTreeController) {
+    val message = when (shown) {
+        AccountMessage.PASSWORD_CHANGED -> stringResource(Res.string.password_changed)
+        AccountMessage.PROFILE_CHECKING -> stringResource(Res.string.profile_checking)
+        AccountMessage.PROFILE_CONFIRMED -> stringResource(Res.string.profile_confirmed)
+        AccountMessage.PROFILE_UNCONFIRMED -> stringResource(Res.string.profile_unconfirmed)
+        AccountMessage.FAILED -> stringResource(Res.string.error_try_again)
+        null -> return
+    }
+    Row(
+        Modifier.fillMaxWidth().background(Palette.noticeBackground).padding(horizontal = screenPadding(), vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            message,
+            color = if (shown == AccountMessage.FAILED) MaterialTheme.colorScheme.error else Palette.accent,
+            modifier = Modifier.weight(1f).announced(message).padding(vertical = 8.dp),
+        )
+        if (shown == AccountMessage.PROFILE_UNCONFIRMED && retry) {
+            TextButton(onClick = { controller.confirmProfile() }) { Text(stringResource(Res.string.retry)) }
+        }
+    }
 }
 
 /**
@@ -285,7 +331,7 @@ private fun DateFormatSection(account: AccountDto, offline: Boolean, state: AppS
         if (state.dateFormatSaving) Text(stringResource(Res.string.date_format_saving), color = Palette.muted, fontSize = 13.sp)
         state.dateFormatError?.let {
             val message = stringResource(Res.string.date_format_error)
-            Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.announced(message))
+            Text(message, color = MaterialTheme.colorScheme.error, modifier = Modifier.revealOnChange(it).announced(message))
         }
         Text(stringResource(Res.string.date_format_note), color = Palette.muted, fontSize = 13.sp)
     }

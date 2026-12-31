@@ -551,6 +551,13 @@
     <string name="settings_name">Name</string>
     <string name="settings_email">Email</string>
     <string name="settings_security">Security</string>
+    <string name="settings_email_unverified">This email address isn’t verified yet.</string>
+    <string name="profile_edit">Edit profile</string>
+    <string name="profile_edit_note">You change your name and email on the sign-in page, then come back here. If you can’t change one of them there, ask your administrator.</string>
+    <string name="profile_edit_offline">Connect to the internet to edit your profile.</string>
+    <string name="profile_checking">Getting your latest details…</string>
+    <string name="profile_confirmed">Your profile is up to date.</string>
+    <string name="profile_unconfirmed">We couldn’t confirm your latest details, please try again.</string>
     <string name="password_change">Change password</string>
     <string name="password_change_note">You change it on the sign-in page, then come back here.</string>
     <string name="password_change_offline">Connect to the internet to change your password.</string>

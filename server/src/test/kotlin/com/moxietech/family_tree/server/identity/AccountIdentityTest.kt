@@ -4,6 +4,9 @@ import kotlinx.serialization.json.Json
 import com.moxietech.family_tree.api.AccountDto
 import io.ktor.http.contentType
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.client.request.header
+import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.request.put
 import com.moxietech.family_tree.domain.Locale
@@ -84,6 +87,121 @@ class AccountIdentityTest {
 
     /** A Keycloak-shaped access token for [subject], currently using [email]. */
     private fun token(subject: String, email: String) = jwks.accessToken(ISSUER, email = email) { withSubject(subject) }
+
+    /** FT-161: one issued [secondsAgo], with the person's name and whether the address is verified. */
+    private fun profileToken(subject: String, email: String, name: String?, secondsAgo: Long, verified: Boolean = true) =
+        profileToken(subject, email, name, java.time.Instant.now().minusSeconds(secondsAgo), verified)
+
+    private fun profileToken(subject: String, email: String, name: String?, issuedAt: java.time.Instant, verified: Boolean = true) =
+        jwks.accessToken(ISSUER, email = email) {
+            withSubject(subject)
+            withIssuedAt(issuedAt)
+            withClaim("email_verified", verified)
+            if (name != null) withClaim("name", name)
+        }
+
+    private fun auditRows(accountId: String): String? = dataSource.query(
+        "select string_agg(field || ':' || before_value || '>' || after_value, ' ' order by at, field) from account_audit where account_id = ?",
+        java.util.UUID.fromString(accountId),
+    )
+
+    @Test
+    fun `a new name and address replace the stored ones and nothing else`() = testApplication {
+        application { module(settings) }
+        val old = profileToken("ft161-ana", "ana@old.example", "Ana Old", secondsAgo = 100)
+        val account = client.me(old)
+        assertEquals(listOf("Ana Old", "ana@old.example", "true"), listOf(account.displayName, account.email, "${account.emailVerified}"))
+        client.setDateFormat(old, """{"dateFormat":"MONTH_NAME"}""")
+        val tree = client.createTree(old, "Ana family")
+        val treeId = java.util.UUID.fromString(tree.id)
+        val person = client.post("/api/v1/trees/${tree.id}/people") {
+            header(HttpHeaders.Authorization, "Bearer $old")
+            contentType(ContentType.Application.Json)
+            setBody("""{"givenNames":"Ana","surnamePaternal":"Linked","sex":"FEMALE","isLiving":true}""")
+        }
+        assertEquals(HttpStatusCode.Created, person.status, person.bodyAsText())
+        dataSource.connection.use { it.createStatement().executeUpdate("update membership set person_id = (select id from person where tree_id = '$treeId') where tree_id = '$treeId'") }
+        fun linked() = dataSource.query("select m::text || p::text from membership m join person p on p.id = m.person_id where m.tree_id = ?", treeId)
+        val access = linked()
+
+        val changed = client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 50, verified = false))
+        assertEquals(account.copy(displayName = "Ana New", email = "ana@new.example", dateFormat = "MONTH_NAME", emailVerified = false), changed)
+        assertEquals(true, changed.matchesSignIn)
+        assertEquals("dateFormat:AUTO>MONTH_NAME displayName:Ana Old>Ana New email:ana@old.example>ana@new.example", auditRows(account.id))
+
+        // A session that still has its older token neither brings the old details back nor vouches for the new address.
+        assertEquals(changed.copy(matchesSignIn = false), client.me(old))
+        assertEquals(listOf(tree.id), client.treeIds(old))
+        assertTrue(access != null && access == linked(), "the membership and the linked person stay as they were")
+        assertEquals(changed.copy(dateFormat = "AUTO", matchesSignIn = false), Json.decodeFromString<AccountDto>(client.setDateFormat(old, """{"dateFormat":"AUTO"}""").bodyAsText()))
+
+        // Back to the former details on purpose: a token in between that arrives last changes nothing.
+        val back = client.me(profileToken("ft161-ana", "ana@old.example", "Ana Old", secondsAgo = 10))
+        assertEquals("Ana Old" to "ana@old.example", back.displayName to back.email)
+        assertEquals(back, client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 30)).copy(emailVerified = true, matchesSignIn = true))
+        // Nor when the newest token brought no change of its own.
+        client.me(profileToken("ft161-ana", "ana@old.example", "Ana Old", secondsAgo = 4))
+        client.me(profileToken("ft161-ana", "ana@new.example", "Ana New", secondsAgo = 6))
+        assertEquals("Ana Old", client.me(old).displayName)
+    }
+
+    @Test
+    fun `an account from before profile times takes the next token and a token without a name keeps the stored one`() = testApplication {
+        application { module(settings) }
+        val identity = OidcIdentity(ISSUER, "ft161-before")
+        val id = AccountRepository.getOrCreateByIdentity(identity, "before@example.com", "Copied Once", Locale.EN).id.value
+        assertEquals(null, dataSource.query("select profile_as_of from account where id = ?", java.util.UUID.fromString(id)))
+        assertEquals("Copied Once", client.me(profileToken("ft161-before", "before@example.com", null, secondsAgo = 30)).displayName)
+        assertEquals("Corrected", client.me(profileToken("ft161-before", "before@example.com", "Corrected", secondsAgo = 20)).displayName)
+        assertEquals("Corrected", client.me(profileToken("ft161-before", "before@example.com", "  ", secondsAgo = 10)).displayName)
+    }
+
+    /** PR #109 review: a token's time is in whole seconds, so nothing says which of the two is newer. */
+    @Test
+    fun `tokens of one second that disagree keep the first and tell the other's caller, whose next token settles it`() = testApplication {
+        application { module(settings) }
+        val second = java.time.Instant.now().minusSeconds(50)
+        for (editFirst in listOf(false, true)) {
+            val subject = "ft161-same-$editFirst"
+            val former = profileToken(subject, "$subject@old.example", "Former", second)
+            val edited = profileToken(subject, "$subject@new.example", "Edited", second)
+            val (first, other) = if (editFirst) edited to former else former to edited
+            val stored = client.me(first)
+            assertEquals(true, stored.matchesSignIn)
+            repeat(2) { assertEquals(stored.copy(emailVerified = false, matchesSignIn = false), client.me(other)) }
+
+            val renewed = client.me(profileToken(subject, "$subject@new.example", "Edited", second.plusSeconds(1)))
+            assertEquals(listOf(stored.id, "Edited", "$subject@new.example", true), listOf(renewed.id, renewed.displayName, renewed.email, renewed.matchesSignIn))
+            assertEquals("Edited", client.me(former).displayName)
+        }
+    }
+
+    @Test
+    fun `an older token waiting for a newer one's change leaves it alone`() {
+        val identity = OidcIdentity(ISSUER, "ft161-race")
+        val start = java.time.Instant.now().minusSeconds(100)
+        fun login(name: String, second: Long) =
+            AccountRepository.getOrCreateByIdentity(identity, "race@example.com", name, Locale.EN, name, start.plusSeconds(second))
+        val id = java.util.UUID.fromString(login("First", 0).id.value)
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            dataSource.connection.use { newer ->
+                newer.autoCommit = false
+                newer.prepareStatement("update account set display_name = 'Newest', profile_as_of = ? where id = ?").use {
+                    it.setObject(1, start.plusSeconds(20).atOffset(java.time.ZoneOffset.UTC)); it.setObject(2, id); it.executeUpdate()
+                }
+                val older = pool.submit<String> { login("Older", 10).displayName }
+                val blocked = "select count(*) from pg_stat_activity where wait_event_type = 'Lock' and query like '%for no key update%' and pid <> pg_backend_pid()"
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20)
+                while (dataSource.query(blocked) == "0") check(System.nanoTime() < deadline && !older.isDone) { "the older login never waited" }
+                newer.commit()
+                assertEquals("Newest", older.get(20, TimeUnit.SECONDS))
+            }
+            assertEquals("Newest", dataSource.query("select display_name from account where id = ?", id))
+        } finally {
+            pool.shutdownNow()
+        }
+    }
 
     @Test
     fun `parallel first requests through the route create one account`() = testApplication {
@@ -185,7 +303,7 @@ class AccountIdentityTest {
     @Test
     fun `an email change keeps the account ID and tree access`() = testApplication {
         application { module(settings) }
-        val before = token("alice-subject", "alice@old.example")
+        val before = profileToken("alice-subject", "alice@old.example", null, secondsAgo = 60)
         val account = client.me(before)
         val tree = client.createTree(before, "Alice family")
 
@@ -207,7 +325,7 @@ class AccountIdentityTest {
     @Test
     fun `a different subject using a former or current email inherits nothing`() = testApplication {
         application { module(settings) }
-        val bobOld = token("bob-subject", "bob@example.com")
+        val bobOld = profileToken("bob-subject", "bob@example.com", null, secondsAgo = 60)
         val bob = client.me(bobOld)
         val tree = client.createTree(bobOld, "Bob family")
         val bobNew = token("bob-subject", "bob@new.example")

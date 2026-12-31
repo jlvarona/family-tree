@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**109 stories** · **Done (78)** · **In progress (1)** · **To do (19)** · **Blocked (2)** · **Draft (9)**
+**109 stories** · **Done (79)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -91,7 +91,7 @@
 | — | [FT-157](#ft-157--bloodline-view-on-the-tree) | Bloodline view on the tree | E2 | P2 | Done |
 | — | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | Done |
 | — | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | Done |
-| 31 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
+| — | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | Done |
 | 32 | [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) | Browse family anniversaries on a calendar | E6 | P2 | To do |
 | 33 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
 | 34 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
@@ -127,6 +127,39 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 ## Session history
 
 Entries appear newest first. The backlog and database design are maintained in place.
+
+## 2026-12-31 — FT-161 Edit my account name and email
+
+Status: done; server and client. Migration V19; `AccountDto.emailVerified` and `matchesSignIn` added; no realm change.
+
+- **Settings → Profile → Edit profile** opens Keycloak's own form for the name and email, the way *Change password*
+  does. A line beside it says what to do about a detail that can't be changed there.
+- **Coming back.** Settings and the header show the new details, and Settings says the profile is up to date. A new
+  address is marked as not verified until Keycloak says otherwise. Cancelling says nothing.
+- **When they can't be read again**, Settings says the latest details couldn't be confirmed. *Try again* only reads
+  them; the edit is never sent twice. The message is still there when Settings is opened again.
+- **On the server** the name now follows the sign-in too, not only the address, so accounts whose name was copied
+  once catch up at their next request. A token issued before the stored details never changes them, so another
+  session can't bring the former ones back. Account, preferences, memberships and linked person stay as they are.
+- **PR #109 review.** Token times are whole seconds: when another session's token of the same second had already been
+  read, Settings confirmed the former details. The server now says when the details aren't the caller's sign-in's;
+  the app then renews and reads once more a second later, and otherwise says they couldn't be confirmed. On the apps, a
+  date format saved while the edited profile was being read no longer leaves the former profile in the offline copy.
+  Second round: *Try again* on the offline banner, answered from the saved copy during that read, no longer keeps the
+  new details off the screen while Settings confirms them; and a server that doesn't say whether the details match
+  the sign-in (one from before this story) confirms nothing.
+- **Also fixed:** the date format's "couldn't be saved" message is scrolled into view; it could appear out of sight.
+- **For administrators:** the production realm sends no mail, so a changed address stays unverified until someone
+  verifies it there, and *Verify email* needs a mail server first (`.railway/README.md`).
+- **Defaults, not user decisions:** see the decisions table.
+- **Verification.** Server tests of newer, older and racing tokens and a linked member; session, controller, offline and
+  rendered Settings tests; those for late answers and equal times fail with their guards removed. The live Keycloak suite (seven tests)
+  cancels, is refused a taken address, saves, and reads the account with old, renewed and fresh tokens. The web build
+  with the real API, PostgreSQL 16 and a disposable Keycloak 26.7.1, in headless Chromium: cancel, save both,
+  API out of reach and *Try again*, reload, and signing in with the new address. That walkthrough came before the review
+  fixes. Suites: server 326, core 166, shared client JVM 751, JS and Wasm 512 each, Android host 522. The Android debug build passes and the shared
+  iOS code compiles.
+- **Not verified:** an Android or iOS device, a real screen reader and the production realm.
 
 ## 2026-12-31 — Plan the family anniversary calendar
 
@@ -5258,7 +5291,7 @@ open at that time and proposes acceptance criteria for thirteen placeholders.
 
 **Delivery order**
 
-FT-161 closes E13’s scheduled work at #31. The [family anniversary calendar](#ft-162--browse-family-anniversaries-on-a-calendar)
+FT-161 closed E13’s scheduled work (done 2026-12-31). The [family anniversary calendar](#ft-162--browse-family-anniversaries-on-a-calendar)
 follows at #32. GEDCOM preview, new tree and merge are #33–#35, before FT-030 (#36).
 FT-118 keeps #25 but is blocked on a Mac. Its device work is
 explicitly deferred, so it does not prevent the web/Android FT-121 walkthrough or
@@ -5298,7 +5331,7 @@ until their stories identify a concrete need.
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 and FT-155 done, FT-154 is #23 |
-| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 (2026-12-29) and FT-160 (2026-12-31) done; FT-161 at #31 before FT-162. FT-159 deferred. |
+| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 (2026-12-29), FT-160 and FT-161 (2026-12-31) done. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -8020,7 +8053,7 @@ before they join a tree. The app always uses light colors.
 
 [Settings and date format](#ft-158--open-settings-from-the-account-menu) and
 [password change](#ft-160--change-my-password-from-settings) are done. Profile
-editing follows at #31, before the family anniversary calendar (FT-162).
+editing (FT-161, done) came before the family anniversary calendar (FT-162).
 The app keeps its current light theme. Appearance controls are deferred
 and do not block any of these stories.
 
@@ -8119,7 +8152,7 @@ The existing *Show dates* toggle stays with the tree.
 #### FT-161 — Edit my account name and email through Keycloak
 
 - **Priority** P2
-- **Status** To do · #31 · E13
+- **Status** Done · E13 (2026-12-31, [session entry](#2026-12-31--ft-161-edit-my-account-name-and-email))
 - **Depends on** FT-158, FT-003 (Keycloak identity)
 - **Story** As a returning user, I want to correct my account name and email, so I can keep my contact details current without losing access to my trees.
 
@@ -8167,7 +8200,8 @@ migration in `server/src/main/kotlin/db/migration`, found by Flyway on the class
 [`V15__account_date_format.sql`](../server/src/main/resources/db/migration/V15__account_date_format.sql) (FT-141),
 [`V16__person_save_requests.sql`](../server/src/main/resources/db/migration/V16__person_save_requests.sql) (FT-132),
 [`V17__per_parent_relationships.sql`](../server/src/main/resources/db/migration/V17__per_parent_relationships.sql) (FT-112),
-[`V18__combined_relationship_proposals.sql`](../server/src/main/resources/db/migration/V18__combined_relationship_proposals.sql) (FT-122).
+[`V18__combined_relationship_proposals.sql`](../server/src/main/resources/db/migration/V18__combined_relationship_proposals.sql) (FT-122),
+[`V19__account_profile_as_of.sql`](../server/src/main/resources/db/migration/V19__account_profile_as_of.sql) (FT-161).
 
 ### Entity-relationship diagram
 
@@ -8181,6 +8215,7 @@ erDiagram
         text display_name
         text locale
         text date_format
+        timestamptz profile_as_of
         timestamptz created_at
     }
     ACCOUNT_AUDIT {
@@ -8416,8 +8451,10 @@ erDiagram
 **`account`** — a login; *not* tenant-scoped (one person can belong to many trees).
 Identified by `(oidc_issuer, oidc_subject)` (V3): unique as a pair, both or neither
 set, and immutable once set (trigger `account_identity_immutable`). Both are null only
-on legacy accounts awaiting resolution, which no request can reach. `email` is
-profile data refreshed from the token, *not* unique since V3. `locale` is constrained
+on legacy accounts awaiting resolution, which no request can reach. `email` and
+`display_name` are profile data refreshed from the token, the address *not* unique since V3.
+`profile_as_of` (V19, FT-161) is the issue time of the token they came from; only a later
+one changes them (null, for accounts from before V19: the next token does). `locale` is constrained
 to `en`/`es`. `date_format` (V15, FT-141) is the account's `DateFormat`: `AUTO` (default:
 the platform locale decides), `DAY_MONTH_YEAR`, `MONTH_DAY_YEAR`, `YEAR_MONTH_DAY` or
 `MONTH_NAME`.
@@ -8425,7 +8462,7 @@ the platform locale decides), `DAY_MONTH_YEAR`, `MONTH_DAY_YEAR`, `YEAR_MONTH_DA
 **`account_audit`** (V15, FT-141) — the account's own changes, which can't go in the
 tree-scoped `audit_log` (an account belongs to no tree): `account_id → account`, the
 `field`, `before_value`, `after_value` and `at`. Immutable and append-only, written in the
-change's transaction; today only `dateFormat`.
+change's transaction; `dateFormat` and, since FT-161, `displayName` and `email`.
 
 **`account_identity_resolution`** (V3) — one row per legacy account an operator bound
 with `resolve_legacy_account`: the identity, the evidence for the mapping, the

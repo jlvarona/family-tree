@@ -23,7 +23,9 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionOutcome
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.UrlParts
@@ -54,6 +56,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -148,7 +151,7 @@ class FamilyTreeController(
             }
         }
         scope.launch { session.state.collect { onAuth(it) } }
-        scope.launch { session.passwordChange.collect { showPasswordChange() } }
+        scope.launch { session.accountAction.collect { showAccountAction() } }
         scope.launch { session.start() }
     }
 
@@ -300,7 +303,7 @@ class FamilyTreeController(
     fun refresh() {
         val current = _state.value
         if (current.auth !is AuthState.SignedIn) return
-        loadAccount()
+        reloadAccount()
         // FT-158: over Settings only what Settings shows is read again. Reading the page under it
         // would take its forms away while it loads, and what was typed in them.
         if (current.settingsOpen) return
@@ -322,12 +325,20 @@ class FamilyTreeController(
         dateFormatChanges++
         // FT-158: an account from the offline copy stays marked as one until the server answers.
         _state.update { it.copy(account = ready.copy(value = current.copy(dateFormat = format.name)), dateFormatSaving = true, dateFormatError = null) }
+        val shownRead = accountShown
         inSession { owner ->
             try {
                 val saved = api.updateDateFormat(format.name)
                 // PR #53 review: advanced again on completion, so a read begun while this was pending is stale too.
                 dateFormatChanges++
-                applyIf(owner) { it.copy(account = Loadable.Ready(saved), dateFormatSaving = false) }
+                applyIf(owner) { state ->
+                    // FT-161: details read since the change was sent are newer than those in its answer.
+                    val newer = (state.account as? Loadable.Ready)?.takeIf { accountShown != shownRead && it.value.id == saved.id }
+                    state.copy(
+                        account = newer?.copy(value = newer.value.copy(dateFormat = saved.dateFormat)) ?: Loadable.Ready(saved),
+                        dateFormatSaving = false,
+                    )
+                }
             } catch (t: Throwable) {
                 val e = t.asApiFailure()
                 dateFormatChanges++
@@ -358,37 +369,96 @@ class FamilyTreeController(
     fun closeAccountMenu() = _state.update { it.copy(accountMenuOpen = false) }
 
     /** FT-158: the menu's *Settings*: the menu closes and the screen opens over the page, which keeps its state. */
-    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = null) }
+    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, accountMessage = it.accountMessage?.takeIf(AccountMessage::lasts)) }
 
     /** FT-158: Back or Escape: the page under Settings is shown again as it was left; a message read here goes. */
-    fun closeSettings() = _state.update { it.withoutSettings().copy(dateFormatError = null, passwordChange = null) }
+    fun closeSettings() = _state.update { it.withoutSettings().copy(dateFormatError = null, accountMessage = it.accountMessage?.takeIf(AccountMessage::lasts)) }
 
     /**
-     * FT-160: Settings' *Change password*: Keycloak's own form, in the browser that signs in. The
+     * FT-160, FT-161: Settings' *Change password* and *Edit profile*: Keycloak's own form, in the browser that signs in. The
      * page and its drafts stay as they are on the apps; the web asks before leaving a changed one.
      * Settings closed before the browser opens calls it off for good, also if it is opened again.
      */
-    fun changePassword() {
+    fun openAccountAction(action: AccountAction) {
         val current = _state.value
-        if (current.auth !is AuthState.SignedIn || current.passwordChangeStarting) return
-        val request = ++passwordRequest
-        val wanted = { _state.value.passwordChangeStarting && passwordRequest == request }
-        _state.update { it.copy(passwordChangeStarting = true, passwordChange = null) }
+        if (current.auth !is AuthState.SignedIn || current.accountActionStarting != null) return
+        val request = ++actionRequest
+        val wanted = { _state.value.accountActionStarting != null && actionRequest == request }
+        _state.update { it.copy(accountActionStarting = action, accountMessage = null) }
         inSession { owner ->
-            val started = session.changePassword(current.route.toFragment(), wanted)
-            if (wanted()) applyIf(owner) { it.copy(passwordChangeStarting = false, passwordChange = if (started) it.passwordChange else PasswordChangeOutcome.FAILED) }
+            val started = session.openAccountAction(action, current.route.toFragment(), wanted)
+            if (wanted()) applyIf(owner) { it.copy(accountActionStarting = null, accountMessage = if (started) it.accountMessage else AccountMessage.FAILED) }
         }
     }
 
-    /** Tells the latest [changePassword] from one called off and still waiting. */
-    private var passwordRequest = 0L
+    /** Tells the latest [openAccountAction] from one called off and still waiting. */
+    private var actionRequest = 0L
 
     /** FT-160: back from Keycloak, in either order with the session's own state: Settings says how it ended. */
-    private fun showPasswordChange() {
+    private fun showAccountAction() {
         if (subject == null || _state.value.auth !is AuthState.SignedIn) return
-        val outcome = session.passwordChange.value ?: return
-        session.passwordChangeShown()
-        _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = outcome) }
+        val (action, outcome) = session.accountAction.value ?: return
+        session.accountActionShown()
+        _state.update {
+            val message = when (outcome) {
+                AccountActionOutcome.FAILED -> AccountMessage.FAILED
+                AccountActionOutcome.CHANGED -> if (action == AccountAction.CHANGE_PASSWORD) AccountMessage.PASSWORD_CHANGED else null
+                AccountActionOutcome.CANCELLED, AccountActionOutcome.UNCONFIRMED -> null
+            }
+            it.copy(accountMenuOpen = false, settingsOpen = true, accountMessage = message)
+        }
+        if (action != AccountAction.EDIT_PROFILE) return
+        when (outcome) {
+            // The sign-in the browser came back with already has the new details.
+            AccountActionOutcome.CHANGED -> confirmProfile(renewed = true)
+            AccountActionOutcome.UNCONFIRMED -> confirmProfile()
+            // Left before the end: nothing more to say, but an edit saved by then shows.
+            AccountActionOutcome.CANCELLED, AccountActionOutcome.FAILED -> inSession { owner -> readLatestAccount(owner) }
+        }
+    }
+
+    /**
+     * FT-161: reads the account again after a profile edit and says whether what Settings shows
+     * is the latest. Its *Try again* only reads: the edit itself is never sent again. The server
+     * takes the details from the access token, so a new one is fetched first unless [renewed].
+     */
+    fun confirmProfile(renewed: Boolean = false) {
+        if (_state.value.auth !is AuthState.SignedIn || _state.value.accountMessage == AccountMessage.PROFILE_CHECKING) return
+        val check = ++profileChecks
+        _state.update { it.copy(accountMessage = AccountMessage.PROFILE_CHECKING) }
+        inSession { owner ->
+            val read = readLatestAccount(owner, renewed)
+            applyIf(owner) {
+                if (it.accountMessage != AccountMessage.PROFILE_CHECKING || check != profileChecks) return@applyIf it
+                // Only of what is on screen, and only when the server says it is what this sign-in has: not an
+                // offline copy, nor an answer that doesn't say (a server from before FT-161 keeps the former name).
+                val shown = it.account as? Loadable.Ready
+                val confirmed = read is Loadable.Ready && read.savedAt == null &&
+                    shown != null && shown.savedAt == null && shown.value.matchesSignIn == true
+                it.copy(accountMessage = if (confirmed) AccountMessage.PROFILE_CONFIRMED else AccountMessage.PROFILE_UNCONFIRMED)
+            }
+        }
+    }
+
+    /**
+     * The account read with a new access token ([renewed] when it is one already); null if there is
+     * none. Tokens tell their time in whole seconds, so the server may already hold the former details
+     * from another session's token of the same second: one more, from a later second, settles it.
+     */
+    private suspend fun readLatestAccount(owner: CoroutineScope, renewed: Boolean = false): Loadable<AccountDto>? {
+        if (!renewed && !session.renew()) return null
+        val read = readAccount(owner)
+        if ((read as? Loadable.Ready)?.value?.matchesSignIn != false || read.savedAt != null) return read
+        delay(TOKEN_TIME_STEP_MILLIS)
+        return if (session.renew()) readAccount(owner) else null
+    }
+
+    /** Tells the latest [confirmProfile] from one for an earlier edit, still reading. */
+    private var profileChecks = 0L
+
+    /** The account read again on request; details still to be confirmed (FT-161) are confirmed by it. */
+    private fun reloadAccount() {
+        if (_state.value.accountMessage == AccountMessage.PROFILE_UNCONFIRMED) confirmProfile() else loadAccount()
     }
 
     /** FT-158: the header's way to the tree list, which also leaves the menu and Settings. */
@@ -409,7 +479,7 @@ class FamilyTreeController(
     fun retry() {
         val current = _state.value
         val routeTree = treeOf(current.route)
-        if (current.account is Loadable.Failed) loadAccount()
+        if (current.account is Loadable.Failed) reloadAccount()
         if (current.trees is Loadable.Failed) loadTrees()
         current.treeScreen?.takeIf { current.route is Route.Tree }?.let { screen ->
             if (screen.tree is Loadable.Failed || screen.graph is Loadable.Failed) {
@@ -2058,7 +2128,7 @@ class FamilyTreeController(
         if (auth is AuthState.SignedIn) {
             if (auth.subject == subject) {
                 _state.update { it.copy(auth = auth) }
-                showPasswordChange()
+                showAccountAction()
                 return
             }
             resetSession()
@@ -2069,7 +2139,7 @@ class FamilyTreeController(
             _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
             loadAccount()
             showRoute(route)
-            showPasswordChange()
+            showAccountAction()
         } else {
             subject = null
             resetSession()
@@ -2167,9 +2237,25 @@ class FamilyTreeController(
         else -> null
     }
 
-    private fun loadAccount() = inSession { owner ->
+    /** FT-161: the reads of the account asked for, and the latest whose answer from the server was shown: an earlier one's, arriving later, isn't. */
+    private var accountReads = 0L
+    private var accountShown = 0L
+
+    private fun loadAccount() = inSession { owner -> readAccount(owner) }
+
+    private suspend fun readAccount(owner: CoroutineScope): Loadable<AccountDto> {
+        val read = ++accountReads
         val started = dateFormatChanges
+        val shownBefore = accountShown
         val result = load { api.me() }
+        val superseded = when {
+            result !is Loadable.Ready -> read != accountReads
+            // PR #109 review: an offline copy never keeps a server's answer out, whichever was asked for first.
+            result.savedAt != null -> accountShown != shownBefore
+            else -> read < accountShown
+        }
+        if (superseded) return result
+        if (result is Loadable.Ready && result.savedAt == null) accountShown = read
         applyIf(owner) { state ->
             // PR #53 review: a read that began before a date-format change (or while one is saving)
             // keeps the format chosen since; only the change's own answer sets it.
@@ -2190,6 +2276,7 @@ class FamilyTreeController(
         if (isCurrent(owner) && result is Loadable.Ready) {
             _state.value.personScreen?.takeIf { isOnRoute(_state.value.route, it) }?.let { loadPageCitations(it.instance) }
         }
+        return result
     }
 
     /** FT-149: the latest [loadTrees]; a list asked for earlier (before joining a tree) never replaces its answer. */
@@ -2771,6 +2858,9 @@ class FamilyTreeController(
     }
 
     companion object {
+        /** FT-161: after this long a new token is from a later second than one just received. */
+        private const val TOKEN_TIME_STEP_MILLIS = 1000L
+
         /** FT-158: answers that replace an account already shown; any other failure to read it again keeps it. */
         private val REFUSALS = setOf(ApiFailure.SESSION_EXPIRED, ApiFailure.FORBIDDEN, ApiFailure.NOT_FOUND)
 

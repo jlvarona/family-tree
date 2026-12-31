@@ -58,7 +58,9 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionOutcome
+import com.moxietech.family_tree.auth.AccountActionResult
 import com.moxietech.family_tree.auth.SignedOutReason
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.WriteResult
@@ -74,6 +76,7 @@ import com.moxietech.family_tree.tree.CanvasTarget
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -104,16 +107,31 @@ class FamilyTreeControllerTest {
             signInRoutes += returnRoute
         }
 
-        override val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+        override val accountAction = MutableStateFlow<AccountActionResult?>(null)
         val passwordRoutes = mutableListOf<String>()
         var passwordStarts = true
         var passwordGate: CompletableDeferred<Unit>? = null
 
-        override fun passwordChangeShown() {
-            passwordChange.value = null
+        override fun accountActionShown() {
+            accountAction.value = null
         }
 
-        override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean {
+        /** FT-161: new access tokens asked for, and whether Keycloak answers. */
+        var renewals = 0
+        var renews = true
+
+        var onRenew: () -> Unit = {}
+
+        override suspend fun renew(): Boolean = renews.also {
+            renewals++
+            onRenew()
+        }
+
+        fun ended(action: AccountAction, outcome: AccountActionOutcome) {
+            accountAction.value = AccountActionResult(action, outcome)
+        }
+
+        override suspend fun openAccountAction(action: AccountAction, returnRoute: String, wanted: () -> Boolean): Boolean {
             passwordGate?.await()
             if (passwordStarts && wanted()) passwordRoutes += returnRoute
             return passwordStarts
@@ -130,7 +148,7 @@ class FamilyTreeControllerTest {
     }
 
     private class FakeApi : FamilyTreeApi {
-        var account = AccountDto("owner", "owner@example.com", "Owner", "en")
+        var account = AccountDto("owner", "owner@example.com", "Owner", "en", matchesSignIn = true)
 
         /** FT-141: each date-format change fails with the next queued failure, if any. */
         val dateFormatFailures = ArrayDeque<ApiFailure>()
@@ -153,20 +171,25 @@ class FamilyTreeControllerTest {
 
         /** When set, `me` waits for it: the account arrives after the rest of the page. */
         var meGate: CompletableDeferred<Unit>? = null
+        var meFailure: ApiFailure? = null
 
         override suspend fun me(): AccountDto {
             calls += "me"
             // The answer is what the server held when the request arrived, as a slow response would carry.
             val stored = account
+            val failure = meFailure
             meGate?.await()
+            failure?.let { throw ApiException(it) }
             return stored
         }
 
         override suspend fun updateDateFormat(dateFormat: String): AccountDto {
             calls += "dateFormat:$dateFormat"
+            val stored = account
             dateFormatGate?.await()
             dateFormatFailures.removeFirstOrNull()?.let { throw ApiException(it) }
-            return account.copy(dateFormat = dateFormat).also { account = it }
+            account = account.copy(dateFormat = dateFormat)
+            return stored.copy(dateFormat = dateFormat)
         }
 
         /** FT-149: each list and capabilities call takes the next gate, if any, then answers with what was stored when it was asked. */
@@ -4384,23 +4407,23 @@ class FamilyTreeControllerTest {
         controller.openSettings()
         runCurrent()
         val before = controller.state.value
-        controller.changePassword()
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
         runCurrent()
         assertEquals(listOf(treeFragment), session.passwordRoutes)
         assertEquals(before, controller.state.value, "nothing is claimed or lost while the browser is open")
         assertTrue(bridge.warnsOnLeave, "the web asks before leaving the draft")
 
-        session.passwordChange.value = PasswordChangeOutcome.CANCELLED
+        session.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CANCELLED)
         runCurrent()
-        assertEquals(before.copy(passwordChange = PasswordChangeOutcome.CANCELLED), controller.state.value)
+        assertEquals(before, controller.state.value)
 
-        session.passwordChange.value = PasswordChangeOutcome.CHANGED
+        session.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
         runCurrent()
-        assertEquals(before.copy(passwordChange = PasswordChangeOutcome.CHANGED), controller.state.value)
-        assertNull(session.passwordChange.value, "said once")
+        assertEquals(before.copy(accountMessage = AccountMessage.PASSWORD_CHANGED), controller.state.value)
+        assertNull(session.accountAction.value, "said once")
         controller.closeSettings()
         controller.openSettings()
-        assertNull(controller.state.value.passwordChange)
+        assertNull(controller.state.value.accountMessage)
     }
 
     @Test
@@ -4424,14 +4447,14 @@ class FamilyTreeControllerTest {
             session.state.value = AuthState.Starting
             runCurrent()
             assertFalse(controller.state.value.settingsOpen)
-            if (outcomeFirst) session.passwordChange.value = PasswordChangeOutcome.CHANGED
+            if (outcomeFirst) session.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
             runCurrent()
             session.state.value = AuthState.SignedIn("user-1")
             runCurrent()
-            if (!outcomeFirst) session.passwordChange.value = PasswordChangeOutcome.CHANGED
+            if (!outcomeFirst) session.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
             runCurrent()
             assertTrue(controller.state.value.settingsOpen, "$outcomeFirst")
-            assertEquals(PasswordChangeOutcome.CHANGED, controller.state.value.passwordChange)
+            assertEquals(AccountMessage.PASSWORD_CHANGED, controller.state.value.accountMessage)
             assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
         }
     }
@@ -4441,25 +4464,25 @@ class FamilyTreeControllerTest {
         val controller = openTree()
         controller.openSettings()
         session.passwordStarts = false
-        controller.changePassword()
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
         runCurrent()
-        assertEquals(PasswordChangeOutcome.FAILED, controller.state.value.passwordChange)
+        assertEquals(AccountMessage.FAILED, controller.state.value.accountMessage)
 
         // Again: one at a time, and not after Settings was left.
         session.passwordStarts = true
         val gate = CompletableDeferred<Unit>().also { session.passwordGate = it }
-        controller.changePassword()
-        controller.changePassword()
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
         runCurrent()
-        assertTrue(controller.state.value.passwordChangeStarting)
-        assertNull(controller.state.value.passwordChange, "the earlier error goes")
+        assertTrue(controller.state.value.accountActionStarting != null)
+        assertNull(controller.state.value.accountMessage, "the earlier error goes")
         controller.closeSettings()
         gate.complete(Unit)
         runCurrent()
         assertTrue(session.passwordRoutes.isEmpty())
-        assertFalse(controller.state.value.passwordChangeStarting)
+        assertFalse(controller.state.value.accountActionStarting != null)
         controller.openSettings()
-        controller.changePassword()
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
         runCurrent()
         assertEquals(1, session.passwordRoutes.size)
     }
@@ -4478,26 +4501,26 @@ class FamilyTreeControllerTest {
             session.passwordStarts = starts
             val first = CompletableDeferred<Unit>().also { session.passwordGate = it }
             controller.openSettings()
-            controller.changePassword()
+            controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
             runCurrent()
             leave(controller)
             runCurrent()
             controller.openSettings()
-            assertFalse(controller.state.value.passwordChangeStarting, "case $index")
+            assertFalse(controller.state.value.accountActionStarting != null, "case $index")
             // Asked again while the first is still waiting: only the new one counts.
             val second = CompletableDeferred<Unit>().also { session.passwordGate = it }
-            controller.changePassword()
+            controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
             runCurrent()
             first.complete(Unit)
             runCurrent()
             assertTrue(session.passwordRoutes.isEmpty(), "case $index")
-            assertTrue(controller.state.value.passwordChangeStarting)
-            assertNull(controller.state.value.passwordChange, "nor is its error the new one's")
+            assertTrue(controller.state.value.accountActionStarting != null)
+            assertNull(controller.state.value.accountMessage, "nor is its error the new one's")
             second.complete(Unit)
             runCurrent()
             assertEquals(if (starts) listOf(controller.state.value.route.toFragment()) else emptyList(), session.passwordRoutes)
-            assertEquals(if (starts) null else PasswordChangeOutcome.FAILED, controller.state.value.passwordChange)
-            assertFalse(controller.state.value.passwordChangeStarting)
+            assertEquals(if (starts) null else AccountMessage.FAILED, controller.state.value.accountMessage)
+            assertFalse(controller.state.value.accountActionStarting != null)
         }
     }
 
@@ -4505,15 +4528,202 @@ class FamilyTreeControllerTest {
     fun aPasswordChangeEndingAfterSignOutShowsNothing() = runTest {
         val controller = openTree()
         controller.openSettings()
-        controller.changePassword()
+        controller.openAccountAction(AccountAction.CHANGE_PASSWORD)
         runCurrent()
         controller.signOut()
         runCurrent()
-        session.passwordChange.value = PasswordChangeOutcome.CHANGED
+        session.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
         runCurrent()
         assertIs<AuthState.SignedOut>(controller.state.value.auth)
         assertFalse(controller.state.value.settingsOpen)
-        assertNull(controller.state.value.passwordChange)
+        assertNull(controller.state.value.accountMessage)
+    }
+
+    // --- FT-161: editing the account's name and email ---------------------------------------
+
+    private fun FamilyTreeController.details() = state.value.account.valueOrNull?.let { it.displayName to it.email }
+
+    @Test
+    fun aProfileEditShowsTheNewDetailsAndKeepsThePageAndItsDraft() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.openSettings()
+        runCurrent()
+        val before = controller.state.value
+        controller.openAccountAction(AccountAction.EDIT_PROFILE)
+        runCurrent()
+        assertEquals(listOf(treeFragment), session.passwordRoutes)
+
+        api.account = api.account.copy(displayName = "New Name", email = "new@example.com", emailVerified = false)
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals("New Name" to "new@example.com", controller.details())
+        assertEquals(before.copy(account = Loadable.Ready(api.account), accountMessage = AccountMessage.PROFILE_CONFIRMED), controller.state.value)
+        assertEquals(0, session.renewals, "the sign-in it came back with is new already")
+    }
+
+    @Test
+    fun aProfileEditThatCannotBeReadAgainSaysSoUntilItIsWithoutSendingItAgain() = runTest {
+        val controller = openTree()
+        val old = controller.details()
+        controller.openSettings()
+        api.account = api.account.copy(displayName = "New Name")
+        // Unconfirmed, and Keycloak out of reach; then the server.
+        session.renews = false
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.UNCONFIRMED)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        assertEquals(old, controller.details(), "what is shown stays")
+        session.renews = true
+        api.meFailure = ApiFailure.UNAVAILABLE
+        controller.confirmProfile()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+
+        // It is still so when Settings opens again, and Try again only reads.
+        controller.closeSettings()
+        controller.openSettings()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        api.meFailure = null
+        controller.refresh()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("New Name", controller.details()?.first)
+        assertEquals(3, session.renewals)
+        assertTrue(session.passwordRoutes.isEmpty(), "Keycloak's page never opened again")
+        controller.closeSettings()
+        assertNull(controller.state.value.accountMessage)
+    }
+
+    @Test
+    fun aCancelledProfileEditSaysNothingButShowsWhatWasSavedByThen() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        api.account = api.account.copy(displayName = "Saved Before Leaving")
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CANCELLED)
+        runCurrent()
+        assertNull(controller.state.value.accountMessage)
+        assertEquals("Saved Before Leaving", controller.details()?.first)
+        // Out of reach: nothing changes, and nothing is said.
+        session.renews = false
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CANCELLED)
+        runCurrent()
+        assertNull(controller.state.value.accountMessage)
+    }
+
+    /** PR #109 review: another session's token of the same second got there first with the former details. */
+    @Test
+    fun detailsOtherThanTheSignInsAreReadOnceMoreWithALaterTokenBeforeTheyCount() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        val former = api.account.copy(matchesSignIn = false)
+        api.account = former
+        session.onRenew = { api.account = former.copy(displayName = "New Name", matchesSignIn = true) }
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CHECKING, controller.state.value.accountMessage)
+        assertEquals(0, session.renewals, "not within the same second")
+        advanceTimeBy(1001)
+        runCurrent()
+        assertEquals(1, session.renewals)
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("New Name", controller.details()?.first)
+
+        // Still not the sign-in's: said so, with a retry that settles it.
+        api.account = former
+        session.onRenew = {}
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        advanceTimeBy(1001)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        assertEquals(2, session.renewals)
+        api.account = former.copy(displayName = "New Name", matchesSignIn = true)
+        controller.confirmProfile()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+    }
+
+    /** PR #109 review: a server from before FT-161 keeps the former name and doesn't say whose details they are. */
+    @Test
+    fun anAnswerThatDoesNotSayItMatchesTheSignInConfirmsNothing() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        api.account = api.account.copy(matchesSignIn = null)
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        api.account = api.account.copy(displayName = "New Name", matchesSignIn = true)
+        controller.confirmProfile()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("New Name", controller.details()?.first)
+        assertTrue(session.passwordRoutes.isEmpty(), "only read again")
+    }
+
+    @Test
+    fun aDateFormatAnswerBeforeTheReadOfAnEditKeepsBoth() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        val format = CompletableDeferred<Unit>().also { api.dateFormatGate = it }
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        api.account = api.account.copy(displayName = "New Name")
+        val read = CompletableDeferred<Unit>().also { api.meGate = it }
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        format.complete(Unit)
+        runCurrent()
+        read.complete(Unit)
+        runCurrent()
+        val shown = controller.state.value.account.valueOrNull
+        assertEquals("New Name" to "MONTH_NAME", shown?.displayName to shown?.dateFormat)
+    }
+
+    @Test
+    fun aCheckForAnEarlierEditDoesNotConfirmALaterOne() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        val first = CompletableDeferred<Unit>().also { api.meGate = it }
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        val second = CompletableDeferred<Unit>().also { api.meGate = it }
+        api.account = api.account.copy(displayName = "Second")
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        first.complete(Unit)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CHECKING, controller.state.value.accountMessage)
+        second.complete(Unit)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("Second", controller.details()?.first)
+    }
+
+    @Test
+    fun aLateAnswerNeverBringsFormerDetailsBack() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        // An account read and a date format change on their way since before the edit.
+        val read = CompletableDeferred<Unit>().also { api.meGate = it }
+        controller.refresh()
+        val format = CompletableDeferred<Unit>().also { api.dateFormatGate = it }
+        controller.setDateFormat(DateFormat.MONTH_NAME)
+        runCurrent()
+        api.meGate = null
+        api.account = api.account.copy(displayName = "New Name", email = "new@example.com")
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals("New Name" to "new@example.com", controller.details())
+
+        read.complete(Unit)
+        runCurrent()
+        assertEquals("New Name" to "new@example.com", controller.details())
+        format.complete(Unit)
+        runCurrent()
+        assertEquals("New Name" to "new@example.com", controller.details())
+        assertEquals("MONTH_NAME", controller.state.value.account.valueOrNull?.dateFormat)
+        assertFalse(controller.state.value.dateFormatSaving)
     }
 
     // --- FT-134: failures recovered where they happen -------------------------------------

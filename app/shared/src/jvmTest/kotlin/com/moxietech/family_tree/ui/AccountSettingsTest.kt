@@ -35,7 +35,8 @@ import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.GedcomDateDto
 import com.moxietech.family_tree.api.TreeGraphDto
-import com.moxietech.family_tree.auth.PasswordChangeOutcome
+import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionOutcome
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.person
@@ -201,11 +202,11 @@ class AccountSettingsTest {
             onNodeWithText("We found an error, please try again.").assertDoesNotExist()
             onNodeWithText("Your password was changed.").assertDoesNotExist()
 
-            harness.passwordChange.value = PasswordChangeOutcome.CANCELLED
+            harness.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CANCELLED)
             waitForIdle()
             onNodeWithText("Your password was changed.").assertDoesNotExist()
 
-            harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+            harness.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
             waitForIdle()
             onNodeWithText("Your password was changed.").assertIsDisplayed()
             assertEquals("Your password was changed.", harness.bridge.announcements.last())
@@ -221,12 +222,63 @@ class AccountSettingsTest {
         }
     }
 
+    /** FT-161. */
+    @Test
+    fun editingTheProfileShowsTheNewDetailsInSettingsAndTheHeader() = inLocale("en-US") {
+        for (width in listOf(1280, 360)) runComposeUiTest {
+            val harness = AppHarness(tree)
+            show(harness, width = width, height = 480)
+            openSettings()
+            onNodeWithText("ask your administrator", substring = true).assertExists()
+            onNodeWithText("Edit profile").performScrollTo().performClick()
+            waitForIdle()
+            assertEquals(listOf(AccountAction.EDIT_PROFILE), harness.actionsOpened)
+
+            harness.account = harness.account.copy(displayName = "New Name", email = "new@example.com", emailVerified = false)
+            harness.renews = false
+            harness.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.UNCONFIRMED)
+            waitForIdle()
+            val unconfirmed = "We couldn’t confirm your latest details, please try again."
+            onNodeWithText(unconfirmed).assertIsDisplayed()
+            assertEquals(unconfirmed, harness.bridge.announcements.last())
+            onNodeWithText("New Name").assertDoesNotExist()
+
+            harness.renews = true
+            press("Try again")
+            onNodeWithText("Your profile is up to date.").assertIsDisplayed()
+            onNodeWithText("New Name").assertExists()
+            onNodeWithText("This email address isn’t verified yet.").assertExists()
+            assertEquals(1, harness.actionsOpened.size, "only read again")
+            // In Settings, and in the header where it has room for one.
+            assertEquals(if (width > 600) 2 else 1, onAllNodesWithText("new@example.com").fetchSemanticsNodes().size)
+
+            harness.account = harness.account.copy(emailVerified = true)
+            harness.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+            waitForIdle()
+            onNodeWithText("This email address isn’t verified yet.").assertDoesNotExist()
+        }
+    }
+
+    /** FT-161: an answer from the offline copy confirms nothing. */
+    @Test
+    fun anOfflineCopyIsNotTheLatestProfile() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree) { accountSavedAt = 0 }
+            show(harness)
+            openSettings()
+            onNodeWithText("Connect to the internet to edit your profile.").assertExists()
+            harness.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+            waitForIdle()
+            onNodeWithText("We couldn’t confirm your latest details, please try again.").assertIsDisplayed()
+        }
+    }
+
     @Test
     fun aChangedPasswordIsSaidAlsoWhenTheAccountCannotBeLoaded() = inLocale("en-US") {
         runComposeUiTest {
             val harness = AppHarness(tree) { accountFailure = ApiFailure.UNAVAILABLE }
             show(harness)
-            harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+            harness.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
             waitForIdle()
             onNodeWithText("Your password was changed.").assertIsDisplayed()
         }
@@ -501,7 +553,7 @@ class AccountSettingsTest {
             press("Change password")
             runOnIdle {
                 if (sameAccount) {
-                    harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+                    harness.ended(AccountAction.CHANGE_PASSWORD, AccountActionOutcome.CHANGED)
                 } else {
                     harness.account = AccountDto("other", "other@example.com", "Other", "en")
                     harness.signIn("other")
