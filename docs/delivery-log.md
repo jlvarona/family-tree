@@ -145,6 +145,9 @@ Status: done; server and client. Migration V19; `AccountDto.emailVerified` and `
   read, Settings confirmed the former details. The server now says when the details aren't the caller's sign-in's;
   the app then renews and reads once more a second later, and otherwise says they couldn't be confirmed. On the apps, a
   date format saved while the edited profile was being read no longer leaves the former profile in the offline copy.
+  Second round: *Try again* on the offline banner, answered from the saved copy during that read, no longer keeps the
+  new details off the screen while Settings confirms them; and a server that doesn't say whether the details match
+  the sign-in (one from before this story) confirms nothing.
 - **Also fixed:** the date format's "couldn't be saved" message is scrolled into view; it could appear out of sight.
 - **For administrators:** the production realm sends no mail, so a changed address stays unverified until someone
   verifies it there, and *Verify email* needs a mail server first (`.railway/README.md`).
@@ -154,7 +157,7 @@ Status: done; server and client. Migration V19; `AccountDto.emailVerified` and `
   cancels, is refused a taken address, saves, and reads the account with old, renewed and fresh tokens. The web build
   with the real API, PostgreSQL 16 and a disposable Keycloak 26.7.1, in headless Chromium: cancel, save both,
   API out of reach and *Try again*, reload, and signing in with the new address. That walkthrough came before the review
-  fixes. Suites: server 326, core 166, shared client JVM 749, JS and Wasm 511 each, Android host 521. The Android debug build passes and the shared
+  fixes. Suites: server 326, core 166, shared client JVM 751, JS and Wasm 512 each, Android host 522. The Android debug build passes and the shared
   iOS code compiles.
 - **Not verified:** an Android or iOS device, a real screen reader and the production realm.
 

@@ -17,6 +17,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
 import com.moxietech.family_tree.auth.AccountAction
+import com.moxietech.family_tree.auth.AccountActionOutcome
 import com.moxietech.family_tree.auth.AccountActionResult
 import com.moxietech.family_tree.cache.db.OfflineDatabase
 import com.moxietech.family_tree.client.ApiException
@@ -29,6 +30,7 @@ import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.api.UpdateUnionRequest
 import com.moxietech.family_tree.client.WriteResult
 import com.moxietech.family_tree.domain.UnionType
+import com.moxietech.family_tree.state.AccountMessage
 import com.moxietech.family_tree.state.EditorAction
 import com.moxietech.family_tree.state.EditorError
 import com.moxietech.family_tree.state.EditorStart
@@ -114,7 +116,12 @@ class OfflineControllerTest {
             RedeemInvitationResponse(MemberDto(treeId, "a1", "Dev", null, "ACTIVE", 1), emptyList())
         }.also { reachable = reachableAfterJoining }
 
-        override suspend fun me() = online { AccountDto("a1", "dev@example.com", "Dev", "en") }
+        var account = AccountDto("a1", "dev@example.com", "Dev", "en", matchesSignIn = true)
+
+        /** FT-161: each account read takes the next one, if any, and waits for its answer (or [unavailable]). */
+        val meGates = ArrayDeque<CompletableDeferred<AccountDto>>()
+
+        override suspend fun me() = meGates.removeFirstOrNull()?.await() ?: online { account }
 
         /** When set, holds the tree list until the test completes it. */
         var treesGate: CompletableDeferred<List<TreeDto>>? = null
@@ -157,6 +164,48 @@ class OfflineControllerTest {
 
     private fun Setup.controller(server: Server, session: Session = Session(), transfer: FakeTransfer = FakeTransfer(), bridge: FakeBridge = FakeBridge()) =
         FamilyTreeController(session, CachingFamilyTreeApi(server, cache), bridge, scope, transfer = transfer, offline = cache)
+
+    /** PR #109 review: *Try again* on the banner, answered from the saved copy while a profile edit is being read. */
+    @Test
+    fun aSavedCopyNeverStandsInForTheConfirmedProfileWhicheverAnswerComesFirst() = runTest {
+        for (copyFirst in listOf(true, false)) {
+            val server = Server()
+            val session = Session()
+            val setup = setup()
+            setup.cache.onSignedIn("user-1")
+            CachingFamilyTreeApi(server, setup.cache).me()
+            server.reachable = false
+            val controller = setup.controller(server, session)
+            controller.start()
+            fun shown() = controller.state.value.account as Loadable.Ready
+            assertEquals("dev@example.com" to 42_000L, shown().value.email to shown().savedAt)
+
+            server.reachable = true
+            val edited = server.account.copy(email = "new@example.com", emailVerified = false)
+            val edit = CompletableDeferred<AccountDto>()
+            val retry = CompletableDeferred<AccountDto>()
+            server.meGates += listOf(edit, retry)
+            session.accountAction.value = AccountActionResult(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+            controller.refresh()
+            assertEquals(0, server.meGates.size, "both are on their way")
+            assertEquals(AccountMessage.PROFILE_CHECKING, controller.state.value.accountMessage)
+            if (copyFirst) {
+                retry.completeExceptionally(unavailable)
+                assertEquals(AccountMessage.PROFILE_CHECKING, controller.state.value.accountMessage)
+                edit.complete(edited)
+            } else {
+                edit.complete(edited)
+                retry.completeExceptionally(unavailable)
+            }
+            assertEquals(Loadable.Ready(edited), shown())
+            assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+
+            // The saved copy still shows once nothing else came since.
+            server.reachable = false
+            controller.refresh()
+            assertEquals("new@example.com" to 42_000L, shown().value.email to shown().savedAt)
+        }
+    }
 
     @Test
     fun reviewingAConflictOfflineKeepsTheConflictAndNeverTakesTheSavedCopyForTheLatest() = runTest {

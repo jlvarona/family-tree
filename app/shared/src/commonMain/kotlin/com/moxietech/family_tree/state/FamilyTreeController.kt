@@ -428,10 +428,13 @@ class FamilyTreeController(
         _state.update { it.copy(accountMessage = AccountMessage.PROFILE_CHECKING) }
         inSession { owner ->
             val read = readLatestAccount(owner, renewed)
-            // An answer from the offline copy, or one other than what this sign-in says, is no confirmation.
-            val confirmed = read is Loadable.Ready && read.savedAt == null && read.value.matchesSignIn != false
             applyIf(owner) {
                 if (it.accountMessage != AccountMessage.PROFILE_CHECKING || check != profileChecks) return@applyIf it
+                // Only of what is on screen, and only when the server says it is what this sign-in has: not an
+                // offline copy, nor an answer that doesn't say (a server from before FT-161 keeps the former name).
+                val shown = it.account as? Loadable.Ready
+                val confirmed = read is Loadable.Ready && read.savedAt == null &&
+                    shown != null && shown.savedAt == null && shown.value.matchesSignIn == true
                 it.copy(accountMessage = if (confirmed) AccountMessage.PROFILE_CONFIRMED else AccountMessage.PROFILE_UNCONFIRMED)
             }
         }
@@ -2234,7 +2237,7 @@ class FamilyTreeController(
         else -> null
     }
 
-    /** FT-161: the reads of the account asked for, and the latest whose answer is shown: an earlier one's, arriving later, isn't. */
+    /** FT-161: the reads of the account asked for, and the latest whose answer from the server was shown: an earlier one's, arriving later, isn't. */
     private var accountReads = 0L
     private var accountShown = 0L
 
@@ -2243,9 +2246,16 @@ class FamilyTreeController(
     private suspend fun readAccount(owner: CoroutineScope): Loadable<AccountDto> {
         val read = ++accountReads
         val started = dateFormatChanges
+        val shownBefore = accountShown
         val result = load { api.me() }
-        if (read < accountShown || (result is Loadable.Failed && read != accountReads)) return result
-        if (result is Loadable.Ready) accountShown = read
+        val superseded = when {
+            result !is Loadable.Ready -> read != accountReads
+            // PR #109 review: an offline copy never keeps a server's answer out, whichever was asked for first.
+            result.savedAt != null -> accountShown != shownBefore
+            else -> read < accountShown
+        }
+        if (superseded) return result
+        if (result is Loadable.Ready && result.savedAt == null) accountShown = read
         applyIf(owner) { state ->
             // PR #53 review: a read that began before a date-format change (or while one is saving)
             // keeps the format chosen since; only the change's own answer sets it.

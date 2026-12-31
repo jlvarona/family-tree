@@ -37,7 +37,7 @@ import java.lang.reflect.Proxy
 /** FT-132: [extra] answers more reads by method name (a person page's `person` and `events`). */
 internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMap(), prepare: AppHarness.() -> Unit = {}) {
     /** FT-158: the account the server holds, and what makes reading it or saving its date format fail or wait. */
-    var account = AccountDto("owner", "owner@example.com", "Owner", "en")
+    var account = AccountDto("owner", "owner@example.com", "Owner", "en", matchesSignIn = true)
     var accountFailure: ApiFailure? = null
     var accountGate: CompletableDeferred<Unit>? = null
 

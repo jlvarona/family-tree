@@ -148,7 +148,7 @@ class FamilyTreeControllerTest {
     }
 
     private class FakeApi : FamilyTreeApi {
-        var account = AccountDto("owner", "owner@example.com", "Owner", "en")
+        var account = AccountDto("owner", "owner@example.com", "Owner", "en", matchesSignIn = true)
 
         /** FT-141: each date-format change fails with the next queued failure, if any. */
         val dateFormatFailures = ArrayDeque<ApiFailure>()
@@ -4642,6 +4642,23 @@ class FamilyTreeControllerTest {
         controller.confirmProfile()
         runCurrent()
         assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+    }
+
+    /** PR #109 review: a server from before FT-161 keeps the former name and doesn't say whose details they are. */
+    @Test
+    fun anAnswerThatDoesNotSayItMatchesTheSignInConfirmsNothing() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        api.account = api.account.copy(matchesSignIn = null)
+        session.ended(AccountAction.EDIT_PROFILE, AccountActionOutcome.CHANGED)
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_UNCONFIRMED, controller.state.value.accountMessage)
+        api.account = api.account.copy(displayName = "New Name", matchesSignIn = true)
+        controller.confirmProfile()
+        runCurrent()
+        assertEquals(AccountMessage.PROFILE_CONFIRMED, controller.state.value.accountMessage)
+        assertEquals("New Name", controller.details()?.first)
+        assertTrue(session.passwordRoutes.isEmpty(), "only read again")
     }
 
     @Test
