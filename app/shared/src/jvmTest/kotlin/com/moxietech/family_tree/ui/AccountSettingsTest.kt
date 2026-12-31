@@ -10,6 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsSelected
@@ -18,6 +19,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isFocused
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -33,6 +35,7 @@ import com.moxietech.family_tree.TREE_ID
 import com.moxietech.family_tree.api.AccountDto
 import com.moxietech.family_tree.api.GedcomDateDto
 import com.moxietech.family_tree.api.TreeGraphDto
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.navigation.Route
 import com.moxietech.family_tree.person
@@ -180,6 +183,56 @@ class AccountSettingsTest {
     }
 
     @Test
+    fun changingThePasswordStartsFromSecurityAndSaysHowItEnded() = inLocale("en-US") {
+        for (width in listOf(1280, 360)) runComposeUiTest {
+            val harness = AppHarness(tree)
+            show(harness, width = width, height = 480)
+            openSettings()
+            onNodeWithText("Security").assertExists()
+            harness.passwordStarts = false
+            onNodeWithText("Change password").performScrollTo().performClick()
+            waitForIdle()
+            onNodeWithText("We found an error, please try again.").assertIsDisplayed()
+            assertEquals("We found an error, please try again.", harness.bridge.announcements.last())
+
+            harness.passwordStarts = true
+            press("Change password")
+            assertEquals(1, harness.passwordChanges)
+            onNodeWithText("We found an error, please try again.").assertDoesNotExist()
+            onNodeWithText("Your password was changed.").assertDoesNotExist()
+
+            harness.passwordChange.value = PasswordChangeOutcome.CANCELLED
+            waitForIdle()
+            onNodeWithText("Your password was changed.").assertDoesNotExist()
+
+            harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+            waitForIdle()
+            onNodeWithText("Your password was changed.").assertIsDisplayed()
+            assertEquals("Your password was changed.", harness.bridge.announcements.last())
+        }
+    }
+
+    @Test
+    fun offlineSettingsSayThatAPasswordChangeNeedsAConnection() = inLocale("en-US") {
+        for (offline in listOf(true, false)) runComposeUiTest {
+            show(AppHarness(tree) { accountSavedAt = if (offline) 0 else null })
+            openSettings()
+            assertEquals(offline, onAllNodesWithText("Connect to the internet to change your password.").fetchSemanticsNodes().isNotEmpty())
+        }
+    }
+
+    @Test
+    fun aChangedPasswordIsSaidAlsoWhenTheAccountCannotBeLoaded() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree) { accountFailure = ApiFailure.UNAVAILABLE }
+            show(harness)
+            harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+            waitForIdle()
+            onNodeWithText("Your password was changed.").assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun settingsAreInSpanishToo() = inLocale("es-ES") {
         runComposeUiTest {
             show(AppHarness(tree))
@@ -187,6 +240,8 @@ class AccountSettingsTest {
             onNodeWithText("Cerrar sesión").assertExists()
             press("Ajustes")
             onNodeWithText("Perfil").assertExists()
+            onNodeWithText("Seguridad").assertExists()
+            onNodeWithText("Cambiar contraseña").assertExists()
             onNodeWithText("Automático, según tu idioma y región · por ejemplo 12/03/1901").assertIsSelected()
             onNodeWithText("Mes con nombre · por ejemplo 12 mar 1901").assertExists()
         }
@@ -406,6 +461,57 @@ class AccountSettingsTest {
         onNode(hasSetTextAction() and hasContentDescription("Given names")).performTextInput("Rosa")
         onNode(hasSetTextAction() and hasText("Birth date", substring = true)).performTextInput(birth)
         waitForIdle()
+    }
+
+    /** PR #107 review: what only a form knows is lost with the web page, so the browser asks first. */
+    @Test
+    fun aFilledFormUnderSettingsIsAskedAboutBeforeAPasswordChangeLeaves() = inLocale("en-US") {
+        runComposeUiTest {
+            val harness = AppHarness(tree) { bridge.withHistory = true }
+            show(harness)
+            addPersonForm("03/04/1901")
+            openSettings()
+            press("Change password")
+            assertTrue(harness.bridge.warnsOnLeave)
+            press("Back")
+            press("Cancel")
+            assertFalse(harness.bridge.warnsOnLeave, "nothing left to lose")
+        }
+        runComposeUiTest {
+            val harness = AppHarness(tree) { bridge.withHistory = true }
+            show(harness)
+            press("My trees")
+            assertFalse(harness.bridge.warnsOnLeave)
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).performTextInput("Varona")
+            openSettings()
+            press("Change password")
+            assertTrue(harness.bridge.warnsOnLeave)
+        }
+    }
+
+    /** PR #107 review: someone else signed in at Keycloak meanwhile; both accounts are drawn in the same place. */
+    @Test
+    fun onlyTheSameAccountFindsItsDraftAfterAPasswordChange() = inLocale("en-US") {
+        for (sameAccount in listOf(true, false)) runComposeUiTest {
+            val harness = AppHarness(tree)
+            show(harness)
+            press("My trees")
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).performTextInput("Secret draft")
+            openSettings()
+            press("Change password")
+            runOnIdle {
+                if (sameAccount) {
+                    harness.passwordChange.value = PasswordChangeOutcome.CHANGED
+                } else {
+                    harness.account = AccountDto("other", "other@example.com", "Other", "en")
+                    harness.signIn("other")
+                }
+            }
+            waitForIdle()
+            if (sameAccount) press("Back")
+            onNode(hasSetTextAction() and hasContentDescription("Tree name")).assertIsDisplayed()
+            onAllNodesWithText("Secret draft").assertCountEquals(if (sameAccount) 1 else 0)
+        }
     }
 
     @Test

@@ -23,6 +23,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.auth.BrowserBridge
 import com.moxietech.family_tree.auth.BrowserFeatureException
 import com.moxietech.family_tree.auth.UrlParts
@@ -56,6 +57,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
@@ -122,6 +124,11 @@ class FamilyTreeController(
      */
     private val openEntries = mutableSetOf<String>()
 
+    /** FT-160: the forms on screen holding input only they know of, for the web's leave prompt. */
+    private val unsavedForms = MutableStateFlow(emptySet<Any>())
+
+    fun setFormUnsaved(form: Any, unsaved: Boolean) = unsavedForms.update { if (unsaved) it + form else it - form }
+
     /** FT-116: [BrowserBridge.historyBack] was called to remove an entry; its hashchange unwinds nothing. */
     private var removingOpenEntry = false
 
@@ -137,10 +144,11 @@ class FamilyTreeController(
                 _state.map { HistoryKey(it.auth is AuthState.SignedIn, it.route, topLayer(it)) }.distinctUntilChanged().collect { syncHistory() }
             }
             scope.launch {
-                _state.map { it.editor?.changed == true || it.personEditor?.changed == true }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) }
+                combine(_state, unsavedForms) { state, forms -> forms.isNotEmpty() || state.hasUnsavedWork }.distinctUntilChanged().collect { bridge.setLeaveWarning(it) }
             }
         }
         scope.launch { session.state.collect { onAuth(it) } }
+        scope.launch { session.passwordChange.collect { showPasswordChange() } }
         scope.launch { session.start() }
     }
 
@@ -350,14 +358,42 @@ class FamilyTreeController(
     fun closeAccountMenu() = _state.update { it.copy(accountMenuOpen = false) }
 
     /** FT-158: the menu's *Settings*: the menu closes and the screen opens over the page, which keeps its state. */
-    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true) }
+    fun openSettings() = _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = null) }
 
     /** FT-158: Back or Escape: the page under Settings is shown again as it was left; a message read here goes. */
-    fun closeSettings() = _state.update { it.copy(settingsOpen = false, dateFormatError = null) }
+    fun closeSettings() = _state.update { it.withoutSettings().copy(dateFormatError = null, passwordChange = null) }
+
+    /**
+     * FT-160: Settings' *Change password*: Keycloak's own form, in the browser that signs in. The
+     * page and its drafts stay as they are on the apps; the web asks before leaving a changed one.
+     * Settings closed before the browser opens calls it off for good, also if it is opened again.
+     */
+    fun changePassword() {
+        val current = _state.value
+        if (current.auth !is AuthState.SignedIn || current.passwordChangeStarting) return
+        val request = ++passwordRequest
+        val wanted = { _state.value.passwordChangeStarting && passwordRequest == request }
+        _state.update { it.copy(passwordChangeStarting = true, passwordChange = null) }
+        inSession { owner ->
+            val started = session.changePassword(current.route.toFragment(), wanted)
+            if (wanted()) applyIf(owner) { it.copy(passwordChangeStarting = false, passwordChange = if (started) it.passwordChange else PasswordChangeOutcome.FAILED) }
+        }
+    }
+
+    /** Tells the latest [changePassword] from one called off and still waiting. */
+    private var passwordRequest = 0L
+
+    /** FT-160: back from Keycloak, in either order with the session's own state: Settings says how it ended. */
+    private fun showPasswordChange() {
+        if (subject == null || _state.value.auth !is AuthState.SignedIn) return
+        val outcome = session.passwordChange.value ?: return
+        session.passwordChangeShown()
+        _state.update { it.copy(accountMenuOpen = false, settingsOpen = true, passwordChange = outcome) }
+    }
 
     /** FT-158: the header's way to the tree list, which also leaves the menu and Settings. */
     fun openTreeList() {
-        _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
+        _state.update { it.withoutSettings() }
         navigate(Route.Trees)
     }
 
@@ -2022,6 +2058,7 @@ class FamilyTreeController(
         if (auth is AuthState.SignedIn) {
             if (auth.subject == subject) {
                 _state.update { it.copy(auth = auth) }
+                showPasswordChange()
                 return
             }
             resetSession()
@@ -2032,6 +2069,7 @@ class FamilyTreeController(
             _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
             loadAccount()
             showRoute(route)
+            showPasswordChange()
         } else {
             subject = null
             resetSession()
@@ -2050,7 +2088,7 @@ class FamilyTreeController(
         removingOpenEntry = false
         if (route != _state.value.route || tookLink) {
             // FT-158: an address followed to another page shows that page, not Settings over it.
-            _state.update { it.copy(accountMenuOpen = false, settingsOpen = false) }
+            _state.update { it.withoutSettings() }
             showRoute(route, fromAddress = true)
         } else if (!removedOwnEntry && bridge.unwindsWithHistory) {
             // FT-116: the user went Back from the entry something open kept: one step unwinds

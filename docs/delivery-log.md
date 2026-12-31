@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**108 stories** · **Done (77)** · **In progress (1)** · **To do (19)** · **Blocked (2)** · **Draft (9)**
+**108 stories** · **Done (78)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -90,7 +90,7 @@
 | — | [FT-156](#ft-156--resolve-a-persons-blood-relatives) | Resolve a person's blood relatives | E2 | P2 | Done |
 | — | [FT-157](#ft-157--bloodline-view-on-the-tree) | Bloodline view on the tree | E2 | P2 | Done |
 | — | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | Done |
-| 30 | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | To do |
+| — | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | Done |
 | 31 | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | To do |
 | 32 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
 | 33 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
@@ -126,6 +126,39 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 ## Session history
 
 Entries appear newest first. The backlog and database design are maintained in place.
+
+## 2026-12-31 — FT-160 Change my password from Settings
+
+Status: done; client only. No API, schema or realm change.
+
+- **Settings → Security → Change password** opens Keycloak's own password form in the browser that signs in, with
+  `kc_action=UPDATE_PASSWORD` on the usual authorization request. Keycloak asks for the current sign-in again when
+  it wants to, checks the password and lets a refused one be corrected. No password reaches the app or the API.
+- **Coming back.** A change says "Your password was changed." in Settings; cancelling or closing the browser says
+  nothing. Only Keycloak's own word counts: a return without it is an error, never a success. On the web, whose
+  page is loaded anew, Settings opens again; the browser asks first before leaving unsaved work. The apps keep the
+  page and its drafts, and their session, whatever comes back.
+- **When it can't start** (Keycloak out of reach, no browser), Settings says "We found an error, please try again."
+  Offline, it says that a connection is needed. An ended session leads to the usual sign-in.
+- **After sign-out** a late return opens nothing. If someone else signed in at Keycloak meanwhile, they get their own
+  session, without word of the change. A signed-in app ignores redirects it isn't waiting for.
+- **PR #107 review.** A change is confirmed only with verified tokens for the account that asked; if fetching them
+  fails, Settings shows the error, as someone else's password may have changed. An expired session drops the
+  request like sign-out does. An answer that can't be read leaves the apps' session alone. The web also asks before
+  leaving a filled *Add person* form, a new tree's name or a merge with choices made. The live test no longer
+  needs an app running at the callback's address, which had hidden its failure in CI. Second round: on an app that
+  goes straight to another account, nothing typed by the first one stays on screen; a late return that starts the
+  Android app restores its saved session; and a request called off by leaving Settings stays off when Settings opens
+  again.
+- **Verification.** Session, controller and rendered Settings tests. The live Keycloak suite (now six tests; CI runs it
+  when the sign-in code changes) cancels, corrects and completes a change for a user made for it: the new password
+  works, the old one fails and the session that asked goes on. The web build against a disposable Keycloak
+  26.7.1, in headless Chromium: cancel, browser Back, correction, success, Keycloak out of reach and retry, reload,
+  a stale return after sign-out, and signing in with both passwords; no password in any request to the app's
+  address. The account and tree list there were made-up answers; not repeated after the review fixes. Shared client tests (JVM 735, JS and
+  Wasm 501 each, Android host 511) and the Android debug build pass; the shared iOS code compiles.
+- **Not verified:** an Android or iOS device (the browser tab, the sheet, dismissing them), a real screen reader and
+  the production realm.
 
 ## 2026-12-30 — FT-155 Mini-map of the tree
 
@@ -5253,7 +5286,7 @@ until their stories identify a concrete need.
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
 | **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 and FT-155 done, FT-154 is #23 |
-| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 done (2026-12-29); FT-160 and FT-161 at #30–#31 before GEDCOM import. FT-159 deferred. |
+| **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 (2026-12-29) and FT-160 (2026-12-31) done; FT-161 at #31 before GEDCOM import. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
 
@@ -7908,9 +7941,9 @@ before they join a tree. The app always uses light colors.
 
 **Delivery order**
 
-[Settings and date format](#ft-158--open-settings-from-the-account-menu)
-is done. Password change follows at #30 and profile editing at #31, before GEDCOM
-import. The app keeps its current light theme. Appearance controls are deferred
+[Settings and date format](#ft-158--open-settings-from-the-account-menu) and
+[password change](#ft-160--change-my-password-from-settings) are done. Profile
+editing follows at #31, before GEDCOM import. The app keeps its current light theme. Appearance controls are deferred
 and do not block any of these stories.
 
 **Shared acceptance criteria**
@@ -7987,7 +8020,7 @@ The existing *Show dates* toggle stays with the tree.
 #### FT-160 — Change my password from Settings
 
 - **Priority** P2
-- **Status** To do · #30 · E13
+- **Status** Done · E13 (2026-12-31, [session entry](#2026-12-31--ft-160-change-my-password-from-settings))
 - **Depends on** FT-158, FT-003 (Keycloak identity)
 - **Story** As a signed-in user, I want to go straight to the password change form, so I can replace a password I no longer trust without searching through account administration pages.
 

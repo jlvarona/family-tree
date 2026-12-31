@@ -10,6 +10,7 @@ import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.cache.CacheOrigin
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.ApiFailure
@@ -53,7 +54,25 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
         "capabilities" to TreeCapabilitiesDto(TREE_ID, isOwner = true, canEdit = true, canWriteTreeWide = true, canReview = true, proposals = false),
     ) + extra
 
+    /** FT-160: whether Keycloak's password change can open, how often it did, and how it ended. */
+    var passwordStarts = true
+    var passwordChanges = 0
+    val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+
+    /** FT-160: signed in, or straight on to another account's session. */
+    fun signIn(subject: String) {
+        session.state.value = AuthState.SignedIn(subject)
+    }
+
     private val session = object : AuthSession {
+        override val passwordChange get() = this@AppHarness.passwordChange
+        override fun passwordChangeShown() {
+            passwordChange.value = null
+        }
+        override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean {
+            if (passwordStarts) passwordChanges++
+            return passwordStarts
+        }
         override val state = MutableStateFlow<AuthState>(AuthState.Starting)
         override suspend fun start() = Unit
         override suspend fun signIn(returnRoute: String) = Unit
@@ -114,6 +133,6 @@ internal class AppHarness(graph: TreeGraphDto, extra: Map<String, Any> = emptyMa
     val controller = FamilyTreeController(session, api, bridge, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)).also {
         prepare()
         it.start()
-        session.state.value = AuthState.SignedIn("owner")
+        signIn("owner")
     }
 }

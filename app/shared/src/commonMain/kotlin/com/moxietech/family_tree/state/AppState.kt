@@ -11,6 +11,7 @@ import com.moxietech.family_tree.api.SourceDto
 import com.moxietech.family_tree.api.TreeDto
 import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.client.ApiFailure
 import com.moxietech.family_tree.domain.CitationTarget
 import com.moxietech.family_tree.domain.Sex
@@ -485,7 +486,19 @@ data class AppState(
      * than a route, so the page under it, its unsaved work included, is there again on Back.
      */
     val settingsOpen: Boolean = false,
+    /** FT-160: Keycloak's password change is about to open. */
+    val passwordChangeStarting: Boolean = false,
+    /** FT-160: how the last password change ended; Settings says so until it is closed. */
+    val passwordChange: PasswordChangeOutcome? = null,
 ) {
+    /** The account menu and Settings closed; a password change Settings was still starting is called off with it (FT-160). */
+    fun withoutSettings(): AppState = copy(accountMenuOpen = false, settingsOpen = false, passwordChangeStarting = false)
+
+    /** What leaving the page would lose, apart from the forms that keep their own input ([FamilyTreeController.setFormUnsaved]). */
+    val hasUnsavedWork: Boolean
+        get() = editor?.changed == true || personEditor?.changed == true ||
+            treeScreen?.merge?.let { it.survivorId != null || it.choices.isNotEmpty() } == true
+
     /**
      * FT-022: when what is on screen came from the mobile offline cache, the oldest saved time
      * among it (epoch milliseconds); null when it all came from the server. Only the data the

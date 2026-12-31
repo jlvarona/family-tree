@@ -58,6 +58,7 @@ import com.moxietech.family_tree.api.TreeGraphDto
 import com.moxietech.family_tree.api.UnionDto
 import com.moxietech.family_tree.auth.AuthSession
 import com.moxietech.family_tree.auth.AuthState
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.auth.SignedOutReason
 import com.moxietech.family_tree.client.ApiException
 import com.moxietech.family_tree.client.WriteResult
@@ -101,6 +102,21 @@ class FamilyTreeControllerTest {
 
         override suspend fun signIn(returnRoute: String) {
             signInRoutes += returnRoute
+        }
+
+        override val passwordChange = MutableStateFlow<PasswordChangeOutcome?>(null)
+        val passwordRoutes = mutableListOf<String>()
+        var passwordStarts = true
+        var passwordGate: CompletableDeferred<Unit>? = null
+
+        override fun passwordChangeShown() {
+            passwordChange.value = null
+        }
+
+        override suspend fun changePassword(returnRoute: String, wanted: () -> Boolean): Boolean {
+            passwordGate?.await()
+            if (passwordStarts && wanted()) passwordRoutes += returnRoute
+            return passwordStarts
         }
 
         /** FT-148: runs as the session leaves for Keycloak's end-session page. */
@@ -4356,6 +4372,148 @@ class FamilyTreeControllerTest {
         assertIs<AuthState.SignedOut>(controller.state.value.auth)
         assertFalse(controller.state.value.settingsOpen)
         assertNull(controller.state.value.account.valueOrNull)
+    }
+
+    // --- FT-160: changing the password at Keycloak ------------------------------------------
+
+    @Test
+    fun aPasswordChangeKeepsThePageAndItsDraftAndSaysHowItEnded() = runTest {
+        val controller = openTreeInBrowser()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.PARTNERS))
+        controller.edit(EditorAction.SetType(UnionType.MARRIED))
+        controller.openSettings()
+        runCurrent()
+        val before = controller.state.value
+        controller.changePassword()
+        runCurrent()
+        assertEquals(listOf(treeFragment), session.passwordRoutes)
+        assertEquals(before, controller.state.value, "nothing is claimed or lost while the browser is open")
+        assertTrue(bridge.warnsOnLeave, "the web asks before leaving the draft")
+
+        session.passwordChange.value = PasswordChangeOutcome.CANCELLED
+        runCurrent()
+        assertEquals(before.copy(passwordChange = PasswordChangeOutcome.CANCELLED), controller.state.value)
+
+        session.passwordChange.value = PasswordChangeOutcome.CHANGED
+        runCurrent()
+        assertEquals(before.copy(passwordChange = PasswordChangeOutcome.CHANGED), controller.state.value)
+        assertNull(session.passwordChange.value, "said once")
+        controller.closeSettings()
+        controller.openSettings()
+        assertNull(controller.state.value.passwordChange)
+    }
+
+    @Test
+    fun theWebAsksBeforeLeavingAMergeWithChoicesMade() = runTest {
+        bridge.withHistory = true
+        val controller = openMerge()
+        runCurrent()
+        assertFalse(bridge.warnsOnLeave)
+        controller.chooseSurvivor("ana")
+        runCurrent()
+        assertTrue(bridge.warnsOnLeave)
+        controller.cancelMerge()
+        runCurrent()
+        assertFalse(bridge.warnsOnLeave)
+    }
+
+    @Test
+    fun aPageLoadedAgainAfterAPasswordChangeOpensSettingsWhicheverArrivesFirst() = runTest {
+        val controller = openTree()
+        for (outcomeFirst in listOf(true, false)) {
+            session.state.value = AuthState.Starting
+            runCurrent()
+            assertFalse(controller.state.value.settingsOpen)
+            if (outcomeFirst) session.passwordChange.value = PasswordChangeOutcome.CHANGED
+            runCurrent()
+            session.state.value = AuthState.SignedIn("user-1")
+            runCurrent()
+            if (!outcomeFirst) session.passwordChange.value = PasswordChangeOutcome.CHANGED
+            runCurrent()
+            assertTrue(controller.state.value.settingsOpen, "$outcomeFirst")
+            assertEquals(PasswordChangeOutcome.CHANGED, controller.state.value.passwordChange)
+            assertEquals(Route.Tree(TREE_ID), controller.state.value.route)
+        }
+    }
+
+    @Test
+    fun aPasswordChangeThatCannotStartSaysSoAndOneCalledOffDoesNotOpen() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        session.passwordStarts = false
+        controller.changePassword()
+        runCurrent()
+        assertEquals(PasswordChangeOutcome.FAILED, controller.state.value.passwordChange)
+
+        // Again: one at a time, and not after Settings was left.
+        session.passwordStarts = true
+        val gate = CompletableDeferred<Unit>().also { session.passwordGate = it }
+        controller.changePassword()
+        controller.changePassword()
+        runCurrent()
+        assertTrue(controller.state.value.passwordChangeStarting)
+        assertNull(controller.state.value.passwordChange, "the earlier error goes")
+        controller.closeSettings()
+        gate.complete(Unit)
+        runCurrent()
+        assertTrue(session.passwordRoutes.isEmpty())
+        assertFalse(controller.state.value.passwordChangeStarting)
+        controller.openSettings()
+        controller.changePassword()
+        runCurrent()
+        assertEquals(1, session.passwordRoutes.size)
+    }
+
+    /** PR #107 review: Settings opened again is not the one that asked. */
+    @Test
+    fun aPasswordChangeCalledOffStaysSoWhenSettingsOpensAgain() = runTest {
+        val leaving = listOf<(FamilyTreeController) -> Unit>(
+            { it.closeSettings() },
+            { it.openTreeList() },
+            { bridge.changeHash(Route.Trees.toFragment()) },
+        )
+        for ((index, leave) in leaving.withIndex()) for (starts in listOf(true, false)) {
+            val controller = openTree()
+            session.passwordRoutes.clear()
+            session.passwordStarts = starts
+            val first = CompletableDeferred<Unit>().also { session.passwordGate = it }
+            controller.openSettings()
+            controller.changePassword()
+            runCurrent()
+            leave(controller)
+            runCurrent()
+            controller.openSettings()
+            assertFalse(controller.state.value.passwordChangeStarting, "case $index")
+            // Asked again while the first is still waiting: only the new one counts.
+            val second = CompletableDeferred<Unit>().also { session.passwordGate = it }
+            controller.changePassword()
+            runCurrent()
+            first.complete(Unit)
+            runCurrent()
+            assertTrue(session.passwordRoutes.isEmpty(), "case $index")
+            assertTrue(controller.state.value.passwordChangeStarting)
+            assertNull(controller.state.value.passwordChange, "nor is its error the new one's")
+            second.complete(Unit)
+            runCurrent()
+            assertEquals(if (starts) listOf(controller.state.value.route.toFragment()) else emptyList(), session.passwordRoutes)
+            assertEquals(if (starts) null else PasswordChangeOutcome.FAILED, controller.state.value.passwordChange)
+            assertFalse(controller.state.value.passwordChangeStarting)
+        }
+    }
+
+    @Test
+    fun aPasswordChangeEndingAfterSignOutShowsNothing() = runTest {
+        val controller = openTree()
+        controller.openSettings()
+        controller.changePassword()
+        runCurrent()
+        controller.signOut()
+        runCurrent()
+        session.passwordChange.value = PasswordChangeOutcome.CHANGED
+        runCurrent()
+        assertIs<AuthState.SignedOut>(controller.state.value.auth)
+        assertFalse(controller.state.value.settingsOpen)
+        assertNull(controller.state.value.passwordChange)
     }
 
     // --- FT-134: failures recovered where they happen -------------------------------------

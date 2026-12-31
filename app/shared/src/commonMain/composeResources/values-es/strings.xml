@@ -550,6 +550,13 @@
     <string name="settings_profile">Perfil</string>
     <string name="settings_name">Nombre</string>
     <string name="settings_email">Correo electrónico</string>
+    <string name="settings_security">Seguridad</string>
+    <string name="password_change">Cambiar contraseña</string>
+    <string name="password_change_note">La cambias en la página de inicio de sesión y luego vuelves aquí.</string>
+    <string name="password_change_offline">Conéctate a internet para cambiar tu contraseña.</string>
+    <string name="password_change_opening">Abriendo la página de inicio de sesión…</string>
+    <string name="password_changed">Tu contraseña se ha cambiado.</string>
+    <string name="error_try_again">Encontramos un error, inténtalo de nuevo.</string>
     <!-- FT-131: el campo de fecha -->
     <string name="date_period_words">de %1$s a %2$s</string>
     <string name="date_input_hint">Por ejemplo %1$s, %2$s, %3$s o %4$s.</string>

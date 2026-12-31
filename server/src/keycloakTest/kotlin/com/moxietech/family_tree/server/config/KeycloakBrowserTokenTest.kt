@@ -301,6 +301,97 @@ class KeycloakBrowserTokenTest {
         callMe(token) { status, _ -> assertEquals(HttpStatusCode.Unauthorized, status) }
     }
 
+    /**
+     * FT-160: the `kc_action` the app sends, against the real server with a user made for it:
+     * cancelling, a refused password, a changed one, and what the old password and the
+     * session from before are worth afterwards.
+     */
+    @Test
+    fun `the password change action returns its outcome and replaces the password`() {
+        val admin = tokenResponse(
+            postForm(
+                issuer.replace("/realms/$REALM", "/realms/master") + "/protocol/openid-connect/token",
+                mapOf("grant_type" to "password", "client_id" to "admin-cli", "username" to "admin", "password" to "admin"),
+            ),
+        ).getValue("access_token")
+        val user = "password-change@example.com"
+        val old = "Old-test-password-1"
+        val new = "New-test-password-2"
+        val created = http.send(
+            HttpRequest.newBuilder(URI(issuer.replace("/realms/", "/admin/realms/") + "/users"))
+                .header("Authorization", "Bearer $admin").header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(
+                    """{"username":"$user","email":"$user","firstName":"Test","lastName":"User","enabled":true,"emailVerified":true,
+                    "credentials":[{"type":"password","value":"$old","temporary":false}]}""",
+                )).build(),
+            HttpResponse.BodyHandlers.ofString(),
+        )
+        assertEquals(201, created.statusCode(), created.body())
+        fun signsInWith(password: String) = postForm(
+            "$issuer/protocol/openid-connect/token",
+            mapOf("grant_type" to "password", "client_id" to "admin-cli", "username" to user, "password" to password),
+        ).statusCode() == 200
+        assertTrue(signsInWith(old))
+
+        val verifier = "v".repeat(43)
+        val challenge = base64Url(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray()))
+        Playwright.create(Playwright.CreateOptions().setEnv(mapOf("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" to "1"))).use { playwright ->
+            // The answer is read from Keycloak's own redirect. An app running at the callback's address must
+            // neither be needed nor get the code, so the browser can't reach it.
+            val options = BrowserType.LaunchOptions().setHeadless(true).setArgs(listOf("--host-resolver-rules=MAP localhost:3000 127.0.0.1:9"))
+            playwright.chromium().launch(options).use { browser ->
+                val context = browser.newContext()
+                var page = context.newPage()
+                fun openAction(state: String) {
+                    page = context.newPage()
+                    page.navigate(authorizeUrl(challenge, state, "en") + "&response_mode=fragment&kc_action=UPDATE_PASSWORD")
+                }
+                fun answer(state: String, submit: () -> Unit): Map<String, String> {
+                    val redirect = page.waitForResponse({ it.headers()["location"]?.startsWith(REDIRECT_URI) == true }, submit)
+                    return redirect.headers().getValue("location").substringAfter('#').split("&").associate { it.substringBefore('=') to it.substringAfter('=') }
+                        .also { assertEquals(state, it["state"]) }
+                }
+                fun fill(password: String, confirmation: String) {
+                    page.locator("#password-new").fill(password)
+                    page.locator("#password-confirm").fill(confirmation)
+                    page.locator("#kc-passwd-update-form [type=submit]:not([name=cancel-aia])").click()
+                }
+
+                openAction("cancel")
+                page.locator("#username").fill(user)
+                page.locator("#password").fill(old)
+                page.locator("#kc-login").click()
+                page.locator("#password-new").waitFor()
+                assertReadable(page.locator("#kc-passwd-update-form [type=submit]:not([name=cancel-aia])"), "password change submit")
+                assertReadable(page.locator("[name=cancel-aia]"), "password change cancel")
+                val cancelled = answer("cancel") { page.locator("[name=cancel-aia]").click() }
+                assertEquals("cancelled", cancelled["kc_action_status"])
+                assertTrue(signsInWith(old))
+                val before = tokenResponse(postForm(
+                    "$issuer/protocol/openid-connect/token",
+                    mapOf("grant_type" to "authorization_code", "client_id" to CLIENT_ID, "code" to cancelled.getValue("code"),
+                        "redirect_uri" to REDIRECT_URI, "code_verifier" to verifier),
+                ))
+
+                // Signed in at Keycloak by now: straight to the form, where a mistake can be corrected.
+                openAction("change")
+                fill(new, "something-else")
+                page.getByText("Passwords don't match.").first().waitFor()
+                assertTrue(signsInWith(old) && !signsInWith(new))
+                val changed = answer("change") { fill(new, new) }
+                assertEquals("success", changed["kc_action_status"])
+                assertTrue(changed.getValue("code").isNotEmpty())
+                assertTrue(signsInWith(new), "the new password works")
+                assertFalse(signsInWith(old), "the old one doesn't")
+                val refreshed = postForm(
+                    "$issuer/protocol/openid-connect/token",
+                    mapOf("grant_type" to "refresh_token", "client_id" to CLIENT_ID, "refresh_token" to before.getValue("refresh_token")),
+                )
+                assertEquals(200, refreshed.statusCode(), "the session that asked goes on")
+            }
+        }
+    }
+
     private fun callMe(token: String, check: suspend (HttpStatusCode, String) -> Unit) = testApplication {
         // Every field explicit, so ambient OIDC_* variables can't point this at another Keycloak.
         application {

@@ -21,6 +21,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -50,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.moxietech.family_tree.api.AccountDto
+import com.moxietech.family_tree.auth.PasswordChangeOutcome
 import com.moxietech.family_tree.format.DateDisplay
 import com.moxietech.family_tree.format.DateFormat
 import com.moxietech.family_tree.format.DateFormats
@@ -69,12 +71,19 @@ import family_tree.app.shared.generated.resources.date_format_saving
 import family_tree.app.shared.generated.resources.date_format_selected
 import family_tree.app.shared.generated.resources.date_format_title
 import family_tree.app.shared.generated.resources.date_format_year_month_day
+import family_tree.app.shared.generated.resources.error_try_again
 import family_tree.app.shared.generated.resources.loading
+import family_tree.app.shared.generated.resources.password_change
+import family_tree.app.shared.generated.resources.password_change_note
+import family_tree.app.shared.generated.resources.password_change_offline
+import family_tree.app.shared.generated.resources.password_change_opening
+import family_tree.app.shared.generated.resources.password_changed
 import family_tree.app.shared.generated.resources.settings
 import family_tree.app.shared.generated.resources.settings_back
 import family_tree.app.shared.generated.resources.settings_email
 import family_tree.app.shared.generated.resources.settings_name
 import family_tree.app.shared.generated.resources.settings_profile
+import family_tree.app.shared.generated.resources.settings_security
 import family_tree.app.shared.generated.resources.sign_out
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
@@ -127,7 +136,7 @@ private fun MenuItem(label: StringResource, onClick: () -> Unit, modifier: Modif
 
 /**
  * FT-158: the signed-in person's own settings: **Profile** (account name and email, in full) and
- * FT-141's **Date format**. It covers the page, which waits under it unchanged; its way back
+ * FT-141's **Date format**, with FT-160's **Security** between them. It covers the page, which waits under it unchanged; its way back
  * stays in sight while the rest scrolls, also while the account loads or when it couldn't be.
  */
 @Composable
@@ -152,6 +161,7 @@ internal fun SettingsScreen(state: AppState, controller: FamilyTreeController) {
             Text(title, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f).semantics { heading() })
         }
         HorizontalDivider(color = Palette.border)
+        PasswordChangeMessage(state.passwordChange)
         when (val account = state.account) {
             Loadable.Loading -> LoadingPane(Modifier.announced(stringResource(Res.string.loading)))
             is Loadable.Failed -> FailurePane(
@@ -168,6 +178,7 @@ internal fun SettingsScreen(state: AppState, controller: FamilyTreeController) {
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
                     ProfileSection(account.value)
+                    SecuritySection(offline = account.savedAt != null, state.passwordChangeStarting, controller)
                     DateFormatSection(account.value, offline = account.savedAt != null, state, controller)
                 }
                 VerticalScrollIndicator(scroll, Modifier.align(Alignment.CenterEnd).fillMaxHeight())
@@ -196,6 +207,37 @@ private fun ProfileValue(label: StringResource, value: String) {
         Text(stringResource(label), color = Palette.muted, fontSize = 13.sp)
         Text(value)
     }
+}
+
+/** FT-160: the way to Keycloak's password change; no password is ever typed here. */
+@Composable
+private fun SecuritySection(offline: Boolean, starting: Boolean, controller: FamilyTreeController) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SectionTitle(Res.string.settings_security)
+        if (offline) Text(stringResource(Res.string.password_change_offline), color = Palette.accent)
+        Text(stringResource(Res.string.password_change_note), color = Palette.muted, fontSize = 13.sp)
+        // Not disabled while it opens, which would take the keyboard focus from it; the controller starts one at a time.
+        OutlinedButton(onClick = controller::changePassword) { Text(stringResource(Res.string.password_change)) }
+        if (starting) {
+            val opening = stringResource(Res.string.password_change_opening)
+            Text(opening, color = Palette.muted, fontSize = 13.sp, modifier = Modifier.announced(opening))
+        }
+    }
+}
+
+/** FT-160: how the password change ended, over the scrolled part, so it is in sight also when the account couldn't be loaded. */
+@Composable
+private fun PasswordChangeMessage(outcome: PasswordChangeOutcome?) {
+    val message = when (outcome) {
+        PasswordChangeOutcome.CHANGED -> stringResource(Res.string.password_changed)
+        PasswordChangeOutcome.FAILED -> stringResource(Res.string.error_try_again)
+        PasswordChangeOutcome.CANCELLED, null -> return
+    }
+    Text(
+        message,
+        color = if (outcome == PasswordChangeOutcome.FAILED) MaterialTheme.colorScheme.error else Palette.accent,
+        modifier = Modifier.fillMaxWidth().background(Palette.noticeBackground).announced(message).padding(horizontal = screenPadding(), vertical = 12.dp),
+    )
 }
 
 /**

@@ -550,6 +550,13 @@
     <string name="settings_profile">Profile</string>
     <string name="settings_name">Name</string>
     <string name="settings_email">Email</string>
+    <string name="settings_security">Security</string>
+    <string name="password_change">Change password</string>
+    <string name="password_change_note">You change it on the sign-in page, then come back here.</string>
+    <string name="password_change_offline">Connect to the internet to change your password.</string>
+    <string name="password_change_opening">Opening the sign-in page…</string>
+    <string name="password_changed">Your password was changed.</string>
+    <string name="error_try_again">We found an error, please try again.</string>
     <!-- FT-131: the date input -->
     <string name="date_period_words">from %1$s to %2$s</string>
     <string name="date_input_hint">For example %1$s, %2$s, %3$s or %4$s.</string>

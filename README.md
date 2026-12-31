@@ -690,6 +690,8 @@ language settings and reload.
    who isn't in it is offered in the whole tree. Escape closes the search.
    *Account* → *Settings* (FT-158) shows your account name and email and the date format; each
    choice applies at once. Escape or the browser's back button returns to the tree as you left it.
+   *Change password* there (FT-160) opens Keycloak's own form and returns to Settings; *Cancel* on it
+   changes nothing. Use a disposable account, as the seeded user's password is used elsewhere here.
 3. Select the child, choose *Center tree here* (the canvas glides until they are in the middle;
    drag away and press it again, FT-151), then *Ancestors*; select a parent and
    switch to *Descendants*. Reload in each view and confirm it comes back.
@@ -785,6 +787,8 @@ Manual check:
 4. Stop the app (swipe it away) and start it again: it opens signed in. Turn on airplane
    mode and start it: it stays signed in and shows the "can't be reached" message with
    *Try again*.
+   In *Settings*, *Change password* (FT-160) opens Keycloak in the browser tab. Finishing, *Cancel* and
+   closing the tab all return to Settings, still signed in; only finishing says the password changed.
 5. On a person page, *Add photo* opens the system photo picker; a JPEG or PNG within
    20 MiB is uploaded. *Take photo* (FT-023) opens the system camera app (no permission
    prompt: the app has no camera permission); the shot is shrunk to at most 2048 px and
@@ -850,6 +854,8 @@ Manual check (the Android steps, adapted):
    a screen (person page, tree, tree list). *My trees* and *Back to tree* do the same.
 4. Quit the app (swipe it away) and start it again: it opens signed in. With the Mac's
    network off it stays signed in and shows the "can't be reached" message.
+   In *Settings*, *Change password* (FT-160) opens Keycloak in the sheet. Finishing, *Cancel* and
+   closing the sheet all return to Settings, still signed in; only finishing says the password changed.
 5. On a person page, *Add photo* opens the photo picker; a JPEG or PNG within 20 MiB is
    uploaded as it is, an iPhone (HEIC) photo as JPEG. Drag an image onto the simulator
    to add it to Photos. *Take photo* (FT-023) appears only on a device with a camera (the
@@ -927,8 +933,9 @@ theme assets and invalid-password feedback, signs the dev user in to `family-tre
 authorization code + PKCE, and sends the tokens to the API: the access token gets
 `200`, the ID token and an `admin-cli` token without the API audience get `401`.
 
-The suite always runs all five authentication/theme checks, including the browser
-matrix. First install Chromium, then run the dedicated task
+The suite always runs all six authentication/theme checks, including the browser
+matrix and the password change (FT-160: cancelled, corrected and completed for a user made
+for it, then the old and the new password tried). First install Chromium, then run the dedicated task
 (use `gradlew.bat` on Windows):
 
 ```bash

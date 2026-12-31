@@ -251,6 +251,7 @@ private fun TreeContent(
     when (dialog) {
         TreeDialog.ADD_PERSON -> AddPersonForm(
             form = state.form,
+            controller = controller,
             onSubmit = { input -> controller.createPerson(input) { dialog = null } },
             onDismiss = {
                 dialog = null
