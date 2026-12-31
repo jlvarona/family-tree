@@ -616,4 +616,35 @@
     </plurals>
     <string name="outside_view">%1$s isn’t in this view.</string>
     <string name="show_in_whole_tree">Show in whole tree</string>
+    <!-- FT-162: the family calendar -->
+    <string name="view_calendar">Calendar</string>
+    <string name="back_to_calendar">Back to calendar</string>
+    <string name="calendar_month">Month</string>
+    <string name="calendar_week">Week</string>
+    <string name="calendar_today">Today</string>
+    <string name="calendar_previous_month">Previous month</string>
+    <string name="calendar_next_month">Next month</string>
+    <string name="calendar_previous_week">Previous week</string>
+    <string name="calendar_next_week">Next week</string>
+    <string name="calendar_week_range">%1$s – %2$s</string>
+    <string name="calendar_day_today">%1$s, today</string>
+    <string name="calendar_birthday">Birthday</string>
+    <string name="calendar_wedding">Wedding anniversary</string>
+    <string name="calendar_death">Anniversary of death</string>
+    <string name="calendar_original_date">Original date: %1$s</string>
+    <string name="calendar_leap_day">February 29, shown on March 1 this year</string>
+    <string name="calendar_empty_day">No anniversaries on this day.</string>
+    <string name="calendar_empty_week">No anniversaries this week.</string>
+    <string name="calendar_empty_month">No anniversaries this month.</string>
+    <string name="calendar_weekday_1">Mon</string>
+    <string name="calendar_weekday_2">Tue</string>
+    <string name="calendar_weekday_3">Wed</string>
+    <string name="calendar_weekday_4">Thu</string>
+    <string name="calendar_weekday_5">Fri</string>
+    <string name="calendar_weekday_6">Sat</string>
+    <string name="calendar_weekday_7">Sun</string>
+    <plurals name="calendar_count">
+        <item quantity="one">%1$d anniversary</item>
+        <item quantity="other">%1$d anniversaries</item>
+    </plurals>
 </resources>

@@ -145,6 +145,7 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import family_tree.app.shared.generated.resources.back_to_trees
+import family_tree.app.shared.generated.resources.view_calendar
 
 private enum class TreeDialog { ADD_PERSON }
 
@@ -264,6 +265,8 @@ private fun TreeContent(
             // stay, so no other flow opens behind the draft and Back unwinds what is shown.
             Column(Modifier.givesWayTo(viewport)) {
                 Toolbar(screen, graph, viewer, canEdit && editor == null, label, onDialog = { controller.closeFinder(); dialog = it }, findButton = Modifier.focusRequester(findButton).onGloballyPositioned { findButtonAt = it.boundsInWindow().bottomLeft }, openEditor = openEditor, controller = controller, picking = editor != null, showDates = state.showCardDates)
+                // FT-162: the calendar takes the place of everything under the views.
+                if (screen.calendar != null) return@Column
                 if (editor != null && !editing) PickOnTreeBanner(editor, controller) { id -> id?.let(peopleById::get)?.let(label) ?: privateLabel }
                 if (editor == null) screen.notice?.let { NoticeBanner(it, screen, viewer, controller) }
                 if (editor == null) screen.dropMenu?.let { source -> peopleById[source]?.let { DropMenuBanner(label(it), controller) } }
@@ -271,6 +274,10 @@ private fun TreeContent(
                 if (outside != null && !(compact && editor == null && screen.selectedPersonId != null)) {
                     OutsideViewNotice(label(outside), noticeTakesFocus, covered, controller::showFoundInWholeTree, controller::dismissOutsideView, Modifier.padding(horizontal = screenPadding()).padding(bottom = 12.dp))
                 }
+            }
+            screen.calendar?.let {
+                AnniversaryCalendar(it, graph, viewer, controller, onOpen = { id -> controller.navigate(Route.Person(screen.treeId, id)) })
+                return@Column
             }
             val selected = screen.selectedPersonId?.let(peopleById::get)
             val panel: @Composable (Modifier) -> Unit = { modifier ->
@@ -403,9 +410,10 @@ private fun Toolbar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ViewChips(screen, controller)
-                DatesChip(showDates, controller)
+                ViewChips(screen, controller, calendarEnabled = !picking)
+                if (screen.calendar == null) DatesChip(showDates, controller)
             }
+            if (screen.calendar != null) return@Column
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The picker gives way, so *Find person* stays on screen beside a long name and takes no row of its own.
                 Row(Modifier.weight(1f, fill = false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -421,13 +429,14 @@ private fun Toolbar(
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = margin, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ViewChips(screen, controller)
-            DatesChip(showDates, controller)
-            Spacer(Modifier.width(12.dp))
+            ViewChips(screen, controller, calendarEnabled = !picking)
+            if (screen.calendar != null) return@Row
             RootPicker(screen, graph, label, controller)
             FindButton(graph, findButton, controller)
+            // FT-162: after the search, which so stays on screen in a 1024 dp window beside the calendar's chip.
+            DatesChip(showDates, controller)
             Spacer(Modifier.width(12.dp))
             if (!picking) ToolbarActions(screen, graph, viewer, canEdit, onDialog, openEditor, controller)
         }
@@ -443,14 +452,21 @@ private fun FindButton(graph: TreeGraphDto, modifier: Modifier, controller: Fami
 }
 
 @Composable
-private fun ViewChips(screen: TreeScreen, controller: FamilyTreeController) {
+private fun ViewChips(screen: TreeScreen, controller: FamilyTreeController, calendarEnabled: Boolean) {
     TreeViewKind.entries.forEach { kind ->
         FilterChip(
-            selected = screen.view == kind,
+            selected = screen.calendar == null && screen.view == kind,
             onClick = { controller.showView(kind) },
             label = { Text(stringResource(viewLabel(kind))) },
         )
     }
+    // FT-162: like the other flows, not beside an open relationship draft.
+    FilterChip(
+        selected = screen.calendar != null,
+        onClick = controller::openCalendar,
+        enabled = calendarEnabled || screen.calendar != null,
+        label = { Text(stringResource(Res.string.view_calendar)) },
+    )
 }
 
 /**

@@ -708,6 +708,10 @@ language settings and reload.
    Bloodline (FT-157): choose *Bloodline*, then a person in *Bloodline of* (or *Bloodline of
    {name}* in the panel). Only blood relatives are drawn, each child under their biological
    parents alone; a line above the tree counts the *Not specified* relationships left out.
+   Calendar (FT-162): give someone a birth date with today's day and month, zoom in, drag the tree and
+   select a person, then choose *Calendar*. The month opens on today with that birthday listed; try *Week*,
+   *Today* and the arrows, open the person and choose *Back to calendar*. The view's own chip then
+   shows the tree in the same place and zoom with the same person selected.
    Activity (FT-016): as the owner add a person and link them as a child, then choose
    *Activity*. *Revert* the child link: the child leaves the tree's union and a new entry
    says it reverted an earlier one; *Revert* that entry to link the child again. Reverting
@@ -785,6 +789,8 @@ Manual check:
    press *Fit* to see the whole tree.
    Tap a person: their summary opens in a bottom sheet (*Open page*, *Center tree here*,
    *Side of …*); swipe it down or press Back to close it.
+   Swipe the row of views sideways to *Calendar* (FT-162). It also opens in airplane mode, under the
+   offline notice, once the tree has been viewed.
 3. Back walks the screens you visited (person page, tree, tree list), closing an open
    pane (proposals, activity, merge) first, and leaves the app from the tree list.
 4. Stop the app (swipe it away) and start it again: it opens signed in. Turn on airplane
@@ -853,7 +859,8 @@ Manual check (the Android steps, adapted):
    *Cancel* in the sheet returns to the sign-in screen.
 2. Open a tree: scroll with one finger, pinch to zoom (Option-drag in the simulator). Tap a
    person: the bottom sheet; swipe it down to close it. The toolbar row scrolls sideways
-   to *Add person* and *Connect to…*.
+   to *Add person* and *Connect to…*. The views' row ends with *Calendar* (FT-162), whose week starts on the
+   day chosen in the device's *Language & Region* settings.
 3. Swipe from the left edge: closes an open pane or the bottom sheet first, then goes back
    a screen (person page, tree, tree list). *My trees* and *Back to tree* do the same.
 4. Quit the app (swipe it away) and start it again: it opens signed in. With the Mac's

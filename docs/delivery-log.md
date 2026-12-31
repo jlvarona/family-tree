@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**109 stories** · **Done (79)** · **In progress (1)** · **To do (18)** · **Blocked (2)** · **Draft (9)**
+**109 stories** · **Done (80)** · **In progress (1)** · **To do (17)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -92,7 +92,7 @@
 | — | [FT-158](#ft-158--open-settings-from-the-account-menu) | Open Settings from the account menu | E13 | P2 | Done |
 | — | [FT-160](#ft-160--change-my-password-from-settings) | Change my password from Settings | E13 | P2 | Done |
 | — | [FT-161](#ft-161--edit-my-account-name-and-email-through-keycloak) | Edit my account name and email through Keycloak | E13 | P2 | Done |
-| 32 | [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) | Browse family anniversaries on a calendar | E6 | P2 | To do |
+| — | [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) | Browse family anniversaries on a calendar | E6 | P2 | Done |
 | 33 | [FT-031](#ft-031--gedcom-import-read-a-file-and-preview-it) | GEDCOM import: read a file and preview it | E4 | P3 | To do |
 | 34 | [FT-127](#ft-127--import-a-gedcom-file-as-a-new-tree) | Import a GEDCOM file as a new tree | E4 | P3 | To do |
 | 35 | [FT-128](#ft-128--merge-a-gedcom-file-into-an-existing-tree) | Merge a GEDCOM file into an existing tree | E4 | P3 | To do |
@@ -127,6 +127,29 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 ## Session history
 
 Entries appear newest first. The backlog and database design are maintained in place.
+
+## 2026-12-31 — FT-162 Browse family anniversaries on a calendar
+
+Status: done; client only. No API, schema or deployment change.
+
+- **Calendar**, after *Bloodline* in the tree toolbar, shows the whole tree's birthdays, death anniversaries and
+  ongoing marriages in the canvas's place, from the tree already loaded, so it also reads offline on the apps.
+- **Month** marks the days that have something and lists the selected day, **Week** is a seven-day agenda and
+  **Today** lists today and follows local midnight. Weeks start on the device region's first day.
+- **Coming back.** The view chosen before returns with its root, selection, place and zoom, also after a person page,
+  whose link back reads *Back to calendar* and leaves the tree's selection alone. Back never deselects under the calendar.
+- **Address.** `calendar=1` is added to the view's own address, so a reload or a shared link keeps both.
+- **Defaults, not user decisions:** see the decisions table.
+- **Verification.** Rule, controller, offline and rendered tests (desktop, 400 dp, and 360 dp with text at 200%).
+  Seven behaviors broken on purpose each failed at least one of them. All suites pass: core 167, server 326,
+  shared 781 (JVM), 529 (JS), 529 (Wasm), 540 (Android host); the Android debug app and the iOS code compile.
+  Walked through in Chromium against the real API and Keycloak: the tree came back pixel for pixel after dates and a
+  person page, browser Back, a reload, a failed load and its retry, arrow keys, and at phone width in Spanish a leap-day
+  wedding on March 1, 2027 and February 29, 2028.
+- **Toolbar.** *Show dates* now follows *Find person* and the row is a little tighter, so the search still fits a
+  1024 dp window beside the new chip.
+- **Not verified:** an Android or iOS device, a real screen reader, Firefox. On a phone the selected person's sheet
+  covers the toolbar (FT-117), so *Calendar* is reached with nobody selected there.
 
 ## 2026-12-31 — Clarify Calendar navigation for FT-162
 
@@ -5331,7 +5354,7 @@ until their stories identify a concrete need.
 | **E3** | Phase 3 — Mobile | E2 (a real multi-user mobile app needs grants first) | Implementation delivered; iOS build/device evidence and themed sign-in validation pending |
 | **E4** | Phase 4 — Billing and import | E2 | To do |
 | **E5** | Phase 5 — Collaboration depth | E2 | To do |
-| **[E6](#e6--phase-6-delight)** | Phase 6 — Delight | E1 and E2, plus E3, E9 and E11 for the calendar | To do. [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) at #32. Reminders remain separate in FT-053 at #43. |
+| **[E6](#e6--phase-6-delight)** | Phase 6 — Delight | E1 and E2, plus E3, E9 and E11 for the calendar | To do. [FT-162](#ft-162--browse-family-anniversaries-on-a-calendar) is done. Reminders remain separate in FT-053 at #43. |
 | **E7** | Hardening & housekeeping | Core security stories gate real data and sharing | Core hardening delivered; FT-061 deferred and FT-124 rollout draft |
 | **E8** | Intuitive relationship editing: connect people, then explain the connection (Milestone A: the workflow on the current model; Milestone B: a relationship type per parent) | Existing E1 graph/client, E2 permissions/proposals, and E3 mobile clients (native desktop is the standalone FT-119) | In progress — web/Android Milestone A delivered; iOS and Milestone B remain |
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
@@ -6065,7 +6088,7 @@ Text and voice answers are added to a person's bio.
 #### FT-162 — Browse family anniversaries on a calendar
 
 - **Priority** P2
-- **Status** To do · #32 · E6
+- **Status** Done · E6
 - **Depends on** FT-004 (whole tree), FT-013 (visibility), FT-022 (mobile offline reading), FT-133 (life dates), FT-141 (date format) and FT-147 (marriage status).
 - **Story** As a family tree member, I want to see birthdays, death anniversaries and wedding anniversaries together, so I can remember relatives and know when to reach out to family.
 
@@ -8073,7 +8096,7 @@ before they join a tree. The app always uses light colors.
 
 [Settings and date format](#ft-158--open-settings-from-the-account-menu) and
 [password change](#ft-160--change-my-password-from-settings) are done. Profile
-editing (FT-161, done) came before the family anniversary calendar (FT-162).
+editing (FT-161, done) came before the family anniversary calendar (FT-162, done).
 The app keeps its current light theme. Appearance controls are deferred
 and do not block any of these stories.
 

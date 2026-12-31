@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import com.moxietech.family_tree.TREE_ID
@@ -103,7 +104,7 @@ class CardDatesRenderTest {
         val chip = onNodeWithText("Show dates", useUnmergedTree = false)
         chip.assertIsOn()
 
-        chip.performClick()
+        chip.performScrollTo().performClick()
         waitForIdle()
         onNodeWithText("Show dates").assertIsOff()
         onNodeWithContentDescription("Died ", substring = true).assertDoesNotExist()

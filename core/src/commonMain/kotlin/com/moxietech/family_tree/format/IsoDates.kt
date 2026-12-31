@@ -232,6 +232,12 @@ object IsoDates {
     /** FT-131: the exact day [days] after 1970-01-01. */
     fun dayAt(days: Long): IsoDate.Point = LocalDate.fromEpochDays(days.toInt()).let { IsoDate.Point(it.year, it.month.ordinal + 1, it.day) }
 
+    /** FT-162: whether [date] may be the exact day [day]: that day is within its bounds. */
+    fun allows(date: IsoDate, day: IsoDate.Point): Boolean {
+        val exact = day.earliest ?: return false
+        return date.earliest.let { it == null || it <= exact } && date.latest.let { it == null || it >= exact }
+    }
+
     internal fun daysInMonth(year: Int, month: Int): Int {
         val leap = (year % 4 == 0 && year % 100 != 0) || year % 400 == 0
         return when (month) {
