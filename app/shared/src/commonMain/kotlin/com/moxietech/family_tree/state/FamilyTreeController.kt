@@ -94,7 +94,12 @@ class FamilyTreeController(
      */
     private val offline: OfflineCache? = null,
 ) {
-    private val _state = MutableStateFlow(AppState(showCardDates = bridge.preferenceGet(CARD_DATES_KEY) != CARD_DATES_OFF))
+    private val _state = MutableStateFlow(
+        AppState(
+            showCardDates = bridge.preferenceGet(CARD_DATES_KEY) != CARD_DATES_OFF,
+            showMiniMap = bridge.preferenceGet(MINI_MAP_KEY) != MINI_MAP_OFF,
+        ),
+    )
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     /**
@@ -150,7 +155,7 @@ class FamilyTreeController(
         bridge.setLeaveWarning(false)
         leaveOpenEntries()
         resetSession()
-        _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route, showCardDates = _state.value.showCardDates)
+        _state.value = AppState(auth = AuthState.SignedOut(), route = _state.value.route, showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
         session.signOut()
     }
 
@@ -415,6 +420,13 @@ class FamilyTreeController(
         if (_state.value.showCardDates == shown) return
         _state.update { it.copy(showCardDates = shown) }
         bridge.preferenceSet(CARD_DATES_KEY, if (shown) CARD_DATES_ON else CARD_DATES_OFF)
+    }
+
+    /** FT-155: shows or hides the tree's mini-map, remembered on this device like [setCardDates]. */
+    fun setMiniMap(shown: Boolean) {
+        if (_state.value.showMiniMap == shown) return
+        _state.update { it.copy(showMiniMap = shown) }
+        bridge.preferenceSet(MINI_MAP_KEY, if (shown) MINI_MAP_ON else MINI_MAP_OFF)
     }
 
     fun hideSidebar() = setSidebarCollapsed(true)
@@ -2017,7 +2029,7 @@ class FamilyTreeController(
             // FT-022: before anything loads, so every answer is kept for this account only.
             offline?.onSignedIn(auth.subject)
             val route = currentRoute()
-            _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates)
+            _state.value = AppState(auth = auth, route = route, showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
             loadAccount()
             showRoute(route)
         } else {
@@ -2026,7 +2038,7 @@ class FamilyTreeController(
             // FT-022: signed out or ended: nothing of the session stays on the device.
             // Starting and Redirecting are on the way to a session, not the end of one.
             if (auth is AuthState.SignedOut) offline?.onSignedOut()
-            _state.value = AppState(auth = auth, route = currentRoute(), showCardDates = _state.value.showCardDates)
+            _state.value = AppState(auth = auth, route = currentRoute(), showCardDates = _state.value.showCardDates, showMiniMap = _state.value.showMiniMap)
         }
     }
 
@@ -2728,6 +2740,11 @@ class FamilyTreeController(
         internal const val CARD_DATES_KEY = "family-tree.card-dates"
         internal const val CARD_DATES_ON = "shown"
         internal const val CARD_DATES_OFF = "hidden"
+
+        /** FT-155: the same for [AppState.showMiniMap]. */
+        internal const val MINI_MAP_KEY = "family-tree.mini-map"
+        internal const val MINI_MAP_ON = "shown"
+        internal const val MINI_MAP_OFF = "hidden"
 
         /** Images kept for display at once (FT-008); the least recently used is dropped first. */
         internal const val MAX_CACHED_PHOTOS = 40

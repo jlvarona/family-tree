@@ -313,6 +313,7 @@ private fun TreeContent(
                     onAddPerson = { dialog = TreeDialog.ADD_PERSON },
                     editorOpen = editor != null,
                     cardDates = cardDates,
+                    showMiniMap = state.showMiniMap,
                 )
             }
             if (compact) {
@@ -625,6 +626,7 @@ private fun CanvasArea(
     editorOpen: Boolean = false,
     /** FT-133: the dates each visible card shows ([CardDates]); empty while dates are hidden. */
     cardDates: Map<String, LifeFacts> = emptyMap(),
+    showMiniMap: Boolean = true,
 ) {
     val (slice, layout) = when (content) {
         CanvasContent.Empty -> {
@@ -716,6 +718,8 @@ private fun CanvasArea(
                     ?.let { viewport.returnFocusTo = it.personId }
                 controller.canvasMoved(id, end)
             },
+            // FT-155: a phone has no room for it.
+            miniMap = if (LocalCompact.current) null else MiniMapChoice(showMiniMap, controller::setMiniMap),
             // FT-116: handles on wider pointer layouts only; a phone uses the tap path, and no
             // handle shows while a flow is open.
             connect = if (canEdit && !LocalCompact.current && !editorOpen && screen.dropMenu == null) {

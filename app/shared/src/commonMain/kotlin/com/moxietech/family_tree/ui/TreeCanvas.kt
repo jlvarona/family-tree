@@ -83,7 +83,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.BoxWithConstraints
 import com.moxietech.family_tree.state.LifeFacts
 import com.moxietech.family_tree.tree.LayoutConfig
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -153,7 +152,7 @@ private val CONTROLS_MARGIN = 16.dp
 private val CONTROLS_TIGHT_MARGIN = 4.dp
 
 /** The smallest touch target. */
-private val ZOOM_BUTTON_TOUCH = 48.dp
+internal val ZOOM_BUTTON_TOUCH = 48.dp
 
 /** The strip of the canvas the zoom controls leave to the tree, beside or above them, for *Fit*. */
 private val TREE_RESERVE = 32.dp
@@ -222,6 +221,8 @@ internal fun TreeCanvas(
     /** FT-151: the person to center or bring into view; [onMoved] once that is done, stopped or not possible. */
     move: CanvasMove? = null,
     onMoved: (Long, MoveEnd) -> Unit = { _, _ -> },
+    /** FT-155: the mini-map and whether the user wants it; null where there is none (a phone). */
+    miniMap: MiniMapChoice? = null,
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
@@ -457,6 +458,10 @@ internal fun TreeCanvas(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
         }
+        // FT-155: away while a connection is dragged, so what it is dropped on is always in sight.
+        if (miniMap != null && drag == null) {
+            MiniMap(layout, remember(people) { people::containsKey }, selectedId, rootId, config, viewport, visibility, scope, miniMap) { corner -> Modifier.align(corner) }
+        }
         ZoomControls(
             viewport = viewport,
             onFit = {
@@ -552,22 +557,14 @@ private fun highlightedSegments(layout: TreeLayout, target: CanvasTarget?): List
 private fun BringIntoView(layout: TreeLayout, selected: CanvasTarget?, viewport: TreeViewport, config: LayoutConfig) {
     var pending by remember { mutableStateOf<CanvasTarget?>(null) }
     LaunchedEffect(selected) { pending = selected }
-    val density = LocalDensity.current
     LaunchedEffect(pending, layout) {
         val target = pending ?: return@LaunchedEffect
         val point = targetPoint(layout, target, config) ?: return@LaunchedEffect
-        suspend fun reveal(scroll: ScrollState, units: Float, room: () -> Int) {
-            // Before the canvas is measured there is nothing to scroll (and no room yet): wait for its size.
-            val size = snapshotFlow { scroll.viewportSize }.first { it > 0 }
-            val at = room() + with(density) { (units * viewport.zoom).dp.toPx() }.roundToInt()
-            if (at < scroll.value || at > scroll.value + size) scroll.animateScrollTo((at - size / 2).coerceIn(0, scroll.maxValue))
-        }
-        // Both axes together; the target is consumed only once both have finished, since
-        // clearing it (a key of this effect) earlier would cancel the running animations.
-        coroutineScope {
-            launch { reveal(viewport.horizontal, point.first) { viewport.room.x } }
-            launch { reveal(viewport.vertical, point.second) { viewport.room.y } }
-        }
+        // Before the canvas is measured there is nothing to scroll (and no room yet): wait for its size.
+        snapshotFlow { viewport.canvasSize }.first { it.width > 0 && it.height > 0 }
+        // Its own job: a gesture stops the move, not this effect. The target is consumed only then,
+        // since clearing it (a key of this effect) earlier would cancel the move.
+        coroutineScope { launch { viewport.glideTo(Offset(point.first, point.second), onlyIfHidden = true) } }
         pending = null
     }
 }
@@ -1030,7 +1027,7 @@ private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
+internal fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         enabled = enabled,

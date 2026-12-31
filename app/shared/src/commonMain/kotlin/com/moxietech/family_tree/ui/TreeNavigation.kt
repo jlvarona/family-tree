@@ -36,7 +36,7 @@ internal const val WHEEL_NOTCH_DP = 100f
 internal fun PointerEvent.reportedScroll(): Offset = changes.fold(Offset.Zero) { sum, change -> sum + change.scrollDelta }
 
 /** A mouse moves this far before a press becomes a drag (Compose's own slop for a mouse is under a pixel). */
-private val DRAG_THRESHOLD = 4.dp
+internal val DRAG_THRESHOLD = 4.dp
 
 /** One 100 dp notch zooms by about 16%. */
 private const val WHEEL_ZOOM_RATE = 0.0015f

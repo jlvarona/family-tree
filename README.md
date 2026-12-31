@@ -683,6 +683,8 @@ language settings and reload.
    Drag the canvas with the mouse to move around it, and turn the wheel to zoom at the
    pointer (FT-150; Shift+wheel moves sideways). *Fit*, under the zoom buttons, shows the
    whole tree (FT-152).
+   In a window 600 px or wider, the mini-map in the bottom left corner (FT-155) outlines what you see: click it to go
+   there, drag it to move, or hide it. It goes away while the whole tree is visible.
    *Find person* (FT-153): type part of a name, without accents if you like, move with the
    arrow keys and press Enter; the person is selected and centered. In a branch view, someone
    who isn't in it is offered in the whole tree. Escape closes the search.

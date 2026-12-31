@@ -1121,6 +1121,23 @@ class FamilyTreeControllerTest {
     }
 
     @Test
+    fun theMiniMapStartsShownAndTheChoiceIsRememberedOnThisBrowser() = runTest {
+        val controller = openTree()
+        assertTrue(controller.state.value.showMiniMap)
+        controller.setMiniMap(false)
+        assertEquals(FamilyTreeController.MINI_MAP_OFF, bridge.storage[FamilyTreeController.MINI_MAP_KEY])
+
+        // Kept through signing out, apart from *Show dates*, and read again by the next start.
+        controller.signOut()
+        assertFalse(controller.state.value.showMiniMap)
+        val next = FamilyTreeController(session, api, bridge, backgroundScope)
+        assertFalse(next.state.value.showMiniMap)
+        assertTrue(next.state.value.showCardDates)
+        next.setMiniMap(true)
+        assertEquals(FamilyTreeController.MINI_MAP_ON, bridge.storage[FamilyTreeController.MINI_MAP_KEY])
+    }
+
+    @Test
     fun leavingTheTreeWhilePickingReturnsTheDraftToItsFormAndSaveWorks() = runTest {
         val controller = openTree()
         controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))

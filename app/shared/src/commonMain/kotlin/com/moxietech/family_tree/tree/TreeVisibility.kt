@@ -1,5 +1,14 @@
 package com.moxietech.family_tree.tree
 
+/** A rectangle in the layout's own units. */
+data class Area(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+    val width get() = right - left
+    val height get() = bottom - top
+
+    operator fun contains(other: Area): Boolean =
+        left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+}
+
 /**
  * FT-150: keeps part of the drawn tree in view, in the layout's own units (the canvas before
  * zoom). It looks at the cards and lines themselves rather than the layout's outer rectangle,
@@ -20,6 +29,9 @@ class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) 
         layout.people.map { Shape(it.x, it.y, it.x + config.cardWidth, it.y + config.cardHeight, diagonal = false) } +
             // Partners on different rows are joined by a diagonal, with empty space beside it.
             layout.segments.map { Shape(it.x1, it.y1, it.x2, it.y2, diagonal = it.x1 != it.x2 && it.y1 != it.y2) }
+
+    /** The rectangle around everything drawn, or null when nothing is. */
+    val bounds: Area? = if (drawn.isEmpty()) null else Area(drawn.minOf { it.left }, drawn.minOf { it.top }, drawn.maxOf { it.right }, drawn.maxOf { it.bottom })
 
     /**
      * The shortest move (x, y) of the window [left]..[right] × [top]..[bottom] after which it
@@ -45,7 +57,7 @@ class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) 
 
     /** FT-152: whether everything drawn is in the window [left]..[right] × [top]..[bottom]. */
     fun isWhollyIn(left: Float, top: Float, right: Float, bottom: Float): Boolean =
-        drawn.isNotEmpty() && drawn.all { it.left >= left && it.top >= top && it.right <= right && it.bottom <= bottom }
+        bounds != null && bounds in Area(left, top, right, bottom)
 
     /** FT-152: a [zoom], and the point of the tree (layout units) it puts at the canvas's top-left corner. */
     data class Fit(val zoom: Float, val left: Float, val top: Float)
@@ -58,25 +70,22 @@ class TreeVisibility(layout: TreeLayout, config: LayoutConfig = LayoutConfig()) 
      * Null when nothing is drawn or there is no canvas.
      */
     fun fit(width: Float, height: Float, margin: Float, cornerWidth: Float = 0f, cornerHeight: Float = 0f): Fit? {
-        if (drawn.isEmpty() || width <= 0f || height <= 0f) return null
-        val whole = fitIn(width, height, margin)
+        if (bounds == null || width <= 0f || height <= 0f) return null
+        val whole = fitIn(bounds, width, height, margin)
         val coversSome = drawn.any {
             (it.right - whole.left) * whole.zoom > width - cornerWidth && (it.bottom - whole.top) * whole.zoom > height - cornerHeight
         }
         if (!coversSome) return whole
         return listOfNotNull(
-            if (cornerWidth < width) fitIn(width - cornerWidth, height, margin) else null,
-            if (cornerHeight < height) fitIn(width, height - cornerHeight, margin) else null,
+            if (cornerWidth < width) fitIn(bounds, width - cornerWidth, height, margin) else null,
+            if (cornerHeight < height) fitIn(bounds, width, height - cornerHeight, margin) else null,
         ).maxByOrNull { it.zoom } ?: whole
     }
 
-    private fun fitIn(width: Float, height: Float, margin: Float): Fit {
+    private fun fitIn(bounds: Area, width: Float, height: Float, margin: Float): Fit {
         val free = (width - 2 * minOf(margin, width / 8)) to (height - 2 * minOf(margin, height / 8))
-        val left = drawn.minOf { it.left }
-        val top = drawn.minOf { it.top }
-        val right = drawn.maxOf { it.right }
-        val bottom = drawn.maxOf { it.bottom }
-        val zoom = minOf(1f, free.first / (right - left), free.second / (bottom - top))
+        val (left, top, right, bottom) = bounds
+        val zoom = minOf(1f, free.first / bounds.width, free.second / bounds.height)
         return Fit(zoom, (left + right - width / zoom) / 2, (top + bottom - height / zoom) / 2)
     }
 
