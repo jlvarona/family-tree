@@ -143,7 +143,7 @@ Status: done; client only. No API or schema change.
   one could drop on.
 - **Defaults, not user decisions:** the corner, its size (at most 220 × 140 dp and a third of the canvas on
   either side), and stretching the short side of a very wide or tall tree, which would otherwise be a line.
-- **Smoothness.** 500 people in six generations, development JS build, Chrome at 2560 × 1351: dragging the map
+- **Smoothness.** 500 people in seven generations, development JS build, Chrome at 2560 × 1351: dragging the map
   and dragging the canvas both had a median and 95th percentile frame of 17 ms (60 a second), the same as
   with the map hidden; the slowest frame was 33 ms, in the first drag. The tree was made up in the browser by
   replacing the bundle's response, so nothing was saved.
