@@ -432,6 +432,8 @@ data class AppState(
      * ([BrowserBridge.preferenceGet]); it outlives sessions and changes no data or permission.
      */
     val showCardDates: Boolean = true,
+    /** FT-155: whether the tree's mini-map is shown where it helps; remembered on this device like [showCardDates]. */
+    val showMiniMap: Boolean = true,
     val route: Route = Route.Trees,
     val account: Loadable<AccountDto> = Loadable.Loading,
     val trees: Loadable<List<TreeDto>> = Loadable.Loading,

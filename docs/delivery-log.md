@@ -6,7 +6,7 @@
 
 <a name="status-board"></a>
 
-**108 stories** · **Done (76)** · **In progress (1)** · **To do (20)** · **Blocked (2)** · **Draft (9)**
+**108 stories** · **Done (77)** · **In progress (1)** · **To do (19)** · **Blocked (2)** · **Draft (9)**
 
 | Order | ID | Story | Epic | Priority | Status |
 | --- | --- | --- | --- | --- | --- |
@@ -83,7 +83,7 @@
 | — | [FT-152](#ft-152--fit-the-tree-and-keep-the-place-while-zooming) | Fit the tree and keep the place while zooming | E12 | P2 | Done |
 | — | [FT-153](#ft-153--find-a-person-in-the-tree) | Find a person in the tree | E12 | P2 | Done |
 | 23 | [FT-154](#ft-154--move-around-the-tree-with-the-keyboard) | Move around the tree with the keyboard | E12 | P2 | To do |
-| 24 | [FT-155](#ft-155--mini-map-of-the-tree) | Mini-map of the tree | E12 | P2 | To do |
+| — | [FT-155](#ft-155--mini-map-of-the-tree) | Mini-map of the tree | E12 | P2 | Done |
 | — | [FT-122](#ft-122--queue-a-combined-relationship-change-as-one-proposal) | Queue a combined relationship change as one proposal | E8 | P2 | Done |
 | 25 | [FT-118](#ft-118--ios-tap-to-connect-dismissal-and-voiceover) | iOS: tap-to-connect, dismissal, and VoiceOver (Milestone A) | E8 | P2 | Blocked |
 | 26 | [FT-121](#ft-121--relationship-workflow-walkthrough-per-milestone) | Relationship workflow walkthrough, per milestone | E8 | P2 | In progress |
@@ -126,6 +126,34 @@ links are historical. See [queue rules](#backlog-status-priority-and-order-of-wo
 ## Session history
 
 Entries appear newest first. The backlog and database design are maintained in place.
+
+## 2026-12-30 — FT-155 Mini-map of the tree
+
+Status: done; client only. No API or schema change.
+
+- **The map**, in the canvas's bottom left corner on wider layouts, shows everyone drawn in the current view as
+  shapes without names: the selected person filled, a ring around the root, and an outline of the visible
+  part. Private people look like everyone else.
+- **Moving.** A click centers the canvas there; a drag moves it with the pointer, and the outline can be
+  grabbed anywhere. The visibility limit of FT-150 applies.
+- **When it is there.** Only while part of the tree is out of view, and never where it doesn't fit beside the
+  zoom controls. *Hide mini-map* / *Show mini-map* under it is remembered on the device, like *Show dates*.
+  Screen readers skip the map but not that button.
+- **Connections.** The map goes away while a connection is dragged, so it takes no drop and hides nobody
+  one could drop on.
+- **Defaults, not user decisions:** the corner, its size (at most 220 × 140 dp and a third of the canvas on
+  either side), and stretching the short side of a very wide or tall tree, which would otherwise be a line.
+- **Smoothness.** 500 people in six generations, development JS build, Chrome at 2560 × 1351: dragging the map
+  and dragging the canvas both had a median and 95th percentile frame of 17 ms (60 a second), the same as
+  with the map hidden; the slowest frame was 33 ms, in the first drag. The tree was made up in the browser by
+  replacing the bundle's response, so nothing was saved.
+- **Verification.** `MiniMapScaleTest`, `MiniMapTest` (rendered: click, finger, drag, outline after panning, zooming
+  and resizing, marks, private people, small canvases, hiding and focus, connection drop, phone) and a
+  controller test for the remembered choice. Shared client tests (JVM 706, JS and Wasm 483 each, Android host
+  493) and the Android debug build pass. Chrome on the local stack: click, drag, selection, *Fit*, hiding, and
+  the choice after a reload.
+- **Not verified:** a tablet, iOS (not compiled; no Mac), a real screen reader, the Spanish texts on screen,
+  and the timing of the Wasm build.
 
 ## 2026-12-29 — Align local Keycloak with Railway
 
@@ -5218,7 +5246,7 @@ until their stories identify a concrete need.
 | **E9** | Web client usability and failure recovery | Existing tree, person page, relationship editor and date/event model | Done — FT-129–FT-134 and FT-140/FT-141 delivered |
 | **E10** | Person names over time | Existing person/name model, permissions, proposals and citations; date UI from E9 | Draft — core display/category policy approved; optional partnership links pending; implementation unscheduled |
 | **E11** | Family accuracy and everyday usability corrections | E8 FT-111/FT-112, existing panel/date/media/rendering features | Done (2026-12-28, with FT-149) — scheduled 2026-12-05 as #14–#23 (eight E11 stories, FT-142–FT-149, and the reused E8 prerequisites FT-111/FT-112); test-data discard policy confirmed |
-| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 done, FT-154 and FT-155 are #23 and #24 |
+| **E12** | Moving around the tree: pan, center, fit, find, keyboard and mini-map | Existing tree canvas (E1 FT-005, E8 FT-115/FT-116, E9 FT-129) | To do — scheduled 2026-12-27; FT-150–FT-153 and FT-155 done, FT-154 is #23 |
 | **[E13](#e13--user-profile-and-account-settings)** | User profile and account settings | FT-003, FT-141, FT-148 | In progress. FT-158 done (2026-12-29); FT-160 and FT-161 at #30–#31 before GEDCOM import. FT-159 deferred. |
 
 ### E0 — Phase 1 server foundation (Done)
@@ -7674,7 +7702,7 @@ Code inspection: after redeeming, `FamilyTreeController` reloads the tree list a
 
 **Tracking:** [Epic #85](https://github.com/jlvarona/family-tree/issues/85).
 
-**Requested:** 2026-12-27. FT-150 through FT-153 are built. FT-154 and FT-155 are planned.
+**Requested:** 2026-12-27. FT-150 through FT-153 and FT-155 are built. FT-154 is planned.
 
 Anyone can reach every person in a tree larger than the window at a readable zoom, without
 zooming out first.
@@ -7841,7 +7869,7 @@ Chrome keyboard-only walkthrough.
 
 #### FT-155 — Mini-map of the tree
 
-`To do · P2 · #24 · E12` · **Tracking:** [#91](https://github.com/jlvarona/family-tree/issues/91) · **Depends on:** FT-150.
+`Done · P2 · E12` · **Tracking:** [#91](https://github.com/jlvarona/family-tree/issues/91) · **Depends on:** FT-150.
 
 As someone in a large tree, I see where I am in the whole drawing and jump elsewhere.
 
@@ -7860,6 +7888,8 @@ As someone in a large tree, I see where I am in the whole drawing and jump elsew
 
 **Verification:** unit tests for the map's scale and positions; rendered tests for click, drag,
 hiding and the remembered choice; Chrome walkthrough on a large tree.
+
+**Outcome (2026-12-30):** built; see the session entry "FT-155 Mini-map of the tree".
 
 ---
 

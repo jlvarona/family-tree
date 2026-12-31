@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import com.moxietech.family_tree.state.CanvasMove
 import com.moxietech.family_tree.state.MoveEnd
+import com.moxietech.family_tree.tree.Area
 import com.moxietech.family_tree.tree.CanvasTarget
 import com.moxietech.family_tree.tree.LayoutConfig
 import com.moxietech.family_tree.tree.TreeLayout
@@ -76,7 +77,7 @@ internal class TreeViewport {
     private var settledZoom = 0f
 
     /** FT-150: the empty space around the tree, set as the canvas is measured. */
-    internal var room = IntOffset.Zero
+    internal var room by mutableStateOf(IntOffset.Zero)
         private set
     private var placed = false
     private var density by mutableStateOf(1f)
@@ -167,6 +168,21 @@ internal class TreeViewport {
     /** A point of the scrolled content (px) in the layout's units. */
     fun toLayoutUnits(point: Offset): Pair<Float, Float> =
         (point.x - room.x) / (zoom * density) to (point.y - room.y) / (zoom * density)
+
+    internal val canvasSize: IntSize get() = IntSize(horizontal.viewportSize, vertical.viewportSize)
+
+    /** FT-155: the part of the layout the canvas shows, in its units, or null before it is measured. */
+    internal fun visibleArea(): Area? {
+        if (horizontal.viewportSize == 0 || vertical.viewportSize == 0) return null
+        val start = shown()
+        val (left, top) = toLayoutUnits(start)
+        val (right, bottom) = toLayoutUnits(start + Offset(horizontal.viewportSize.toFloat(), vertical.viewportSize.toFloat()))
+        return Area(left, top, right, bottom)
+    }
+
+    /** FT-155: moves the canvas so that [point] (layout units) is in its middle, as far as part of the tree stays in view. */
+    internal fun centerAt(point: Offset) =
+        moveTo(Offset(room.x - horizontal.viewportSize / 2f, room.y - vertical.viewportSize / 2f) + point * (zoom * density))
 
     /**
      * Before the content is measured (which may clamp the scroll offsets): the room and the tree

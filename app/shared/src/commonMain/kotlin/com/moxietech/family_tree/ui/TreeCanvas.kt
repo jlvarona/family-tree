@@ -153,7 +153,7 @@ private val CONTROLS_MARGIN = 16.dp
 private val CONTROLS_TIGHT_MARGIN = 4.dp
 
 /** The smallest touch target. */
-private val ZOOM_BUTTON_TOUCH = 48.dp
+internal val ZOOM_BUTTON_TOUCH = 48.dp
 
 /** The strip of the canvas the zoom controls leave to the tree, beside or above them, for *Fit*. */
 private val TREE_RESERVE = 32.dp
@@ -222,6 +222,8 @@ internal fun TreeCanvas(
     /** FT-151: the person to center or bring into view; [onMoved] once that is done, stopped or not possible. */
     move: CanvasMove? = null,
     onMoved: (Long, MoveEnd) -> Unit = { _, _ -> },
+    /** FT-155: the mini-map and whether the user wants it; null where there is none (a phone). */
+    miniMap: MiniMapChoice? = null,
 ) {
     val zoom = viewport.zoom
     val index = remember(layout, config) { TreeHitIndex(layout, config) }
@@ -456,6 +458,10 @@ internal fun TreeCanvas(
                     .border(BorderStroke(1.dp, Palette.accent), RoundedCornerShape(8.dp))
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             )
+        }
+        // FT-155: away while a connection is dragged, so what it is dropped on is always in sight.
+        if (miniMap != null && drag == null) {
+            MiniMap(layout, remember(people) { people::containsKey }, selectedId, rootId, config, viewport, visibility, scope, miniMap, Modifier.align(Alignment.BottomStart))
         }
         ZoomControls(
             viewport = viewport,
@@ -1030,7 +1036,7 @@ private fun ZoomControls(viewport: TreeViewport, onFit: () -> Unit, modifier: Mo
 }
 
 @Composable
-private fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
+internal fun ZoomButton(label: String, text: String, size: TextUnit, enabled: Boolean, onClick: () -> Unit) {
     TextButton(
         onClick = onClick,
         enabled = enabled,
