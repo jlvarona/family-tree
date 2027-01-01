@@ -51,6 +51,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
 /** FT-022: the controller with the offline cache: the banner, "Try again", sign-out, photos and scans. */
@@ -269,6 +270,34 @@ class OfflineControllerTest {
         controller.centerOn("eva")
         assertEquals(listOf("eva"), shown().personIds)
         assertEquals(1, shown().notSpecifiedLinks)
+    }
+
+    /** FT-162: the calendar reads the saved tree, says so, and follows a correction once online again. */
+    @Test
+    fun theCalendarIsReadableOfflineAndFollowsTheNextRefresh() = runTest {
+        val server = Server()
+        fun born(date: String) = listOf(com.moxietech.family_tree.api.LifeEventDto("e", "p1", "BIRTH", com.moxietech.family_tree.api.GedcomDateDto(date, null, null)))
+        val viewer = com.moxietech.family_tree.state.Viewer(TreeDto(TREE_ID, "Ours", "a1", 1), server.account)
+        server.bundle = graph(listOf("p1", "p2")).copy(lifeEvents = born("1901-03-12"))
+        val controller = setup().controller(server)
+        fun birthdays() = com.moxietech.family_tree.state.Anniversaries.of(controller.state.value.treeScreen!!.graph.valueOrNull!!, viewer)
+            // 2027-03-12 and 13.
+            .let { all -> listOf(20889L, 20890L).map { all.on(it).size } }
+        controller.start()
+        controller.navigate(Route.Tree(TREE_ID))
+        controller.navigate(Route.Trees)
+        server.reachable = false
+        server.bundle = server.bundle.copy(lifeEvents = born("1901-03-13"))
+        controller.navigate(Route.Tree(TREE_ID))
+        controller.openCalendar()
+        assertEquals(42_000L, controller.state.value.offlineSince)
+        assertEquals(listOf(1, 0), birthdays())
+
+        server.reachable = true
+        controller.refresh()
+        assertNull(controller.state.value.offlineSince)
+        assertEquals(listOf(0, 1), birthdays())
+        assertNotNull(controller.state.value.treeScreen?.calendar)
     }
 
     @Test

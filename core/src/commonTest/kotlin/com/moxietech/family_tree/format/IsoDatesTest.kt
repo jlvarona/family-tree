@@ -3,11 +3,22 @@ package com.moxietech.family_tree.format
 import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 
 /** FT-140: the stored date forms, their validity and their sortable bounds. */
 class IsoDatesTest {
+
+    /** FT-162. */
+    @Test
+    fun aDateAllowsTheExactDaysWithinItsBounds() {
+        val day = IsoDate.Point(1901, 3, 12)
+        fun allows(text: String) = IsoDates.allows(IsoDates.parse(text)!!, day)
+        for (text in listOf("1901-03-12", "1901-03", "1901", "1903~", "[..1901-03-12]", "[1901..]", "[1901-03-10..1901-03-12]")) assertTrue(allows(text), text)
+        for (text in listOf("1901-03-11", "1901-04", "1902", "1904~", "[..1900]", "[1901-03-13..]")) assertFalse(allows(text), text)
+    }
 
     private fun bounds(text: String): Pair<LocalDate?, LocalDate?> = IsoDates.parse(text)!!.let { it.earliest to it.latest }
 

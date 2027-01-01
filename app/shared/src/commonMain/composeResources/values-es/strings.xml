@@ -616,4 +616,42 @@
     </plurals>
     <string name="outside_view">%1$s no está en esta vista.</string>
     <string name="show_in_whole_tree">Ver en el árbol completo</string>
+    <!-- FT-162: the family calendar -->
+    <string name="view_calendar">Calendario</string>
+    <string name="back_to_calendar">Volver al calendario</string>
+    <string name="calendar_month">Mes</string>
+    <string name="calendar_week">Semana</string>
+    <string name="calendar_today">Hoy</string>
+    <string name="calendar_previous_month">Mes anterior</string>
+    <string name="calendar_next_month">Mes siguiente</string>
+    <string name="calendar_previous_week">Semana anterior</string>
+    <string name="calendar_next_week">Semana siguiente</string>
+    <string name="calendar_week_range">%1$s – %2$s</string>
+    <string name="calendar_day_today">%1$s, hoy</string>
+    <string name="calendar_birthday">Cumpleaños</string>
+    <string name="calendar_wedding">Aniversario de boda</string>
+    <string name="calendar_death">Aniversario de fallecimiento</string>
+    <string name="calendar_original_date">Fecha original: %1$s</string>
+    <string name="calendar_leap_day">29 de febrero; este año se muestra el 1 de marzo</string>
+    <string name="calendar_empty_day">No hay aniversarios este día.</string>
+    <string name="calendar_empty_week">No hay aniversarios esta semana.</string>
+    <string name="calendar_empty_month">No hay aniversarios este mes.</string>
+    <string name="calendar_weekday_1">lun</string>
+    <string name="calendar_weekday_2">mar</string>
+    <string name="calendar_weekday_3">mié</string>
+    <string name="calendar_weekday_4">jue</string>
+    <string name="calendar_weekday_5">vie</string>
+    <string name="calendar_weekday_6">sáb</string>
+    <string name="calendar_weekday_7">dom</string>
+    <string name="calendar_weekday_letter_1">L</string>
+    <string name="calendar_weekday_letter_2">M</string>
+    <string name="calendar_weekday_letter_3">X</string>
+    <string name="calendar_weekday_letter_4">J</string>
+    <string name="calendar_weekday_letter_5">V</string>
+    <string name="calendar_weekday_letter_6">S</string>
+    <string name="calendar_weekday_letter_7">D</string>
+    <plurals name="calendar_count">
+        <item quantity="one">%1$d aniversario</item>
+        <item quantity="other">%1$d aniversarios</item>
+    </plurals>
 </resources>

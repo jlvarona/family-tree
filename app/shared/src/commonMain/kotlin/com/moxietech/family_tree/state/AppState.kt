@@ -94,7 +94,26 @@ data class TreeScreen(
     val finder: String? = null,
     /** FT-153: the person found who isn't in the view on screen; *Show in whole tree* is offered. */
     val outsideView: String? = null,
+    /**
+     * FT-162: the family calendar while it is shown in the canvas's place (also while a person
+     * opened from it is on screen). The view, root and selection stay as they were under it.
+     */
+    val calendar: CalendarState? = null,
 ) {
+    /**
+     * FT-162: opens the calendar (kept as it is if already open) or closes it. A canvas already
+     * on its way to a person stays where it is, so that coming back moves nothing; a move whose
+     * view was never drawn still waits for it.
+     */
+    internal fun withCalendar(shown: Boolean): TreeScreen = when {
+        !shown -> copy(calendar = null)
+        calendar != null -> this
+        else -> {
+            val drawn = graph is Loadable.Ready && (branch == null || branch is Loadable.Ready)
+            copy(calendar = CalendarState(), move = move.takeUnless { drawn }, outsideView = null)
+        }
+    }
+
     /** What no longer applies once the screen changed from [before]. */
     internal fun settledFrom(before: TreeScreen): TreeScreen = withoutStaleMove(before).withoutStaleFind(before)
 
@@ -531,7 +550,7 @@ data class AppState(
                 if (!settingsOpen) when (val current = route) {
                     Route.Trees -> add(trees)
                     is Route.Tree -> treeScreen?.takeIf { it.treeId == current.treeId }?.let { screen ->
-                        addAll(listOf(screen.tree, screen.graph, screen.capabilities, screen.branch))
+                        addAll(listOf(screen.tree, screen.graph, screen.capabilities, screen.branch.takeIf { screen.calendar == null }))
                     }
                     is Route.Person -> personScreen?.takeIf { it.treeId == current.treeId && it.personId == current.personId }?.let { page ->
                         addAll(listOf(page.tree, page.person, page.graph, page.events, page.sources, page.capabilities))

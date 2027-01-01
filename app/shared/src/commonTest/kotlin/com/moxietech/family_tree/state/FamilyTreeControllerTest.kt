@@ -1857,6 +1857,138 @@ class FamilyTreeControllerTest {
         assertEquals(Loadable.Failed(ApiFailure.NOT_FOUND), controller.state.value.treeScreen?.tree)
     }
 
+    // --- FT-162: the family calendar -----------------------------------------------------
+
+    private fun FamilyTreeController.under() = state.value.treeScreen!!.let { listOf(it.view, it.rootPersonId, it.selectedPersonId, it.move) }
+
+    @Test
+    fun theCalendarReturnsToTheViewAsItWasLeftAlsoAfterAPersonPage() = runTest {
+        api.ancestorIds = listOf("mum", "dad")
+        bridge.withHistory = true
+        bridge.url = "http://localhost:3000/#/trees/$TREE_ID?view=ancestors&root=kid"
+        val controller = controller()
+        signIn()
+        controller.selectPerson("mum")
+        // On its way to the root when the calendar opens: it stays where it is.
+        assertNotNull(controller.state.value.treeScreen?.move)
+        val calls = api.calls.size
+
+        controller.openCalendar()
+        runCurrent()
+        val left = listOf(TreeViewKind.ANCESTORS, "kid", "mum", null)
+        assertEquals(CalendarState(CalendarMode.MONTH, day = null), controller.state.value.treeScreen?.calendar)
+        assertEquals("/trees/$TREE_ID?view=ancestors&root=kid&calendar=1", bridge.url.substringAfter('#'))
+        assertEquals(left, controller.under())
+        assertEquals(calls, api.calls.size, "the calendar asks for nothing")
+        // The selection under it isn't something Back closes.
+        assertFalse(controller.hasOpenLayer())
+        assertFalse(controller.closeTopPane())
+
+        controller.showCalendar(CalendarMode.WEEK)
+        controller.selectCalendarDay(12)
+        controller.navigate(Route.Person(TREE_ID, "dad"))
+        runCurrent()
+        controller.backToTree()
+        runCurrent()
+        assertEquals(CalendarState(CalendarMode.WEEK, 12), controller.state.value.treeScreen?.calendar)
+        assertEquals(left, controller.under())
+
+        controller.showView(TreeViewKind.ANCESTORS)
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.calendar)
+        assertEquals(left, controller.under())
+        assertEquals(Route.Tree(TREE_ID, TreeViewKind.ANCESTORS, "kid"), controller.state.value.route)
+        assertTrue(controller.hasOpenLayer())
+        assertEquals(1, api.calls.count { it == "ancestors:kid" })
+    }
+
+    @Test
+    fun theWholeTreeComesBackWithoutARootOrASelectionItDidNotHave() = runTest {
+        val controller = openTree()
+        controller.openCalendar()
+        controller.showView(TreeViewKind.FULL)
+        assertEquals(listOf<Any?>(TreeViewKind.FULL, null, null, null), controller.under())
+        // Someone selected doesn't become the root on the way back.
+        controller.selectPerson("mum")
+        controller.openCalendar()
+        controller.showView(TreeViewKind.FULL)
+        assertEquals(listOf<Any?>(TreeViewKind.FULL, null, "mum", null), controller.under())
+    }
+
+    @Test
+    fun theBrowsersBackLeavesTheCalendarAndKeepsTheSelection() = runTest {
+        bridge.withHistory = true
+        val controller = openTree()
+        controller.selectPerson("mum")
+        runCurrent()
+        controller.openCalendar()
+        runCurrent()
+        bridge.back()
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.calendar)
+        assertEquals("mum", controller.state.value.treeScreen?.selectedPersonId)
+        bridge.forward()
+        runCurrent()
+        assertEquals(CalendarState(), controller.state.value.treeScreen?.calendar)
+        assertEquals("mum", controller.state.value.treeScreen?.selectedPersonId)
+    }
+
+    @Test
+    fun choosingTodaySelectsItAndMonthAndWeekKeepTheDay() = runTest {
+        val controller = openTree()
+        controller.openCalendar()
+        controller.selectCalendarDay(12)
+        controller.showCalendar(CalendarMode.WEEK)
+        assertEquals(CalendarState(CalendarMode.WEEK, 12), controller.state.value.treeScreen?.calendar)
+        controller.showCalendar(CalendarMode.TODAY)
+        assertEquals(CalendarState(CalendarMode.TODAY, null), controller.state.value.treeScreen?.calendar)
+        controller.showCalendar(CalendarMode.MONTH)
+        assertEquals(CalendarState(CalendarMode.MONTH, null), controller.state.value.treeScreen?.calendar)
+    }
+
+    @Test
+    fun anotherTreeOrAccountStartsWithoutTheCalendar() = runTest {
+        val controller = openTree()
+        controller.openCalendar()
+        controller.selectCalendarDay(12)
+        controller.navigate(Route.Tree("other"))
+        runCurrent()
+        assertNull(controller.state.value.treeScreen?.calendar)
+        controller.navigate(Route.Tree(TREE_ID, calendar = true))
+        runCurrent()
+        assertEquals(CalendarState(), controller.state.value.treeScreen?.calendar)
+        controller.selectCalendarDay(12)
+        signIn("someone-else")
+        assertNull(controller.state.value.treeScreen?.calendar?.day)
+    }
+
+    @Test
+    fun aPersonFromTheCalendarWhoCannotBeLoadedLeadsBackToItAndShowInTreeLeavesIt() = runTest {
+        val controller = openTree()
+        controller.openCalendar()
+        controller.navigate(Route.Person(TREE_ID, "nobody"))
+        runCurrent()
+        assertIs<Loadable.Failed>(controller.state.value.personScreen?.person)
+        controller.leavePersonPage()
+        assertEquals(Route.Tree(TREE_ID, calendar = true), controller.state.value.route)
+
+        controller.navigate(Route.Person(TREE_ID, "mum"))
+        runCurrent()
+        controller.showInTree()
+        assertNull(controller.state.value.treeScreen?.calendar)
+        assertEquals("mum", controller.state.value.treeScreen?.move?.personId)
+    }
+
+    @Test
+    fun theCalendarWaitsForAnOpenDraft() = runTest {
+        val controller = openTree()
+        controller.openRelationshipEditor(EditorStart.Shortcut("mum", RelationshipKind.CHILD))
+        assertNotNull(controller.state.value.editor)
+        controller.openCalendar()
+        assertNull(controller.state.value.treeScreen?.calendar)
+        assertNotNull(controller.state.value.editor)
+    }
+
     @Test
     fun backButtonChangesTheView() = runTest {
         val controller = openTree()

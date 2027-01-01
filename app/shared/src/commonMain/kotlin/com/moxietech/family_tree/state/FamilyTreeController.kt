@@ -231,7 +231,10 @@ class FamilyTreeController(
         if (state.accountMenuOpen) return Layer.ACCOUNT_MENU
         if (state.settingsOpen) return Layer.SETTINGS
         if (state.route is Route.Tree && state.treeScreen?.finder != null) return Layer.FINDER
-        if (state.editor != null) return Layer.EDITOR
+        // FT-162: the calendar covers the draft, the selection and its panel, so Back leaves them
+        // alone; an open merge, proposals or activity pane covers the calendar.
+        val calendarShown = (state.route as? Route.Tree)?.calendar == true
+        if (state.editor != null && !calendarShown) return Layer.EDITOR
         if (state.personEditor != null) return Layer.PERSON_EDITOR
         if (state.removal != null) return Layer.REMOVAL
         val route = state.route
@@ -245,6 +248,7 @@ class FamilyTreeController(
             screen.merge != null -> Layer.MERGE
             screen.proposals != null -> Layer.PROPOSALS
             screen.activity != null -> Layer.ACTIVITY
+            calendarShown -> null
             screen.selectedFamily != null -> Layer.FAMILY
             screen.selectedPersonId != null -> Layer.PERSON
             else -> null
@@ -764,8 +768,43 @@ class FamilyTreeController(
 
     fun showView(view: TreeViewKind) {
         val screen = _state.value.treeScreen ?: return
-        val root = screen.rootPersonId ?: screen.selectedPersonId
+        // FT-162: from the calendar, the view it was opened from is shown again exactly as it was left.
+        val returning = screen.calendar != null && view == screen.view
+        val root = if (returning) screen.rootPersonId else screen.rootPersonId ?: screen.selectedPersonId
         navigate(Route.Tree(screen.treeId, view, root))
+    }
+
+    // --- FT-162: the family calendar -----------------------------------------------------
+
+    /**
+     * Shows the calendar in the canvas's place, on the current month with today selected. The
+     * view, root, selection and viewport stay for the way back. Like the other flows it waits
+     * until an open relationship draft is saved or discarded.
+     */
+    fun openCalendar() {
+        val screen = _state.value.treeScreen?.takeIf { _state.value.route is Route.Tree } ?: return
+        if (screen.calendar != null || _state.value.editor != null) return
+        navigate(Route.Tree(screen.treeId, screen.view, screen.rootPersonId, calendar = true))
+    }
+
+    /** *Month*, *Week* or *Today*, which selects today; the other two keep the selected day. */
+    fun showCalendar(mode: CalendarMode) = updateCalendar { it.copy(mode = mode, day = it.day.takeIf { _ -> mode != CalendarMode.TODAY }) }
+
+    /** Selects [day] (days since 1970-01-01); null is today, whichever day that is. */
+    fun selectCalendarDay(day: Long?) = updateCalendar { it.copy(day = day) }
+
+    private fun updateCalendar(change: (CalendarState) -> CalendarState) = updateTreeScreen(null) { it.copy(calendar = it.calendar?.let(change)) }
+
+    /** The person page's way back when the page itself couldn't be loaded: to the calendar it was opened from, or the tree. */
+    fun leavePersonPage() {
+        val personScreen = _state.value.personScreen ?: return
+        if (!backToCalendar(personScreen.treeId)) navigate(Route.Tree(personScreen.treeId))
+    }
+
+    private fun backToCalendar(treeId: String): Boolean {
+        val screen = _state.value.treeScreen?.takeIf { it.treeId == treeId && it.calendar != null } ?: return false
+        navigate(Route.Tree(treeId, screen.view, screen.rootPersonId, calendar = true))
+        return true
     }
 
     fun centerOn(personId: String) {
@@ -870,10 +909,12 @@ class FamilyTreeController(
     /**
      * From a person page to the tree it belongs to, as it was left: the same view, root and place
      * (FT-151), with that person selected and brought into view only if hidden. A tree not
-     * opened before opens centered on them.
+     * opened before opens centered on them. FT-162: from a person opened in the calendar, back to
+     * the calendar, and the tree under it keeps its own selection.
      */
     fun backToTree() {
         val personScreen = _state.value.personScreen ?: return
+        if (backToCalendar(personScreen.treeId)) return
         val screen = _state.value.treeScreen?.takeIf { it.treeId == personScreen.treeId }
         navigate(
             Route.Tree(personScreen.treeId, screen?.view ?: TreeViewKind.FULL, screen?.rootPersonId ?: personScreen.personId),
@@ -2185,7 +2226,7 @@ class FamilyTreeController(
             val editor = state.editor?.takeIf { routeTree != null && Route.sameId(it.treeId, routeTree) }
                 ?.let { if (it.view is EditorView.PickOnTree && route !is Route.Tree) it.copy(view = EditorView.Form, error = null) else it }
             // FT-115: the drop menu belongs to the tree screen on display; FT-153: so does Find person.
-            val treeScreen = state.treeScreen?.let { if ((it.dropMenu != null || it.finder != null) && route !is Route.Tree) it.copy(dropMenu = null, finder = null) else it }
+            val treeScreen = state.treeScreen?.let { if ((it.dropMenu != null || it.finder != null) && (route !is Route.Tree || route.calendar)) it.copy(dropMenu = null, finder = null) else it }
             // FT-120: a removal's confirmation belongs to the screen it was asked on.
             // FT-132: Edit person belongs to the person page it was opened on.
             state.copy(route = route, form = FormState(), joinScreen = null, editor = editor, treeScreen = treeScreen, removal = null, personEditor = null)
@@ -2205,11 +2246,11 @@ class FamilyTreeController(
                 if (screen == null || screen.treeId != route.treeId) {
                     // FT-151: a link that names a root person opens centered on them.
                     val move = route.rootPersonId?.let { CanvasMove(nextInstance++, it, CanvasMove.Kind.CENTER) }
-                    val fresh = TreeScreen(route.treeId, nextInstance++, view = route.view, rootPersonId = route.rootPersonId, move = move)
+                    val fresh = TreeScreen(route.treeId, nextInstance++, view = route.view, rootPersonId = route.rootPersonId, move = move, calendar = if (route.calendar) CalendarState() else null)
                     _state.update { it.copy(treeScreen = fresh) }
                     loadTreeScreen(fresh.instance)
                 } else {
-                    updateTreeScreen(screen.instance) { it.copy(view = route.view, rootPersonId = route.rootPersonId) }
+                    updateTreeScreen(screen.instance) { it.copy(view = route.view, rootPersonId = route.rootPersonId).withCalendar(route.calendar) }
                     // FT-151: so does one followed within the same tree. Back to the view and root
                     // already here (from a person page) keeps the place left behind.
                     if (fromAddress && route.rootPersonId != null && (route.view != screen.view || route.rootPersonId != screen.rootPersonId)) {

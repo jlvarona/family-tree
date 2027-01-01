@@ -33,7 +33,8 @@ enum class TreeViewKind(val token: String) {
  *
  * - `#/` — the tree list
  * - `#/trees/{treeId}?view=ancestors&root={personId}` — a tree view (`view` is
- *   `ancestors`, `descendants`, `side` or `bloodline`; absent or unknown is the whole tree)
+ *   `ancestors`, `descendants`, `side` or `bloodline`; absent or unknown is the whole tree).
+ *   With `calendar=1` (FT-162) the family calendar shows over that view, which it returns to
  * - `#/trees/{treeId}/people/{personId}` — a person's page (FT-006)
  * - `#/trees/{treeId}/join` — accepting an invitation to the tree (FT-011). The link
  *   the invitee opens also carries `?token=…`; [InvitationLink] takes the token out
@@ -49,6 +50,8 @@ sealed interface Route {
         val treeId: String,
         val view: TreeViewKind = TreeViewKind.FULL,
         val rootPersonId: String? = null,
+        /** FT-162: the family calendar is shown in the canvas's place; [view] and [rootPersonId] wait under it. */
+        val calendar: Boolean = false,
     ) : Route
 
     data class Person(val treeId: String, val personId: String) : Route
@@ -64,6 +67,7 @@ sealed interface Route {
             val params = Parameters.build {
                 if (view != TreeViewKind.FULL) append("view", view.token)
                 if (rootPersonId != null) append("root", rootPersonId)
+                if (calendar) append("calendar", "1")
             }
             if (!params.isEmpty()) append('?').append(params.formUrlEncode())
         }
@@ -89,6 +93,7 @@ sealed interface Route {
                     treeId = canonicalId(segments[1]),
                     view = TreeViewKind.fromToken(query["view"]),
                     rootPersonId = query["root"]?.takeIf { it.isNotBlank() }?.let(::canonicalId),
+                    calendar = query["calendar"] == "1",
                 )
                 segments.size == 4 && segments[0] == "trees" && segments[2] == "people" &&
                     segments[1].isNotBlank() && segments[3].isNotBlank() ->

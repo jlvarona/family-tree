@@ -79,6 +79,7 @@ import com.moxietech.family_tree.state.TimelineEntry
 import com.moxietech.family_tree.state.Viewer
 import com.moxietech.family_tree.state.valueOrNull
 import family_tree.app.shared.generated.resources.Res
+import family_tree.app.shared.generated.resources.back_to_calendar
 import family_tree.app.shared.generated.resources.back_to_tree
 import family_tree.app.shared.generated.resources.cancel
 import family_tree.app.shared.generated.resources.error_forbidden
@@ -228,20 +229,23 @@ private object PersonColors {
 internal fun PersonPage(screen: PersonScreen, account: AccountDto, controller: FamilyTreeController) {
     val tree = screen.tree
     val person = screen.person
+    // FT-162: a person opened from the calendar goes back to it.
+    val calendar = controller.state.collectAsState().value.treeScreen?.takeIf { it.treeId == screen.treeId }?.calendar != null
+    val back = if (calendar) Res.string.back_to_calendar else Res.string.back_to_tree
     when {
         // FT-134: a page that couldn't load offers Try again and a way back to its tree.
         tree is Loadable.Failed -> FailurePane(tree.failure, onRetry = controller::retry, backLabel = Res.string.back_to_trees, onBack = { controller.navigate(Route.Trees) }, retryRefusal = true)
-        person is Loadable.Failed -> FailurePane(person.failure, onRetry = controller::retry, backLabel = Res.string.back_to_tree, onBack = { controller.navigate(Route.Tree(screen.treeId)) })
+        person is Loadable.Failed -> FailurePane(person.failure, onRetry = controller::retry, backLabel = back, onBack = controller::leavePersonPage)
         tree is Loadable.Ready && person is Loadable.Ready -> {
             val viewer = remember(tree.value, account) { Viewer(tree.value, account) }
-            PersonContent(screen, person.value, viewer, controller)
+            PersonContent(screen, person.value, viewer, controller, back)
         }
         else -> LoadingPane()
     }
 }
 
 @Composable
-private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewer, controller: FamilyTreeController) {
+private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewer, controller: FamilyTreeController, back: StringResource) {
     val header = remember(person, viewer) { PersonProfile.header(person, viewer) }
     val events = screen.events
     val timeline = remember(person, viewer, events) {
@@ -318,7 +322,7 @@ private fun PersonContent(screen: PersonScreen, person: PersonDto, viewer: Viewe
                 modifier = Modifier.widthIn(max = 1280.dp).fillMaxWidth().padding(screenPadding()),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
-                Breadcrumb(header, onBack = controller::backToTree)
+                Breadcrumb(header, back, onBack = controller::backToTree)
                 screen.notice?.let { PageNotice(it, controller::dismissPersonNotice) }
                 HeaderCard(
                     header,
@@ -416,9 +420,9 @@ private fun PageNotice(notice: Notice, onDismiss: () -> Unit, modifier: Modifier
 }
 
 @Composable
-private fun Breadcrumb(header: PersonHeader, onBack: () -> Unit) {
+private fun Breadcrumb(header: PersonHeader, back: StringResource, onBack: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        TextButton(onClick = onBack) { Text(stringResource(Res.string.back_to_tree)) }
+        TextButton(onClick = onBack) { Text(stringResource(back)) }
         Text("/", color = Palette.muted, fontSize = 13.sp, modifier = Modifier.clearAndSetSemantics {})
         Text(
             header.name ?: stringResource(Res.string.private_person),
