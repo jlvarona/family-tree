@@ -150,6 +150,10 @@ Status: done; client only. No API, schema or deployment change.
   1024 dp window beside the new chip.
 - **Not verified:** an Android or iOS device, a real screen reader, Firefox. On a phone the selected person's sheet
   covers the toolbar (FT-117), so *Calendar* is reached with nobody selected there.
+- **PR #111 review.** The selected day is scrolled into view whenever a mode is shown, also when coming back from a
+  person page; before, it could stay off a small screen after switching between Month and Week. The weekday names over
+  the grid become single letters, all seven, where a short name wouldn't fit its column. Each has a rendered test that
+  fails without it. Not repeated in a browser or on a device.
 
 ## 2026-12-31 — Clarify Calendar navigation for FT-162
 

@@ -643,6 +643,13 @@
     <string name="calendar_weekday_5">vie</string>
     <string name="calendar_weekday_6">sáb</string>
     <string name="calendar_weekday_7">dom</string>
+    <string name="calendar_weekday_letter_1">L</string>
+    <string name="calendar_weekday_letter_2">M</string>
+    <string name="calendar_weekday_letter_3">X</string>
+    <string name="calendar_weekday_letter_4">J</string>
+    <string name="calendar_weekday_letter_5">V</string>
+    <string name="calendar_weekday_letter_6">S</string>
+    <string name="calendar_weekday_letter_7">D</string>
     <plurals name="calendar_count">
         <item quantity="one">%1$d aniversario</item>
         <item quantity="other">%1$d aniversarios</item>

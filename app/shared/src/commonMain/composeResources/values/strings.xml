@@ -643,6 +643,13 @@
     <string name="calendar_weekday_5">Fri</string>
     <string name="calendar_weekday_6">Sat</string>
     <string name="calendar_weekday_7">Sun</string>
+    <string name="calendar_weekday_letter_1">M</string>
+    <string name="calendar_weekday_letter_2">T</string>
+    <string name="calendar_weekday_letter_3">W</string>
+    <string name="calendar_weekday_letter_4">T</string>
+    <string name="calendar_weekday_letter_5">F</string>
+    <string name="calendar_weekday_letter_6">S</string>
+    <string name="calendar_weekday_letter_7">S</string>
     <plurals name="calendar_count">
         <item quantity="one">%1$d anniversary</item>
         <item quantity="other">%1$d anniversaries</item>

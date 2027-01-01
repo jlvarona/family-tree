@@ -9,11 +9,14 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -261,6 +264,68 @@ class AnniversaryCalendarTest {
         pressNamed("Thursday, December 31, 2026, today, 3 anniversaries")
         onNodeWithText("Ana").assertIsDisplayed()
         press("Outsider")
+    }
+
+    /** Nothing of it is scrolled away. */
+    private fun SemanticsNodeInteraction.assertWhollyInView() = fetchSemanticsNode().let {
+        assertTrue(it.boundsInRoot.height >= it.size.height - 1 && it.size.height > 0, "${it.boundsInRoot} of ${it.size}")
+    }
+
+    /** PR #111 review: the scrolling that reaches a control comes before its press, never before the checks. */
+    @Test
+    fun theSelectedDayStaysInViewWhenTheModeChanges() {
+        for ((width, height, scale) in listOf(Triple(360, 640, 1f), Triple(360, 640, 2f), Triple(1280, 420, 1f))) shown(width, height, fontScale = scale) {
+            press("Calendar")
+            onNodeWithContentDescription("Thursday, December 31, 2026, today, 3 anniversaries").assertWhollyInView()
+            pressNamed("Next month")
+            pressNamed("Saturday, January 2, 2027, 1 anniversary")
+            // The last day of its week.
+            press("Week")
+            onNodeWithText("Saturday, January 2, 2027").assertWhollyInView()
+            onNodeWithText("Child2").assertIsDisplayed()
+            // Back from a person page too.
+            press("Child2")
+            press("Back to calendar")
+            onNodeWithText("Saturday, January 2, 2027").assertWhollyInView()
+            press("Today")
+            onNodeWithText("Thursday, December 31, 2026, today").assertWhollyInView()
+            // The last day of its month, in the grid's last row.
+            press("Month")
+            pressNamed("Next month")
+            pressNamed("Sunday, January 31, 2027")
+            press("Week")
+            onNodeWithText("Sunday, January 31, 2027").assertWhollyInView()
+            press("Month")
+            onNodeWithContentDescription("Sunday, January 31, 2027").assertIsSelected().assertWhollyInView()
+        }
+    }
+
+    /** PR #111 review: read from the picture, as the names are hidden from screen readers. */
+    @Test
+    fun theWeekdayNamesAreNeverCutOff() {
+        for (locale in listOf("en-US", "es-ES")) for ((width, scale) in listOf(360 to 1f, 360 to 2f, 320 to 2f, 1280 to 1f)) shown(width, 800, locale, fontScale = scale) {
+            press(if (locale == "en-US") "Calendar" else "Calendario")
+            onNodeWithText("December 2026", ignoreCase = true).takeIf { locale == "en-US" }?.performScrollTo()
+            onNodeWithText("Diciembre 2026").takeIf { locale == "es-ES" }?.performScrollTo()
+            waitForIdle()
+            // The second week is whole in both regions.
+            val cells = onAllNodes(dayCells).fetchSemanticsNodes().groupBy { it.boundsInRoot.top }.toSortedMap().values.toList()
+            val columns = cells[1].sortedBy { it.boundsInRoot.left }
+            assertEquals(7, columns.size)
+            val bottom = cells[0].first().boundsInRoot.top.toInt() - 4
+            val pixels = onRoot().captureToImage().toPixelMap()
+            val background = pixels[1, bottom]
+            val widths = columns.map { column ->
+                val from = column.boundsInRoot.left.toInt()
+                val to = column.boundsInRoot.right.toInt() - 1
+                val ink = (from..to).filter { x -> (bottom - (12 * scale).toInt()..bottom).any { y -> pixels[x, y] != background } }
+                assertTrue(ink.isNotEmpty(), "$locale $width $scale: no name")
+                assertTrue(ink.first() > from && ink.last() < to, "$locale $width $scale: cut off at ${ink.first()}..${ink.last()} of $from..$to")
+                ink.last() - ink.first()
+            }
+            // Whole names where there is room, not just letters.
+            if (scale == 1f) assertTrue(widths.max() >= 16, "$locale $width: only letters, $widths")
+        }
     }
 
     @Test

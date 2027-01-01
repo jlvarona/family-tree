@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CalendarLocale
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.intl.Locale
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -100,6 +102,13 @@ import family_tree.app.shared.generated.resources.calendar_weekday_4
 import family_tree.app.shared.generated.resources.calendar_weekday_5
 import family_tree.app.shared.generated.resources.calendar_weekday_6
 import family_tree.app.shared.generated.resources.calendar_weekday_7
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_1
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_2
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_3
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_4
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_5
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_6
+import family_tree.app.shared.generated.resources.calendar_weekday_letter_7
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.pluralStringResource
@@ -143,6 +152,15 @@ internal fun AnniversaryCalendar(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
+        // The selected day stays in sight when a mode is shown, also coming back from a person page: its
+        // cell in the grid, otherwise its heading with what follows, never more than the page can show.
+        val cell = remember { BringIntoViewRequester() }
+        val list = remember { BringIntoViewRequester() }
+        val firstEntry = with(LocalDensity.current) { Rect(0f, 0f, 1f, minOf(160.sp.toPx(), maxHeight.toPx())) }
+        LaunchedEffect(state.mode) {
+            withFrameNanos {}
+            if (state.mode == CalendarMode.MONTH) cell.bringIntoView() else list.bringIntoView(firstEntry)
+        }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = screenPadding()).padding(bottom = screenPadding()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -157,8 +175,6 @@ internal fun AnniversaryCalendar(
                     }
                     if (month.all { anniversaries.on(it).isEmpty() }) Text(stringResource(Res.string.calendar_empty_month), color = Palette.muted)
                     // A day chosen on a small screen: its list comes into view under the grid.
-                    val list = remember { BringIntoViewRequester() }
-                    val firstEntry = with(LocalDensity.current) { Rect(0f, 0f, 1f, 160.sp.toPx()) }
                     var chosen by remember { mutableStateOf(0) }
                     LaunchedEffect(chosen) {
                         if (chosen > 0) {
@@ -167,7 +183,7 @@ internal fun AnniversaryCalendar(
                         }
                     }
                     val grid: @Composable (Modifier) -> Unit = { modifier ->
-                        MonthGrid(month, firstWeekday, day, today, anniversaries, dates, modifier) { select(it); chosen++ }
+                        MonthGrid(month, firstWeekday, day, today, anniversaries, dates, cell, modifier) { select(it); chosen++ }
                     }
                     if (wide) {
                         Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
@@ -191,13 +207,17 @@ internal fun AnniversaryCalendar(
                     Period(range, Res.string.calendar_previous_week, Res.string.calendar_next_week, announce = true) { step -> select(day + 7 * step) }
                     if (week.all { anniversaries.on(it).isEmpty() }) Text(stringResource(Res.string.calendar_empty_week), color = Palette.muted)
                     week.forEach { shown ->
-                        DayHeading(shown, today, dates, anniversaries.on(shown).size, announce = false)
-                        entries(shown)
+                        Column(if (shown == day) Modifier.bringIntoViewRequester(list) else Modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            DayHeading(shown, today, dates, anniversaries.on(shown).size, announce = false)
+                            entries(shown)
+                        }
                     }
                 }
                 CalendarMode.TODAY -> {
-                    DayHeading(today, today, dates, anniversaries.on(today).size, announce = true)
-                    entries(today)
+                    Column(Modifier.bringIntoViewRequester(list), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        DayHeading(today, today, dates, anniversaries.on(today).size, announce = true)
+                        entries(today)
+                    }
                 }
             }
         }
@@ -271,13 +291,10 @@ private fun MonthGrid(
     today: Long,
     anniversaries: Anniversaries,
     dates: DayNames,
+    selectedCell: BringIntoViewRequester,
     modifier: Modifier,
     onSelect: (Long) -> Unit,
 ) {
-    val names = listOf(
-        Res.string.calendar_weekday_1, Res.string.calendar_weekday_2, Res.string.calendar_weekday_3, Res.string.calendar_weekday_4,
-        Res.string.calendar_weekday_5, Res.string.calendar_weekday_6, Res.string.calendar_weekday_7,
-    )
     // The arrow keys go from day to day and week to week within the month, beside Tab.
     val focus = remember(month.size) { List(month.size) { FocusRequester() } }
     fun Modifier.arrows(index: Int) = focusRequester(focus[index]).onKeyEvent { event ->
@@ -292,20 +309,7 @@ private fun MonthGrid(
         true
     }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        // Every day says its own weekday to a screen reader.
-        Row(Modifier.clearAndSetSemantics {}) {
-            repeat(7) { column ->
-                Text(
-                    stringResource(names[(firstWeekday - 1 + column) % 7]),
-                    modifier = Modifier.weight(1f),
-                    color = Palette.muted,
-                    fontSize = 12.sp,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
-        }
+        WeekdayNames(firstWeekday)
         CalendarDays.week(month.first(), firstWeekday).first().let { start -> (start..month.last()).chunked(7) }.forEach { week ->
             Row {
                 repeat(7) { column ->
@@ -313,9 +317,43 @@ private fun MonthGrid(
                     if (day == null) {
                         Box(Modifier.weight(1f))
                     } else {
-                        DayCell(day, day == selected, day == today, anniversaries.on(day).size, dates, Modifier.weight(1f).arrows((day - month.first()).toInt())) { onSelect(day) }
+                        val place = Modifier.weight(1f).then(if (day == selected) Modifier.bringIntoViewRequester(selectedCell) else Modifier)
+                        DayCell(day, day == selected, day == today, anniversaries.on(day).size, dates, place.arrows((day - month.first()).toInt())) { onSelect(day) }
                     }
                 }
+            }
+        }
+    }
+}
+
+/** The weekdays over the grid: short names ("Mon"), or only letters for all seven where one wouldn't fit its column. */
+@Composable
+private fun WeekdayNames(firstWeekday: Int) {
+    val short = listOf(
+        Res.string.calendar_weekday_1, Res.string.calendar_weekday_2, Res.string.calendar_weekday_3, Res.string.calendar_weekday_4,
+        Res.string.calendar_weekday_5, Res.string.calendar_weekday_6, Res.string.calendar_weekday_7,
+    ).map { stringResource(it) }
+    val letters = listOf(
+        Res.string.calendar_weekday_letter_1, Res.string.calendar_weekday_letter_2, Res.string.calendar_weekday_letter_3, Res.string.calendar_weekday_letter_4,
+        Res.string.calendar_weekday_letter_5, Res.string.calendar_weekday_letter_6, Res.string.calendar_weekday_letter_7,
+    ).map { stringResource(it) }
+    val measurer = rememberTextMeasurer()
+    val style = LocalTextStyle.current.merge(fontSize = 12.sp, textAlign = TextAlign.Center)
+    // Every day says its own weekday to a screen reader.
+    BoxWithConstraints(Modifier.fillMaxWidth().clearAndSetSemantics {}) {
+        // A little less than the column, so that two names never touch.
+        val room = with(LocalDensity.current) { (maxWidth / 7 - 4.dp).toPx() }
+        val fits = remember(measurer, short, style, room) { short.all { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width <= room } }
+        Row {
+            repeat(7) { column ->
+                Text(
+                    (if (fits) short else letters)[(firstWeekday - 1 + column) % 7],
+                    modifier = Modifier.weight(1f),
+                    color = Palette.muted,
+                    style = style,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
         }
     }
